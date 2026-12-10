@@ -37,8 +37,15 @@ ecsui-macros.path = "lib/ecsui-macros"
 
 [package]
 name = "ecsui"
+readme.workspace = true
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+keywords.workspace = true
+categories.workspace = true
+repository.workspace = true
+description.workspace = true
+documentation.workspace = true
 
 [[bin]]
 name = "ecsui-tool"
