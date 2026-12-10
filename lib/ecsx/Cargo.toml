@@ -1,0 +1,14 @@
+[package]
+name = "ecsx"
+version.workspace = true
+edition.workspace = true
+description = "MIRX binary image format — flat & chunk-based container for ahead-of-time UI assets"
+
+[dependencies]
+ttf-parser = { workspace = true, default-features = false, features = [
+  "no-std-float",
+] }
+
+[dev-dependencies]
+crc32fast = { workspace = true, features = ["std"] }
+trybuild = { workspace = true, features = ["diff"] }

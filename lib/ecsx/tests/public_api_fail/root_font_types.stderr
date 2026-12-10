@@ -1,0 +1,28 @@
+error[E0432]: unresolved imports `ecsx::Font`, `ecsx::FontAccessError`, `ecsx::FontAsset`, `ecsx::FontError`, `ecsx::FontRepresentation`, `ecsx::FontRepresentationError`, `ecsx::FontRepresentationFallback`, `ecsx::FontRepresentationKind`, `ecsx::FontRepresentationMatch`, `ecsx::FontRepresentationPreference`, `ecsx::FontRepresentationRequest`, `ecsx::FontRepresentations`, `ecsx::FontSelectionError`, `ecsx::FontView`
+ --> tests/public_api_fail/root_font_types.rs:2:5
+  |
+2 |     Font, FontAccessError, FontAsset, FontError, FontRepresentation, FontRepresentationError,
+  |     ^^^^  ^^^^^^^^^^^^^^^  ^^^^^^^^^  ^^^^^^^^^  ^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^^^^^ no `FontRepresentationError` in the root
+  |     |     |                |          |          |
+  |     |     |                |          |          no `FontRepresentation` in the root
+  |     |     |                |          no `FontError` in the root
+  |     |     |                no `FontAsset` in the root
+  |     |     no `FontAccessError` in the root
+  |     no `Font` in the root
+3 |     FontRepresentationFallback, FontRepresentationKind, FontRepresentationMatch,
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^^^^^ no `FontRepresentationMatch` in the root
+  |     |                           |
+  |     |                           no `FontRepresentationKind` in the root
+  |     no `FontRepresentationFallback` in the root
+4 |     FontRepresentationPreference, FontRepresentationRequest, FontRepresentations,
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^
+  |     |
+  |     no `FontRepresentationPreference` in the root
+5 |     FontSelectionError, FontView,
+  |     ^^^^^^^^^^^^^^^^^^  ^^^^^^^^
+  |
+help: a similar name exists in the module (notice the capitalization)
+  |
+2 -     Font, FontAccessError, FontAsset, FontError, FontRepresentation, FontRepresentationError,
+2 +     font, FontAccessError, FontAsset, FontError, FontRepresentation, FontRepresentationError,
+  |

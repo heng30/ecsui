@@ -1,0 +1,16 @@
+error[E0624]: method `with_unit_index` is private
+  --> tests/public_api_fail/image_wire_authoring.rs:12:70
+   |
+12 |     let _ = EncodedImageAsset::new(surface, CodingRecord::RAW, data).with_unit_index(&[]);
+   |                                                                      ^^^^^^^^^^^^^^^ private method
+   |
+  ::: src/image/encoded/encode.rs
+   |
+   |     pub(crate) const fn with_unit_index(mut self, bytes: &'a [u8]) -> Self {
+   |     ---------------------------------------------------------------------- private method defined here
+
+error[E0599]: no method named `data` found for enum `GlyphSurfaceAsset<'a>` in the current scope
+  --> tests/public_api_fail/image_wire_authoring.rs:13:20
+   |
+13 |     let _ = glyphs.data();
+   |                    ^^^^ method not found in `GlyphSurfaceAsset<'a>`

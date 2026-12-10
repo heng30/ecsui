@@ -1,0 +1,21 @@
+error[E0432]: unresolved imports `ecsx::ColorTableIter`, `ecsx::ColorTableView`, `ecsx::Palette`, `ecsx::PaletteAccessError`, `ecsx::PaletteDecodeError`, `ecsx::PaletteEncodeError`, `ecsx::PaletteMutationError`, `ecsx::PaletteView`
+ --> tests/public_api_fail/root_palette_types.rs:2:5
+  |
+2 |     ColorTableIter, ColorTableView, Palette, PaletteAccessError, PaletteDecodeError,
+  |     ^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^  ^^^^^^^  ^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^ no `PaletteDecodeError` in the root
+  |     |               |               |        |
+  |     |               |               |        no `PaletteAccessError` in the root
+  |     |               |               no `Palette` in the root
+  |     |               no `ColorTableView` in the root
+  |     no `ColorTableIter` in the root
+3 |     PaletteEncodeError, PaletteMutationError, PaletteView,
+  |     ^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^ no `PaletteView` in the root
+  |     |                   |
+  |     |                   no `PaletteMutationError` in the root
+  |     no `PaletteEncodeError` in the root
+  |
+help: a similar name exists in the module
+  |
+2 -     ColorTableIter, ColorTableView, Palette, PaletteAccessError, PaletteDecodeError,
+2 +     ColorTableIter, ColorTableView, palette, PaletteAccessError, PaletteDecodeError,
+  |

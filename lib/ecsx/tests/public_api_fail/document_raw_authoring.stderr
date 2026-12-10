@@ -1,0 +1,38 @@
+error[E0432]: unresolved imports `ecsx::document::PayloadInput`, `ecsx::document::RawChunkInput`, `ecsx::document::RawTypePolicy`, `ecsx::document::RemovedChunkMetadata`
+ --> tests/public_api_fail/document_raw_authoring.rs:2:5
+  |
+2 |     PayloadInput, RawChunkInput, RawChunkPolicy, RawTypePolicy, RemovedChunkMetadata,
+  |     ^^^^^^^^^^^^  ^^^^^^^^^^^^^                  ^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^^ no `RemovedChunkMetadata` in `document`
+  |     |             |                              |
+  |     |             |                              no `RawTypePolicy` in `document`
+  |     |             no `RawChunkInput` in `document`
+  |     no `PayloadInput` in `document`
+  |
+note: found an item that was configured out
+ --> src/document/mod.rs
+  |
+  | #[cfg(test)]
+  |       ---- the item is gated here
+  | pub(crate) use raw::{
+  |     CriticalAssumption, PayloadInput, RawChunkInput, RelocationAssumption, ReservedBitsPolicy,
+  |                         ^^^^^^^^^^^^
+note: found an item that was configured out
+ --> src/document/mod.rs
+  |
+  | #[cfg(test)]
+  |       ---- the item is gated here
+  | pub(crate) use raw::{
+  |     CriticalAssumption, PayloadInput, RawChunkInput, RelocationAssumption, ReservedBitsPolicy,
+  |                                       ^^^^^^^^^^^^^
+
+error[E0603]: struct `RawChunkPolicy` is private
+ --> tests/public_api_fail/document_raw_authoring.rs:2:34
+  |
+2 |     PayloadInput, RawChunkInput, RawChunkPolicy, RawTypePolicy, RemovedChunkMetadata,
+  |                                  ^^^^^^^^^^^^^^ private struct
+  |
+note: the struct `RawChunkPolicy` is defined here
+ --> src/document/mod.rs
+  |
+  | pub(crate) use raw::RawChunkPolicy;
+  |                ^^^^^^^^^^^^^^^^^^^

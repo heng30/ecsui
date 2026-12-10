@@ -1,0 +1,405 @@
+pub mod framebuf;
+pub(crate) mod mirror;
+
+use crate::render::texture::Texture;
+use crate::types::{Fixed, PhysicalRect, Rect, Viewport};
+
+mod size_control;
+pub use size_control::{
+    SurfaceSizeControl, SurfaceSizeError, SurfaceSizeHost, SurfaceSizeRequest, SurfaceSizeState,
+};
+
+/// Display information reported by a backend. `width` / `height` are in
+/// **logical pixels** — the units user code writes `Dimension::px(…)` in.
+/// Physical framebuffer size is `Surface::physical_size()`.
+pub struct DisplayInfo {
+    pub width: u16,
+    pub height: u16,
+    pub scale: Fixed,
+    pub format: crate::render::texture::ColorFormat,
+}
+
+/// Logical padding required to keep UI content clear of system-owned screen areas.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SafeAreaInsets {
+    pub top: Fixed,
+    pub right: Fixed,
+    pub bottom: Fixed,
+    pub left: Fixed,
+}
+
+impl DisplayInfo {
+    #[inline]
+    pub fn viewport(&self) -> Viewport {
+        let phys_w = saturating_u16((Fixed::from(self.width) * self.scale).to_int());
+        let phys_h = saturating_u16((Fixed::from(self.height) * self.scale).to_int());
+        Viewport::new(phys_w, phys_h, self.scale).with_logical_size(self.width, self.height)
+    }
+}
+
+pub use crate::input::event::input::{InputEvent, KEY_HW_BUTTON_0, KEY_ROTARY_PRESS, PointerKind};
+
+/// Does the backbuffer survive `flush()`?
+///
+/// CPU raster, Web Canvas, and SDL GPU surfaces with retained targets are [`Persistent`]; direct swap-chain surfaces are [`Transient`]. Transient surfaces redraw the entire frame when there is damage, but can remain idle otherwise. Content loss is reported separately by [`Surface::needs_redraw`].
+///
+/// [`Persistent`]: Self::Persistent
+/// [`Transient`]: Self::Transient
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BackbufferPersistence {
+    Persistent,
+    Transient,
+}
+
+/// How a persistent surface groups damage for painting.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RedrawStrategy {
+    /// Split sparse regions and combine dense damage according to pixel coverage.
+    #[default]
+    Adaptive,
+    /// Paint one bounding rectangle to avoid repeating scene traversal for fragmented damage.
+    BoundingBox,
+}
+
+/// Platform backend trait — abstracts display + input.
+///
+/// Does **not** assume the backend has a CPU-accessible framebuffer;
+/// GPU-only backends (SDL GPU, wgpu, VG-Lite, …) implement this trait
+/// without `FramebufferAccess`. CPU raster backends additionally
+/// implement [`FramebufferAccess`] to expose their framebuffer to
+/// `SwRendererFactory`.
+pub trait Surface: crate::core::cache::InspectCaches {
+    fn display_info(&self) -> DisplayInfo;
+
+    /// Optional logical content-size control. Fixed displays do not create a controller.
+    fn size_control(&mut self) -> Option<SurfaceSizeControl> {
+        None
+    }
+
+    /// Current logical safe-area insets. Surfaces without cutouts or system overlays return zero.
+    fn safe_area_insets(&self) -> SafeAreaInsets {
+        SafeAreaInsets::default()
+    }
+
+    /// Authoritative logical-to-physical mapping for this surface.
+    fn viewport(&self) -> Viewport {
+        let info = self.display_info();
+        let (physical_width, physical_height) = self.physical_size();
+        Viewport::new(
+            saturating_u16_from_u32(physical_width),
+            saturating_u16_from_u32(physical_height),
+            info.scale,
+        )
+        .with_logical_size(info.width, info.height)
+    }
+
+    /// Present the given **physical-pixel** region of the backing surface.
+    /// `App` is responsible for converting a logical dirty rect to physical
+    /// before calling this; driver-side code treats `area` as raw device
+    /// coordinates / buffer offsets.
+    fn flush(&mut self, area: PhysicalRect) -> Result<(), crate::render::RenderError>;
+
+    /// Prepare a writable target before drawing. Failure leaves the frame unaccepted.
+    fn begin_flush(&mut self) -> Result<(), crate::render::RenderError> {
+        Ok(())
+    }
+
+    /// Called after the frame's last `flush`. Backends with a swap
+    /// chain (e.g. SDL `canvas.present()`) commit here so vsync waits
+    /// once per frame, not once per `flush(area)`.
+    fn end_flush(&mut self) -> Result<(), crate::render::RenderError> {
+        Ok(())
+    }
+
+    /// Release an unfinished frame without presenting it. Already written pixels are not rolled back.
+    fn abort_flush(&mut self) {}
+
+    fn poll_event(&mut self) -> Option<InputEvent>;
+
+    /// Select the native editor session and its logical surface-space caret.
+    /// `None` stops native text input. Backends without text input may ignore this.
+    fn set_text_input(&mut self, _state: Option<crate::ui::text_input::TextInputState>) {}
+
+    /// Start an owned clipboard write. Pending writes complete through `InputEvent::Clipboard`.
+    fn write_clipboard(
+        &mut self,
+        request: crate::ui::clipboard::ClipboardWrite,
+    ) -> crate::ui::clipboard::ClipboardDispatch {
+        crate::ui::clipboard::ClipboardDispatch::Complete(
+            request.complete(Err(crate::ui::clipboard::ClipboardError::Unsupported)),
+        )
+    }
+
+    /// Start a clipboard read. Pending reads complete through `InputEvent::Clipboard`.
+    fn read_clipboard(
+        &mut self,
+        request: crate::ui::clipboard::ClipboardRead,
+    ) -> crate::ui::clipboard::ClipboardDispatch {
+        crate::ui::clipboard::ClipboardDispatch::Complete(
+            request.complete(Err(crate::ui::clipboard::ClipboardError::Unsupported)),
+        )
+    }
+
+    /// Full logical-pixel screen rect.
+    fn screen_rect(&self) -> Rect {
+        let info = self.display_info();
+        Rect::new(0, 0, info.width, info.height)
+    }
+
+    /// Physical pixel dimensions of the backing surface. Default derives
+    /// from `display_info()`; backends that store physical dims directly
+    /// should override to skip the multiply-and-round.
+    fn physical_size(&self) -> (u32, u32) {
+        let info = self.display_info();
+        let pw = (Fixed::from(info.width) * info.scale).to_int().max(0) as u32;
+        let ph = (Fixed::from(info.height) * info.scale).to_int().max(0) as u32;
+        (pw, ph)
+    }
+
+    /// Defaults to [`BackbufferPersistence::Persistent`]; surfaces drawing directly into a swap chain override this with [`BackbufferPersistence::Transient`].
+    fn persistence(&self) -> BackbufferPersistence {
+        BackbufferPersistence::Persistent
+    }
+
+    /// Select how damaged pixels are grouped. Empty frames remain empty under either strategy.
+    fn redraw_strategy(&self) -> RedrawStrategy {
+        RedrawStrategy::Adaptive
+    }
+
+    /// Whether the surface needs newly drawn pixels. Queries do not consume this request; successful `end_flush` acknowledges it. Retained pixels awaiting presentation are maintained by `frame_end` instead.
+    fn needs_redraw(&self) -> bool {
+        false
+    }
+
+    /// Called at the end of every `App::tick`, even on empty frames.
+    fn frame_end(&mut self) -> Result<(), crate::render::RenderError> {
+        Ok(())
+    }
+
+    /// Default 1 skips dirty mirroring.
+    fn buffer_count(&self) -> usize {
+        1
+    }
+}
+
+/// Convert a backend-private physical pixel size to logical via `scale`.
+/// Used by the bundled backends' `display_info()` to publish logical
+/// dims without touching internal buffers sized in physical pixels.
+#[inline]
+pub(crate) fn logical_from_physical(phys_w: u16, phys_h: u16, scale: Fixed) -> (u16, u16) {
+    if scale <= Fixed::ZERO {
+        return (phys_w, phys_h);
+    }
+    let lw = saturating_u16((Fixed::from(phys_w) / scale).to_int());
+    let lh = saturating_u16((Fixed::from(phys_h) / scale).to_int());
+    (lw, lh)
+}
+
+#[inline]
+pub(crate) fn saturating_u16(value: i32) -> u16 {
+    value.clamp(0, i32::from(u16::MAX)) as u16
+}
+
+#[inline]
+pub(crate) const fn saturating_u16_from_u32(value: u32) -> u16 {
+    if value > u16::MAX as u32 {
+        u16::MAX
+    } else {
+        value as u16
+    }
+}
+
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct CanvasMetrics {
+    pub logical_width: u16,
+    pub logical_height: u16,
+    pub physical_width: u32,
+    pub physical_height: u32,
+    pub scale: Fixed,
+}
+
+#[cfg(test)]
+pub(crate) fn canvas_metrics(
+    display_width: u16,
+    display_height: u16,
+    device_scale: Fixed,
+    logical_size: Option<(u16, u16)>,
+) -> CanvasMetrics {
+    let display_width = display_width.max(1);
+    let display_height = display_height.max(1);
+    let device_scale = device_scale.max(Fixed::ONE);
+    let (logical_width, logical_height, scale) = match logical_size {
+        Some((logical_width, logical_height)) => {
+            let logical_width = logical_width.max(1);
+            let logical_height = logical_height.max(1);
+            let display_scale = (Fixed::from(display_width) / Fixed::from(logical_width))
+                .min(Fixed::from(display_height) / Fixed::from(logical_height))
+                .max(Fixed::from_ratio(1, 256));
+            (logical_width, logical_height, device_scale * display_scale)
+        }
+        None => (display_width, display_height, device_scale),
+    };
+    let physical_width = (Fixed::from(logical_width) * scale).round().to_int().max(1) as u32;
+    let physical_height = (Fixed::from(logical_height) * scale)
+        .round()
+        .to_int()
+        .max(1) as u32;
+    CanvasMetrics {
+        logical_width,
+        logical_height,
+        physical_width,
+        physical_height,
+        scale,
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn canvas_axis_coordinate(
+    display_coordinate: Fixed,
+    display_extent: Fixed,
+    logical_extent: Option<u16>,
+) -> Fixed {
+    let Some(logical_extent) = logical_extent else {
+        return display_coordinate;
+    };
+    (crate::types::Fixed64::from_fixed(display_coordinate)
+        * crate::types::Fixed64::from_int(i64::from(logical_extent))
+        / crate::types::Fixed64::from_fixed(display_extent.max(Fixed::ONE)))
+    .to_fixed()
+}
+
+/// A [`Surface`] that exposes a CPU-accessible framebuffer as a [`Texture`].
+///
+/// `SwRendererFactory` blanket-implements `RendererFactory` for any
+/// backend satisfying this trait. GPU backends should not implement it —
+/// their factories access GPU resources through backend-specific
+/// methods instead.
+pub trait FramebufferAccess: Surface {
+    fn framebuffer(&mut self) -> Texture<'_>;
+
+    /// The completed drawing buffer comes first, followed by writable mirror targets. Called after `end_flush`; a surface must not expose a pending or scanned buffer as a mirror destination.
+    fn all_buffers(&mut self) -> alloc::vec::Vec<Texture<'_>> {
+        alloc::vec![self.framebuffer()]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct NoOpBackend;
+    impl crate::core::cache::InspectCaches for NoOpBackend {}
+    impl Surface for NoOpBackend {
+        fn display_info(&self) -> DisplayInfo {
+            DisplayInfo {
+                width: 1,
+                height: 1,
+                scale: Fixed::ONE,
+                format: crate::render::texture::ColorFormat::RGBA8888,
+            }
+        }
+        fn flush(&mut self, _area: PhysicalRect) -> Result<(), crate::render::RenderError> {
+            Ok(())
+        }
+        fn poll_event(&mut self) -> Option<InputEvent> {
+            None
+        }
+    }
+
+    struct FixedCanvasBackend(CanvasMetrics);
+
+    impl crate::core::cache::InspectCaches for FixedCanvasBackend {}
+
+    impl Surface for FixedCanvasBackend {
+        fn display_info(&self) -> DisplayInfo {
+            DisplayInfo {
+                width: self.0.logical_width,
+                height: self.0.logical_height,
+                scale: self.0.scale,
+                format: crate::render::texture::ColorFormat::RGBA8888,
+            }
+        }
+
+        fn physical_size(&self) -> (u32, u32) {
+            (self.0.physical_width, self.0.physical_height)
+        }
+
+        fn flush(&mut self, _area: PhysicalRect) -> Result<(), crate::render::RenderError> {
+            Ok(())
+        }
+
+        fn poll_event(&mut self) -> Option<InputEvent> {
+            None
+        }
+    }
+
+    #[test]
+    fn default_persistence_is_persistent() {
+        let b = NoOpBackend;
+        assert_eq!(b.persistence(), BackbufferPersistence::Persistent);
+    }
+
+    #[test]
+    fn logical_dimensions_saturate_instead_of_wrapping() {
+        assert_eq!(
+            logical_from_physical(u16::MAX, u16::MAX, Fixed::from_ratio(1, 2)),
+            (u16::MAX, u16::MAX)
+        );
+        assert_eq!(saturating_u16(-1), 0);
+        assert_eq!(saturating_u16(i32::MAX), u16::MAX);
+        assert_eq!(saturating_u16_from_u32(u32::MAX), u16::MAX);
+    }
+
+    #[test]
+    fn responsive_canvas_uses_its_display_size_as_the_logical_viewport() {
+        assert_eq!(
+            canvas_metrics(360, 240, Fixed::from_int(2), None),
+            CanvasMetrics {
+                logical_width: 360,
+                logical_height: 240,
+                physical_width: 720,
+                physical_height: 480,
+                scale: Fixed::from_int(2),
+            }
+        );
+    }
+
+    #[test]
+    fn fixed_canvas_preserves_logical_size_and_scales_its_backing_store() {
+        assert_eq!(
+            canvas_metrics(360, 240, Fixed::from_int(2), Some((480, 320)),),
+            CanvasMetrics {
+                logical_width: 480,
+                logical_height: 320,
+                physical_width: 720,
+                physical_height: 480,
+                scale: Fixed::from_ratio(3, 2),
+            }
+        );
+    }
+
+    #[test]
+    fn fixed_canvas_input_maps_back_to_logical_coordinates() {
+        assert_eq!(
+            canvas_axis_coordinate(Fixed::from_int(180), Fixed::from_int(360), Some(480),),
+            Fixed::from_int(240)
+        );
+        assert_eq!(
+            canvas_axis_coordinate(Fixed::from_int(180), Fixed::from_int(360), None),
+            Fixed::from_int(180)
+        );
+    }
+
+    #[test]
+    fn fixed_canvas_viewport_keeps_logical_hit_test_size() {
+        let metrics = canvas_metrics(719, 479, Fixed::from_int(2), Some((480, 320)));
+        assert_eq!(
+            (metrics.physical_width, metrics.physical_height),
+            (1436, 958)
+        );
+        let backend = FixedCanvasBackend(metrics);
+        assert_eq!(backend.display_info().viewport().logical_size(), (480, 320));
+        assert_eq!(backend.viewport().logical_size(), (480, 320));
+    }
+}

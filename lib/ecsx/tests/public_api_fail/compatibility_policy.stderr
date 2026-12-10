@@ -1,0 +1,11 @@
+error[E0432]: unresolved import `ecsx::CompatibilityPolicy`
+ --> tests/public_api_fail/compatibility_policy.rs:1:5
+  |
+1 | use ecsx::CompatibilityPolicy;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^ no `CompatibilityPolicy` in the root
+
+error[E0432]: unresolved import `ecsx::document::CompatibilityPolicy`
+ --> tests/public_api_fail/compatibility_policy.rs:2:5
+  |
+2 | use ecsx::document::CompatibilityPolicy as DocumentCompatibilityPolicy;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no `CompatibilityPolicy` in `document`

@@ -1,0 +1,5 @@
+error: animate parameters must use `model!`, `entity!`, `motion!`, `component!`, `commands!`
+ --> tests/ui/animate_raw_world.rs:4:21
+  |
+4 | fn raw_world(world: &mut ecsui::ecs::World) {
+  |                     ^^^^^^^^^^^^^^^^^^^^^^

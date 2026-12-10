@@ -1,0 +1,215 @@
+//! Built-in component attachment descriptors.
+
+use crate::prop::PropValueKind;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EnchantArgDesc {
+    pub name: &'static str,
+    pub kind: PropValueKind,
+    pub optional: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EnchantDesc {
+    pub id: u16,
+    pub name: &'static str,
+    pub args: &'static [EnchantArgDesc],
+    pub supports_id_ref: bool,
+    pub run_before_props: bool,
+}
+
+const fn arg(name: &'static str, kind: PropValueKind) -> EnchantArgDesc {
+    EnchantArgDesc {
+        name,
+        kind,
+        optional: false,
+    }
+}
+
+const fn optional(name: &'static str, kind: PropValueKind) -> EnchantArgDesc {
+    EnchantArgDesc {
+        name,
+        kind,
+        optional: true,
+    }
+}
+
+use PropValueKind::*;
+
+macro_rules! enchant_table {
+    ($($id:ident => ($id_ref:literal, $early:literal, $args:expr $(,)?)),+ $(,)?) => {
+        #[repr(u16)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub enum EnchantId {
+            $($id),+
+        }
+
+        impl EnchantId {
+            pub const COUNT: usize = BUILTIN_ENCHANTS.len();
+
+            pub const fn from_u16(raw: u16) -> Option<Self> {
+                match raw {
+                    $(raw if raw == Self::$id as u16 => Some(Self::$id),)+
+                    _ => None,
+                }
+            }
+        }
+
+        pub const BUILTIN_ENCHANTS: &[EnchantDesc] = &[
+            $(EnchantDesc { id: EnchantId::$id as u16, name: stringify!($id), args: $args, supports_id_ref: $id_ref, run_before_props: $early }),+
+        ];
+    };
+}
+
+enchant_table! {
+    IgnoreHitTest => (false, false, &[]),
+    HitTarget => (false, false, &[]),
+    RespectSafeArea => (false, false, &[]),
+    Focusable => (false, false, &[]),
+    PointerFocus => (false, false, &[arg("mode", Enum)]),
+    UserState => (false, false, &[arg("state", Enum)]),
+    TouchAction => (false, false, &[arg("action", Enum)]),
+    OffscreenRender => (
+        false,
+        true,
+        &[arg("scale", Fixed), arg("opacity", U8)]
+    ),
+    TransformOrigin => (
+        false,
+        false,
+        &[arg("x", Fixed), arg("y", Fixed)]
+    ),
+    Text => (
+        false,
+        false,
+        &[arg("text", Str), arg("is_label", Bool)]
+    ),
+    Placeholder => (false, false, &[arg("text", Str)]),
+    DropShadow => (
+        true,
+        false,
+        &[
+            arg("source", Entity),
+            arg("blur_radius", Fixed),
+            arg("offset_x", Fixed),
+            arg("offset_y", Fixed),
+            arg("color", ThemedColor),
+            arg("opacity", U8)
+        ]
+    ),
+    BackgroundBlur => (
+        false,
+        false,
+        &[arg("radius", Fixed), arg("spread", Fixed)]
+    ),
+    FollowBounds => (
+        true,
+        false,
+        &[
+            arg("target", Entity),
+            arg("content", Bool),
+            arg("outset", Fixed),
+            arg("offset_x", Fixed),
+            arg("offset_y", Fixed),
+            optional("transition", Transition)
+        ]
+    ),
+    MirrorOf => (
+        true,
+        false,
+        &[arg("source", Entity), arg("fade", U8)]
+    ),
+    TemporalMix => (
+        true,
+        false,
+        &[arg("source", Entity), arg("mix", U8)]
+    ),
+    LayoutContainer => (false, false, &[]),
+    DropGlow => (
+        true,
+        false,
+        &[
+            arg("source", Entity),
+            arg("blur_radius", Fixed),
+            arg("color", ThemedColor),
+            arg("opacity", U8)
+        ]
+    ),
+    InteractionFeedback => (false, false, &[]),
+    Hidden => (false, false, &[]),
+    InputBlocked => (false, false, &[]),
+    TabContent => (
+        true,
+        false,
+        &[arg("tab_bar", Entity), arg("index", U8)]
+    ),
+    ScrollConfig => (
+        false,
+        false,
+        &[
+            arg("direction", Enum),
+            arg("elastic", Bool),
+            arg("content_height", Fixed),
+            arg("content_width", Fixed),
+            optional("transition", Transition)
+        ]
+    ),
+    ScrollOffset => (
+        false,
+        false,
+        &[arg("x", Fixed), arg("y", Fixed)]
+    ),
+    WidgetTransform => (
+        false,
+        false,
+        &[arg("transform", Transform)]
+    ),
+    WidgetTransform3D => (
+        false,
+        false,
+        &[arg("transform_3d", Transform3D)]
+    ),
+}
+
+pub const fn enchant_by_id(id: u16) -> Option<&'static EnchantDesc> {
+    if (id as usize) < BUILTIN_ENCHANTS.len() {
+        Some(&BUILTIN_ENCHANTS[id as usize])
+    } else {
+        None
+    }
+}
+
+pub fn enchant_by_name(name: &str) -> Option<&'static EnchantDesc> {
+    BUILTIN_ENCHANTS.iter().find(|desc| desc.name == name)
+}
+
+const _: () = {
+    let mut i = 0;
+    while i < BUILTIN_ENCHANTS.len() {
+        let desc = &BUILTIN_ENCHANTS[i];
+        assert!(desc.id as usize == i);
+        assert!(desc.args.len() <= 6);
+        assert!(!(desc.supports_id_ref && desc.run_before_props));
+        i += 1;
+    }
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn enchant_names_and_ids_are_unique() {
+        assert_eq!(EnchantId::COUNT, BUILTIN_ENCHANTS.len());
+        for (i, desc) in BUILTIN_ENCHANTS.iter().enumerate() {
+            assert_eq!(desc.id as usize, i);
+            assert_eq!(enchant_by_id(i as u16), Some(desc));
+            assert_eq!(enchant_by_name(desc.name), Some(desc));
+            assert!(
+                BUILTIN_ENCHANTS[i + 1..]
+                    .iter()
+                    .all(|other| other.name != desc.name)
+            );
+        }
+    }
+}

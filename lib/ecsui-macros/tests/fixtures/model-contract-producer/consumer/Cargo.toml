@@ -1,0 +1,16 @@
+[package]
+name = "model-contract-consumer"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[features]
+extra = ["model-contract-producer/extra"]
+host-tests = []
+x = ["model-contract-producer/x"]
+y = ["model-contract-producer/y"]
+
+[dependencies]
+ecsui = { path = "../../../../../..", default-features = false }
+model-contract-producer = { path = ".." }
+critical-section = { version = "1.2", features = ["std"] }

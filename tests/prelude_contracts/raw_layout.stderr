@@ -1,0 +1,31 @@
+error[E0432]: unresolved imports `ecsui::ui::LayoutBinding`, `ecsui::ui::SharedLayoutBinding`
+ --> tests/prelude_contracts/raw_layout.rs:2:17
+  |
+2 | use ecsui::ui::{LayoutBinding, SharedLayoutBinding};
+  |                 ^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^ no `SharedLayoutBinding` in `ui`
+  |                 |
+  |                 no `LayoutBinding` in `ui`
+  |
+help: a similar name exists in the module
+  |
+2 - use ecsui::ui::{LayoutBinding, SharedLayoutBinding};
+2 + use ecsui::ui::{layout_binding, SharedLayoutBinding};
+  |
+
+error[E0603]: module `layout_binding` is private
+ --> tests/prelude_contracts/raw_layout.rs:1:16
+  |
+1 | use ecsui::ui::layout_binding;
+  |                ^^^^^^^^^^^^^^ private module
+  |
+note: the module `layout_binding` is defined here
+ --> src/ui/mod.rs
+  |
+  | pub(crate) mod layout_binding;
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0599]: no method named `bind_layout` found for mutable reference `&mut UiScope<'_>` in the current scope
+ --> tests/prelude_contracts/raw_layout.rs:8:14
+  |
+8 |         tree.bind_layout(root, &[], |_, _, _| {});
+  |              ^^^^^^^^^^^ method not found in `&mut UiScope<'_>`

@@ -1,0 +1,9 @@
+error[E0432]: unresolved imports `ecsx::DocumentError`, `ecsx::EditError`, `ecsx::EncodeError`, `ecsx::TryEditError`
+ --> tests/public_api_fail/root_document_errors.rs:1:12
+  |
+1 | use ecsx::{DocumentError, EditError, EncodeError, TryEditError};
+  |            ^^^^^^^^^^^^^  ^^^^^^^^^  ^^^^^^^^^^^  ^^^^^^^^^^^^ no `TryEditError` in the root
+  |            |              |          |
+  |            |              |          no `EncodeError` in the root
+  |            |              no `EditError` in the root
+  |            no `DocumentError` in the root

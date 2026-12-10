@@ -1,0 +1,516 @@
+//! Built-in reactive and layout-responsive property descriptors.
+
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PropValueKind {
+    Bool = 0,
+    U16 = 1,
+    U32 = 2,
+    U64 = 3,
+    Fixed = 4,
+    ThemedColor = 5,
+    OptionalThemedColor = 6,
+    Dimension = 7,
+    Padding = 8,
+    FlexDirection = 9,
+    FontSize = 10,
+    Transform = 11,
+    Str = 12,
+    Opaque = 13,
+    ScrollOffset = 14,
+    U8 = 15,
+    Entity = 16,
+    Transition = 17,
+    Enum = 18,
+    Transform3D = 19,
+}
+
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PropertyEffectRole {
+    Ordinary = 0,
+    Display = 1,
+    Maintenance = 2,
+}
+
+impl PropertyEffectRole {
+    pub const fn as_rust_ident(self) -> &'static str {
+        match self {
+            Self::Ordinary => "Ordinary",
+            Self::Display => "Display",
+            Self::Maintenance => "Maintenance",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PropDescriptor {
+    pub id: PropId,
+    pub rust_name: &'static str,
+    pub attr_name: &'static str,
+    pub widgets: &'static [&'static str],
+    pub value_kind: PropValueKind,
+    pub effect_role: PropertyEffectRole,
+    pub supports_reactive: bool,
+    pub supports_responsive: bool,
+}
+
+impl PropDescriptor {
+    pub fn applies_to(&self, widget: &str) -> bool {
+        self.widgets.is_empty() || self.widgets.contains(&widget)
+    }
+}
+
+use PropertyEffectRole::{Display, Maintenance, Ordinary};
+
+macro_rules! prop_table {
+    ($($id:ident => { $($fields:tt)* }),+ $(,)?) => {
+        #[repr(u16)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub enum PropId {
+            $($id),+
+        }
+
+        impl PropId {
+            pub const COUNT: usize = BUILTIN_PROPS.len();
+
+            pub const fn from_u16(raw: u16) -> Option<Self> {
+                match raw {
+                    $(raw if raw == Self::$id as u16 => Some(Self::$id),)+
+                    _ => None,
+                }
+            }
+        }
+
+        pub const BUILTIN_PROPS: &[PropDescriptor] = &[
+            $(PropDescriptor { id: PropId::$id, rust_name: stringify!($id), $($fields)* }),+
+        ];
+    };
+}
+
+prop_table! {
+    TextContent => {
+        attr_name: "text",
+        widgets: &[],
+        value_kind: PropValueKind::Str,
+        effect_role: Display,
+        supports_reactive: true,
+        supports_responsive: false,
+    },
+    ImageSource => {
+        attr_name: "src",
+        widgets: &["Image"],
+        value_kind: PropValueKind::Str,
+        effect_role: Display,
+        supports_reactive: true,
+        supports_responsive: false,
+    },
+    Visible => {
+        attr_name: "visible",
+        widgets: &[],
+        value_kind: PropValueKind::Bool,
+        effect_role: Maintenance,
+        supports_reactive: true,
+        supports_responsive: true,
+    },
+    RenderKey => {
+        attr_name: "render_key",
+        widgets: &[],
+        value_kind: PropValueKind::U64,
+        effect_role: Display,
+        supports_reactive: true,
+        supports_responsive: false,
+    },
+    Transform => {
+        attr_name: "transform",
+        widgets: &[],
+        value_kind: PropValueKind::Transform,
+        effect_role: Display,
+        supports_reactive: true,
+        supports_responsive: false,
+    },
+    ScrollOffset => {
+        attr_name: "scroll_offset",
+        widgets: &[],
+        value_kind: PropValueKind::ScrollOffset,
+        effect_role: Display,
+        supports_reactive: true,
+        supports_responsive: false,
+    },
+    TextPath => {
+        attr_name: "path",
+        widgets: &["Text"],
+        value_kind: PropValueKind::Opaque,
+        effect_role: Display,
+        supports_reactive: true,
+        supports_responsive: false,
+    },
+    ProgressValue => {
+        attr_name: "value",
+        widgets: &["ProgressBar"],
+        value_kind: PropValueKind::Fixed,
+        effect_role: Display,
+        supports_reactive: true,
+        supports_responsive: false,
+    },
+    SliderValue => {
+        attr_name: "value",
+        widgets: &["Slider"],
+        value_kind: PropValueKind::Fixed,
+        effect_role: Display,
+        supports_reactive: true,
+        supports_responsive: false,
+    },
+    LazyListItems => {
+        attr_name: "items",
+        widgets: &["LazyList"],
+        value_kind: PropValueKind::U32,
+        effect_role: Maintenance,
+        supports_reactive: true,
+        supports_responsive: false,
+    },
+    LazyListExtent => {
+        attr_name: "item_extent",
+        widgets: &["LazyList"],
+        value_kind: PropValueKind::Fixed,
+        effect_role: Maintenance,
+        supports_reactive: true,
+        supports_responsive: false,
+    },
+    Page => {
+        attr_name: "page",
+        widgets: &["PageView"],
+        value_kind: PropValueKind::U32,
+        effect_role: Maintenance,
+        supports_reactive: true,
+        supports_responsive: false,
+    },
+    PageTransition => {
+        attr_name: "transition",
+        widgets: &["PageView", "NavigationStack"],
+        value_kind: PropValueKind::Str,
+        effect_role: Maintenance,
+        supports_reactive: true,
+        supports_responsive: false,
+    },
+    SwitchOn => {
+        attr_name: "on",
+        widgets: &["Switch"],
+        value_kind: PropValueKind::Bool,
+        effect_role: Display,
+        supports_reactive: true,
+        supports_responsive: false,
+    },
+    CheckboxChecked => {
+        attr_name: "checked",
+        widgets: &["Checkbox"],
+        value_kind: PropValueKind::Bool,
+        effect_role: Display,
+        supports_reactive: true,
+        supports_responsive: false,
+    },
+    BackgroundColor => {
+        attr_name: "bg_color",
+        widgets: &[],
+        value_kind: PropValueKind::OptionalThemedColor,
+        effect_role: Display,
+        supports_reactive: true,
+        supports_responsive: true,
+    },
+    BorderColor => {
+        attr_name: "border_color",
+        widgets: &[],
+        value_kind: PropValueKind::OptionalThemedColor,
+        effect_role: Display,
+        supports_reactive: true,
+        supports_responsive: false,
+    },
+    BorderWidth => {
+        attr_name: "border_width",
+        widgets: &[],
+        value_kind: PropValueKind::Fixed,
+        effect_role: Display,
+        supports_reactive: true,
+        supports_responsive: false,
+    },
+    TextColor => {
+        attr_name: "text_color",
+        widgets: &[],
+        value_kind: PropValueKind::OptionalThemedColor,
+        effect_role: Display,
+        supports_reactive: true,
+        supports_responsive: true,
+    },
+    FontSize => {
+        attr_name: "font_size",
+        widgets: &[],
+        value_kind: PropValueKind::FontSize,
+        effect_role: Display,
+        supports_reactive: true,
+        supports_responsive: true,
+    },
+    Direction => {
+        attr_name: "direction",
+        widgets: &[],
+        value_kind: PropValueKind::FlexDirection,
+        effect_role: Display,
+        supports_reactive: true,
+        supports_responsive: true,
+    },
+    Padding => {
+        attr_name: "padding",
+        widgets: &[],
+        value_kind: PropValueKind::Padding,
+        effect_role: Ordinary,
+        supports_reactive: false,
+        supports_responsive: true,
+    },
+    RowGap => {
+        attr_name: "row_gap",
+        widgets: &[],
+        value_kind: PropValueKind::Dimension,
+        effect_role: Ordinary,
+        supports_reactive: true,
+        supports_responsive: true,
+    },
+    ColumnGap => {
+        attr_name: "column_gap",
+        widgets: &[],
+        value_kind: PropValueKind::Dimension,
+        effect_role: Ordinary,
+        supports_reactive: true,
+        supports_responsive: true,
+    },
+    Width => {
+        attr_name: "width",
+        widgets: &[],
+        value_kind: PropValueKind::Dimension,
+        effect_role: Display,
+        supports_reactive: true,
+        supports_responsive: true,
+    },
+    MinWidth => {
+        attr_name: "min_width",
+        widgets: &[],
+        value_kind: PropValueKind::Dimension,
+        effect_role: Ordinary,
+        supports_reactive: true,
+        supports_responsive: true,
+    },
+    MaxWidth => {
+        attr_name: "max_width",
+        widgets: &[],
+        value_kind: PropValueKind::Dimension,
+        effect_role: Ordinary,
+        supports_reactive: true,
+        supports_responsive: true,
+    },
+    Height => {
+        attr_name: "height",
+        widgets: &[],
+        value_kind: PropValueKind::Dimension,
+        effect_role: Display,
+        supports_reactive: true,
+        supports_responsive: true,
+    },
+    MinHeight => {
+        attr_name: "min_height",
+        widgets: &[],
+        value_kind: PropValueKind::Dimension,
+        effect_role: Ordinary,
+        supports_reactive: true,
+        supports_responsive: true,
+    },
+    MaxHeight => {
+        attr_name: "max_height",
+        widgets: &[],
+        value_kind: PropValueKind::Dimension,
+        effect_role: Ordinary,
+        supports_reactive: true,
+        supports_responsive: true,
+    },
+    Left => {
+        attr_name: "left",
+        widgets: &[],
+        value_kind: PropValueKind::Dimension,
+        effect_role: Display,
+        supports_reactive: true,
+        supports_responsive: true,
+    },
+    Top => {
+        attr_name: "top",
+        widgets: &[],
+        value_kind: PropValueKind::Dimension,
+        effect_role: Display,
+        supports_reactive: true,
+        supports_responsive: true,
+    },
+    Paragraph => {
+        attr_name: "paragraph",
+        widgets: &["Text", "Button"],
+        value_kind: PropValueKind::Str,
+        effect_role: Display,
+        supports_reactive: true,
+        supports_responsive: true,
+    },
+    ButtonNormalColor => {
+        attr_name: "normal_color",
+        widgets: &["Button"],
+        value_kind: PropValueKind::ThemedColor,
+        effect_role: Display,
+        supports_reactive: true,
+        supports_responsive: true,
+    },
+    Class => {
+        attr_name: "class",
+        widgets: &[],
+        value_kind: PropValueKind::Str,
+        effect_role: Display,
+        supports_reactive: true,
+        supports_responsive: false,
+    },
+    FontFamily => {
+        attr_name: "font",
+        widgets: &[],
+        value_kind: PropValueKind::Str,
+        effect_role: Display,
+        supports_reactive: false,
+        supports_responsive: false,
+    },
+    MirrorSource => {
+        attr_name: "source",
+        widgets: &["MirrorOf"],
+        value_kind: PropValueKind::Str,
+        effect_role: Maintenance,
+        supports_reactive: false,
+        supports_responsive: false,
+    },
+    MirrorFade => {
+        attr_name: "fade",
+        widgets: &["MirrorOf"],
+        value_kind: PropValueKind::U32,
+        effect_role: Display,
+        supports_reactive: false,
+        supports_responsive: false,
+    },
+    Interactive => {
+        attr_name: "interactive",
+        widgets: &[],
+        value_kind: PropValueKind::Bool,
+        effect_role: Maintenance,
+        supports_reactive: false,
+        supports_responsive: false,
+    },
+    BorderRadius => {
+        attr_name: "border_radius",
+        widgets: &[],
+        value_kind: PropValueKind::Fixed,
+        effect_role: Display,
+        supports_reactive: true,
+        supports_responsive: true,
+    },
+    AlignItems => {
+        attr_name: "align",
+        widgets: &[],
+        value_kind: PropValueKind::U32,
+        effect_role: Display,
+        supports_reactive: false,
+        supports_responsive: false,
+    },
+    JustifyContent => {
+        attr_name: "justify",
+        widgets: &[],
+        value_kind: PropValueKind::U32,
+        effect_role: Display,
+        supports_reactive: false,
+        supports_responsive: false,
+    },
+    ButtonPressedColor => {
+        attr_name: "pressed_color",
+        widgets: &["Button"],
+        value_kind: PropValueKind::ThemedColor,
+        effect_role: Display,
+        supports_reactive: false,
+        supports_responsive: false,
+    },
+    TranslateX => {
+        attr_name: "translate_x",
+        widgets: &[],
+        value_kind: PropValueKind::Fixed,
+        effect_role: Display,
+        supports_reactive: true,
+        supports_responsive: false,
+    },
+    TranslateY => {
+        attr_name: "translate_y",
+        widgets: &[],
+        value_kind: PropValueKind::Fixed,
+        effect_role: Display,
+        supports_reactive: true,
+        supports_responsive: false,
+    },
+    ScaleX => {
+        attr_name: "scale_x",
+        widgets: &[],
+        value_kind: PropValueKind::Fixed,
+        effect_role: Display,
+        supports_reactive: true,
+        supports_responsive: false,
+    },
+    ScaleY => {
+        attr_name: "scale_y",
+        widgets: &[],
+        value_kind: PropValueKind::Fixed,
+        effect_role: Display,
+        supports_reactive: true,
+        supports_responsive: false,
+    },
+    RotateDeg => {
+        attr_name: "rotate_deg",
+        widgets: &[],
+        value_kind: PropValueKind::Fixed,
+        effect_role: Display,
+        supports_reactive: true,
+        supports_responsive: false,
+    },
+    Opacity => {
+        attr_name: "opacity",
+        widgets: &[],
+        value_kind: PropValueKind::U32,
+        effect_role: Display,
+        supports_reactive: true,
+        supports_responsive: false,
+    },
+    Origin => {
+        attr_name: "origin",
+        widgets: &[],
+        value_kind: PropValueKind::Transform,
+        effect_role: Display,
+        supports_reactive: true,
+        supports_responsive: false,
+    },
+}
+
+pub fn prop_by_id(id: PropId) -> Option<&'static PropDescriptor> {
+    BUILTIN_PROPS.iter().find(|desc| desc.id == id)
+}
+
+pub fn prop_by_rust_name(name: &str) -> Option<&'static PropDescriptor> {
+    BUILTIN_PROPS.iter().find(|desc| desc.rust_name == name)
+}
+
+pub fn reactive_prop(widget: &str, attr: &str) -> Option<&'static PropDescriptor> {
+    BUILTIN_PROPS
+        .iter()
+        .find(|desc| desc.supports_reactive && desc.attr_name == attr && desc.applies_to(widget))
+}
+
+pub fn responsive_prop(widget: &str, attr: &str) -> Option<&'static PropDescriptor> {
+    BUILTIN_PROPS
+        .iter()
+        .find(|desc| desc.supports_responsive && desc.attr_name == attr && desc.applies_to(widget))
+}
+
+pub fn effect_role_for_property(rust_name: &str) -> PropertyEffectRole {
+    prop_by_rust_name(rust_name).map_or(Ordinary, |desc| desc.effect_role)
+}

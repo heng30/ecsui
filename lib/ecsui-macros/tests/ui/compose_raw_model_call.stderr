@@ -1,0 +1,15 @@
+error[E0308]: mismatched types
+  --> tests/ui/compose_raw_model_call.rs:19:29
+   |
+19 |     app.compose(root, panel(Counter { value: 0 }));
+   |                       ----- ^^^^^^^^^^^^^^^^^^^^ expected `CounterHandle`, found `Counter`
+   |                       |
+   |                       arguments to this function are incorrect
+   |
+note: function defined here
+  --> tests/ui/compose_raw_model_call.rs:12:4
+   |
+11 | #[compose]
+   | ----------
+12 | fn panel(counter: model!(Counter)) {
+   |    ^^^^^

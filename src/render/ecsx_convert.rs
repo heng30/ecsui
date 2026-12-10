@@ -1,0 +1,745 @@
+use alloc::borrow::Cow;
+use alloc::vec::Vec;
+
+use crate::render::command::CompositeMode;
+use crate::render::path::{Path, PathCmd};
+use crate::render::raster::FillRule;
+use crate::render::scene::{PosedGlyphBuffer, ResourceRef, Scene, SceneOp};
+use crate::types::{Color, Fixed, Fixed64, Point, Rect, Transform, Transform3D, fixed::storage};
+
+impl From<ecsx::types::Fixed> for Fixed {
+    fn from(v: ecsx::types::Fixed) -> Self {
+        storage::from_ecsx(v)
+    }
+}
+
+impl From<Fixed> for ecsx::types::Fixed {
+    fn from(v: Fixed) -> Self {
+        storage::to_ecsx(v)
+    }
+}
+
+impl From<ecsx::types::Fixed64> for Fixed64 {
+    fn from(value: ecsx::types::Fixed64) -> Self {
+        storage::from_ecsx64(value)
+    }
+}
+
+impl From<Fixed64> for ecsx::types::Fixed64 {
+    fn from(value: Fixed64) -> Self {
+        storage::to_ecsx64(value)
+    }
+}
+
+impl From<ecsx::types::Point> for Point {
+    fn from(p: ecsx::types::Point) -> Self {
+        Self {
+            x: p.x.into(),
+            y: p.y.into(),
+        }
+    }
+}
+
+impl From<Point> for ecsx::types::Point {
+    fn from(p: Point) -> Self {
+        Self {
+            x: p.x.into(),
+            y: p.y.into(),
+        }
+    }
+}
+
+impl From<ecsx::types::Rect> for Rect {
+    fn from(r: ecsx::types::Rect) -> Self {
+        Self {
+            x: r.x.into(),
+            y: r.y.into(),
+            w: r.w.into(),
+            h: r.h.into(),
+        }
+    }
+}
+
+impl From<Rect> for ecsx::types::Rect {
+    fn from(r: Rect) -> Self {
+        Self {
+            x: r.x.into(),
+            y: r.y.into(),
+            w: r.w.into(),
+            h: r.h.into(),
+        }
+    }
+}
+
+impl From<ecsx::types::Transform> for Transform {
+    fn from(t: ecsx::types::Transform) -> Self {
+        Self {
+            m00: t.m00.into(),
+            m01: t.m01.into(),
+            tx: t.tx.into(),
+            m10: t.m10.into(),
+            m11: t.m11.into(),
+            ty: t.ty.into(),
+        }
+    }
+}
+
+impl From<Transform> for ecsx::types::Transform {
+    fn from(t: Transform) -> Self {
+        Self {
+            m00: t.m00.into(),
+            m01: t.m01.into(),
+            tx: t.tx.into(),
+            m10: t.m10.into(),
+            m11: t.m11.into(),
+            ty: t.ty.into(),
+        }
+    }
+}
+
+impl From<ecsx::types::Transform3D> for Transform3D {
+    fn from(value: ecsx::types::Transform3D) -> Self {
+        Self {
+            m00: value.m00.into(),
+            m01: value.m01.into(),
+            m02: value.m02.into(),
+            m10: value.m10.into(),
+            m11: value.m11.into(),
+            m12: value.m12.into(),
+            m20: value.m20.into(),
+            m21: value.m21.into(),
+            m22: value.m22.into(),
+        }
+    }
+}
+
+impl From<Transform3D> for ecsx::types::Transform3D {
+    fn from(value: Transform3D) -> Self {
+        Self {
+            m00: value.m00.into(),
+            m01: value.m01.into(),
+            m02: value.m02.into(),
+            m10: value.m10.into(),
+            m11: value.m11.into(),
+            m12: value.m12.into(),
+            m20: value.m20.into(),
+            m21: value.m21.into(),
+            m22: value.m22.into(),
+        }
+    }
+}
+
+impl From<ecsx::types::Color> for Color {
+    fn from(c: ecsx::types::Color) -> Self {
+        Self {
+            r: c.r,
+            g: c.g,
+            b: c.b,
+            a: c.a,
+        }
+    }
+}
+
+impl From<Color> for ecsx::types::Color {
+    fn from(c: Color) -> Self {
+        Self {
+            r: c.r,
+            g: c.g,
+            b: c.b,
+            a: c.a,
+        }
+    }
+}
+
+impl From<ecsx::scene::PathCmd> for PathCmd {
+    fn from(c: ecsx::scene::PathCmd) -> Self {
+        match c {
+            ecsx::scene::PathCmd::MoveTo(p) => Self::MoveTo(p.into()),
+            ecsx::scene::PathCmd::LineTo(p) => Self::LineTo(p.into()),
+            ecsx::scene::PathCmd::QuadTo { ctrl, end } => Self::QuadTo {
+                ctrl: ctrl.into(),
+                end: end.into(),
+            },
+            ecsx::scene::PathCmd::CubicTo { ctrl1, ctrl2, end } => Self::CubicTo {
+                ctrl1: ctrl1.into(),
+                ctrl2: ctrl2.into(),
+                end: end.into(),
+            },
+            ecsx::scene::PathCmd::Close => Self::Close,
+        }
+    }
+}
+
+impl From<PathCmd> for ecsx::scene::PathCmd {
+    fn from(c: PathCmd) -> Self {
+        match c {
+            PathCmd::MoveTo(p) => Self::MoveTo(p.into()),
+            PathCmd::LineTo(p) => Self::LineTo(p.into()),
+            PathCmd::QuadTo { ctrl, end } => Self::QuadTo {
+                ctrl: ctrl.into(),
+                end: end.into(),
+            },
+            PathCmd::CubicTo { ctrl1, ctrl2, end } => Self::CubicTo {
+                ctrl1: ctrl1.into(),
+                ctrl2: ctrl2.into(),
+                end: end.into(),
+            },
+            PathCmd::Close => Self::Close,
+        }
+    }
+}
+
+impl From<ecsx::scene::Path> for Path {
+    fn from(p: ecsx::scene::Path) -> Self {
+        let cmds: Vec<PathCmd> = p.cmds.into_iter().map(Into::into).collect();
+        Self {
+            cmds: Cow::Owned(cmds),
+        }
+    }
+}
+
+impl From<Path> for ecsx::scene::Path {
+    fn from(p: Path) -> Self {
+        let cmds: Vec<ecsx::scene::PathCmd> =
+            p.cmds.into_owned().into_iter().map(Into::into).collect();
+        Self::from_cmds(cmds)
+    }
+}
+
+impl From<ecsx::scene::ResourceRef> for ResourceRef {
+    fn from(r: ecsx::scene::ResourceRef) -> Self {
+        match r {
+            ecsx::scene::ResourceRef::Token(s) => Self::Token(Cow::Owned(s)),
+            ecsx::scene::ResourceRef::Index(i) => Self::Index(i),
+            ecsx::scene::ResourceRef::Inline(p) => Self::Inline(p.into()),
+        }
+    }
+}
+
+impl From<ResourceRef> for ecsx::scene::ResourceRef {
+    fn from(r: ResourceRef) -> Self {
+        match r {
+            ResourceRef::Token(s) => Self::Token(s.into_owned()),
+            ResourceRef::Index(i) => Self::Index(i),
+            ResourceRef::Inline(p) => Self::Inline(p.into()),
+        }
+    }
+}
+
+impl From<ecsx::scene::FillRule> for FillRule {
+    fn from(r: ecsx::scene::FillRule) -> Self {
+        match r {
+            ecsx::scene::FillRule::EvenOdd => Self::EvenOdd,
+            ecsx::scene::FillRule::NonZero => Self::NonZero,
+        }
+    }
+}
+
+impl From<FillRule> for ecsx::scene::FillRule {
+    fn from(r: FillRule) -> Self {
+        match r {
+            FillRule::EvenOdd => Self::EvenOdd,
+            FillRule::NonZero => Self::NonZero,
+        }
+    }
+}
+
+impl From<ecsx::scene::CompositeMode> for CompositeMode {
+    fn from(m: ecsx::scene::CompositeMode) -> Self {
+        match m {
+            ecsx::scene::CompositeMode::SourceOver => Self::SourceOver,
+            ecsx::scene::CompositeMode::Add => Self::Add,
+            ecsx::scene::CompositeMode::Screen => Self::Screen,
+            ecsx::scene::CompositeMode::Multiply => Self::Multiply,
+            ecsx::scene::CompositeMode::Darken => Self::Darken,
+            ecsx::scene::CompositeMode::Lighten => Self::Lighten,
+            ecsx::scene::CompositeMode::Difference => Self::Difference,
+        }
+    }
+}
+
+impl From<CompositeMode> for ecsx::scene::CompositeMode {
+    fn from(m: CompositeMode) -> Self {
+        match m {
+            CompositeMode::SourceOver => Self::SourceOver,
+            CompositeMode::Add => Self::Add,
+            CompositeMode::Screen => Self::Screen,
+            CompositeMode::Multiply => Self::Multiply,
+            CompositeMode::Darken => Self::Darken,
+            CompositeMode::Lighten => Self::Lighten,
+            CompositeMode::Difference => Self::Difference,
+        }
+    }
+}
+
+impl From<ecsx::scene::SceneOp> for SceneOp {
+    fn from(op: ecsx::scene::SceneOp) -> Self {
+        match op {
+            ecsx::scene::SceneOp::GroupBegin {
+                transform,
+                projective,
+                opacity,
+                clip,
+                mask,
+                filter,
+                disjoint_hint,
+            } => Self::GroupBegin {
+                transform: transform.map(Into::into),
+                projective: projective.map(Into::into),
+                opacity,
+                clip: clip.map(Into::into),
+                mask: mask.map(Into::into),
+                filter: filter.map(Into::into),
+                disjoint_hint,
+            },
+            ecsx::scene::SceneOp::GroupEnd => Self::GroupEnd,
+            ecsx::scene::SceneOp::PushClip {
+                path,
+                transform,
+                fill_rule,
+            } => Self::PushClip {
+                path: path.into(),
+                transform: transform.into(),
+                fill_rule: fill_rule.into(),
+            },
+            ecsx::scene::SceneOp::PopClip => Self::PopClip,
+            ecsx::scene::SceneOp::FillPath {
+                path,
+                transform,
+                paint,
+                opa,
+                fill_rule,
+            } => Self::FillPath {
+                path: path.into(),
+                transform: transform.into(),
+                paint,
+                opa,
+                fill_rule: fill_rule.into(),
+            },
+            ecsx::scene::SceneOp::StrokePath {
+                path,
+                transform,
+                paint,
+                width,
+                opa,
+                line_cap,
+                line_join,
+                miter_limit,
+                dash,
+            } => Self::StrokePath {
+                path: path.into(),
+                transform: transform.into(),
+                paint,
+                width: width.into(),
+                opa,
+                line_cap,
+                line_join,
+                miter_limit: miter_limit.into(),
+                dash: dash
+                    .iter()
+                    .copied()
+                    .map(Into::into)
+                    .collect::<alloc::vec::Vec<_>>()
+                    .into(),
+            },
+            ecsx::scene::SceneOp::FillRect {
+                area,
+                transform,
+                quad,
+                color,
+                radius,
+                opa,
+            } => Self::FillRect {
+                area: area.into(),
+                transform: transform.into(),
+                quad: quad.map(|q| [q[0].into(), q[1].into(), q[2].into(), q[3].into()]),
+                color: color.into(),
+                radius: radius.into(),
+                opa,
+            },
+            ecsx::scene::SceneOp::Border {
+                area,
+                transform,
+                quad,
+                color,
+                width,
+                radius,
+                opa,
+            } => Self::Border {
+                area: area.into(),
+                transform: transform.into(),
+                quad: quad.map(|q| [q[0].into(), q[1].into(), q[2].into(), q[3].into()]),
+                color: color.into(),
+                width: width.into(),
+                radius: radius.into(),
+                opa,
+            },
+            ecsx::scene::SceneOp::GlyphRun {
+                font,
+                ppem,
+                pos,
+                transform,
+                color,
+                opa,
+                glyphs,
+            } => Self::GlyphRun {
+                font: font.into(),
+                ppem,
+                pos: pos.into(),
+                transform: transform.into(),
+                color: color.into(),
+                opa,
+                glyphs: glyphs
+                    .into_iter()
+                    .map(|glyph| {
+                        textflow::shaping::PositionedGlyph::new(
+                            crate::render::font::GlyphId::new(glyph.glyph_id()),
+                            textflow::shaping::FlowPoint {
+                                x: crate::types::fixed::to_textflow(glyph.origin().x.into()),
+                                y: crate::types::fixed::to_textflow(glyph.origin().y.into()),
+                            },
+                        )
+                        .with_offset(textflow::shaping::FlowPoint {
+                            x: crate::types::fixed::to_textflow(glyph.offset().x.into()),
+                            y: crate::types::fixed::to_textflow(glyph.offset().y.into()),
+                        })
+                    })
+                    .collect::<alloc::vec::Vec<_>>()
+                    .into(),
+            },
+            ecsx::scene::SceneOp::PosedGlyphRun {
+                font,
+                ppem,
+                pos,
+                transform,
+                color,
+                opa,
+                glyphs,
+            } => {
+                let mut positioned = Vec::with_capacity(glyphs.len());
+                let mut frames = Vec::with_capacity(glyphs.len());
+                for glyph in glyphs {
+                    positioned.push(textflow::shaping::PositionedGlyph::new(
+                        crate::render::font::GlyphId::new(glyph.glyph_id()),
+                        textflow::shaping::FlowPoint { x: 0, y: 0 },
+                    ));
+                    frames.push(textflow::placement::GlyphFrame {
+                        local_origin: textflow::shaping::FlowPoint {
+                            x: crate::types::fixed::to_textflow(glyph.origin().x.into()),
+                            y: crate::types::fixed::to_textflow(glyph.origin().y.into()),
+                        },
+                        unit_tangent: textflow::shaping::FlowPoint {
+                            x: crate::types::fixed::to_textflow(glyph.tangent().x.into()),
+                            y: crate::types::fixed::to_textflow(glyph.tangent().y.into()),
+                        },
+                    });
+                }
+                Self::PosedGlyphRun {
+                    font: font.into(),
+                    ppem,
+                    pos: pos.into(),
+                    transform: transform.into(),
+                    color: color.into(),
+                    opa,
+                    glyphs: PosedGlyphBuffer::new(positioned, frames)
+                        .expect("decoded glyph pose lengths match"),
+                }
+            }
+            ecsx::scene::SceneOp::Line {
+                p1,
+                p2,
+                transform,
+                color,
+                width,
+                opa,
+            } => Self::Line {
+                p1: p1.into(),
+                p2: p2.into(),
+                transform: transform.into(),
+                color: color.into(),
+                width: width.into(),
+                opa,
+            },
+            ecsx::scene::SceneOp::Arc {
+                center,
+                transform,
+                radius,
+                start_angle,
+                end_angle,
+                color,
+                width,
+                opa,
+            } => Self::Arc {
+                center: center.into(),
+                transform: transform.into(),
+                radius: radius.into(),
+                start_angle: start_angle.into(),
+                end_angle: end_angle.into(),
+                color: color.into(),
+                width: width.into(),
+                opa,
+            },
+            ecsx::scene::SceneOp::Blit {
+                texture,
+                pos,
+                size,
+                transform,
+                quad,
+                opa,
+                radius,
+                composite,
+            } => Self::Blit {
+                texture: texture.into(),
+                pos: pos.into(),
+                size: size.into(),
+                transform: transform.into(),
+                quad: quad.map(|q| [q[0].into(), q[1].into(), q[2].into(), q[3].into()]),
+                opa,
+                radius: radius.into(),
+                composite: composite.into(),
+            },
+        }
+    }
+}
+
+impl From<SceneOp> for ecsx::scene::SceneOp {
+    fn from(op: SceneOp) -> Self {
+        match op {
+            SceneOp::GroupBegin {
+                transform,
+                projective,
+                opacity,
+                clip,
+                mask,
+                filter,
+                disjoint_hint,
+            } => Self::GroupBegin {
+                transform: transform.map(Into::into),
+                projective: projective.map(Into::into),
+                opacity,
+                clip: clip.map(Into::into),
+                mask: mask.map(Into::into),
+                filter: filter.map(Into::into),
+                disjoint_hint,
+            },
+            SceneOp::GroupEnd => Self::GroupEnd,
+            SceneOp::PushClip {
+                path,
+                transform,
+                fill_rule,
+            } => Self::PushClip {
+                path: path.into(),
+                transform: transform.into(),
+                fill_rule: fill_rule.into(),
+            },
+            SceneOp::PopClip => Self::PopClip,
+            SceneOp::FillPath {
+                path,
+                transform,
+                paint,
+                opa,
+                fill_rule,
+            } => Self::FillPath {
+                path: path.into(),
+                transform: transform.into(),
+                paint,
+                opa,
+                fill_rule: fill_rule.into(),
+            },
+            SceneOp::StrokePath {
+                path,
+                transform,
+                paint,
+                width,
+                opa,
+                line_cap,
+                line_join,
+                miter_limit,
+                dash,
+            } => Self::StrokePath {
+                path: path.into(),
+                transform: transform.into(),
+                paint,
+                width: width.into(),
+                opa,
+                line_cap,
+                line_join,
+                miter_limit: miter_limit.into(),
+                dash: dash
+                    .iter()
+                    .copied()
+                    .map(Into::into)
+                    .collect::<alloc::vec::Vec<_>>()
+                    .into(),
+            },
+            SceneOp::FillRect {
+                area,
+                transform,
+                quad,
+                color,
+                radius,
+                opa,
+            } => Self::FillRect {
+                area: area.into(),
+                transform: transform.into(),
+                quad: quad.map(|q| [q[0].into(), q[1].into(), q[2].into(), q[3].into()]),
+                color: color.into(),
+                radius: radius.into(),
+                opa,
+            },
+            SceneOp::Border {
+                area,
+                transform,
+                quad,
+                color,
+                width,
+                radius,
+                opa,
+            } => Self::Border {
+                area: area.into(),
+                transform: transform.into(),
+                quad: quad.map(|q| [q[0].into(), q[1].into(), q[2].into(), q[3].into()]),
+                color: color.into(),
+                width: width.into(),
+                radius: radius.into(),
+                opa,
+            },
+            SceneOp::GlyphRun {
+                font,
+                ppem,
+                pos,
+                transform,
+                color,
+                opa,
+                glyphs,
+            } => Self::GlyphRun {
+                font: font.into(),
+                ppem,
+                pos: pos.into(),
+                transform: transform.into(),
+                color: color.into(),
+                opa,
+                glyphs: glyphs
+                    .iter()
+                    .map(|glyph| {
+                        ecsx::scene::GlyphPlacement::new(
+                            glyph.glyph_id().value(),
+                            ecsx::types::Point::new(
+                                crate::types::fixed::from_textflow(glyph.origin.x).into(),
+                                crate::types::fixed::from_textflow(glyph.origin.y).into(),
+                            ),
+                        )
+                        .with_offset(ecsx::types::Point::new(
+                            crate::types::fixed::from_textflow(glyph.offset.x).into(),
+                            crate::types::fixed::from_textflow(glyph.offset.y).into(),
+                        ))
+                    })
+                    .collect(),
+            },
+            SceneOp::PosedGlyphRun {
+                font,
+                ppem,
+                pos,
+                transform,
+                color,
+                opa,
+                glyphs,
+            } => Self::PosedGlyphRun {
+                font: font.into(),
+                ppem,
+                pos: pos.into(),
+                transform: transform.into(),
+                color: color.into(),
+                opa,
+                glyphs: glyphs
+                    .glyphs()
+                    .iter()
+                    .zip(glyphs.frames())
+                    .map(|(glyph, frame)| {
+                        ecsx::scene::GlyphPose::new(
+                            glyph.glyph_id().value(),
+                            ecsx::types::Point::new(
+                                crate::types::fixed::from_textflow(frame.local_origin.x).into(),
+                                crate::types::fixed::from_textflow(frame.local_origin.y).into(),
+                            ),
+                            ecsx::types::Point::new(
+                                crate::types::fixed::from_textflow(frame.unit_tangent.x).into(),
+                                crate::types::fixed::from_textflow(frame.unit_tangent.y).into(),
+                            ),
+                        )
+                    })
+                    .collect(),
+            },
+            SceneOp::Line {
+                p1,
+                p2,
+                transform,
+                color,
+                width,
+                opa,
+            } => Self::Line {
+                p1: p1.into(),
+                p2: p2.into(),
+                transform: transform.into(),
+                color: color.into(),
+                width: width.into(),
+                opa,
+            },
+            SceneOp::Arc {
+                center,
+                transform,
+                radius,
+                start_angle,
+                end_angle,
+                color,
+                width,
+                opa,
+            } => Self::Arc {
+                center: center.into(),
+                transform: transform.into(),
+                radius: radius.into(),
+                start_angle: start_angle.into(),
+                end_angle: end_angle.into(),
+                color: color.into(),
+                width: width.into(),
+                opa,
+            },
+            SceneOp::Blit {
+                texture,
+                pos,
+                size,
+                transform,
+                quad,
+                opa,
+                radius,
+                composite,
+            } => Self::Blit {
+                texture: texture.into(),
+                pos: pos.into(),
+                size: size.into(),
+                transform: transform.into(),
+                quad: quad.map(|q| [q[0].into(), q[1].into(), q[2].into(), q[3].into()]),
+                opa,
+                radius: radius.into(),
+                composite: composite.into(),
+            },
+        }
+    }
+}
+
+impl From<ecsx::scene::Scene> for Scene {
+    fn from(s: ecsx::scene::Scene) -> Self {
+        let ops: Vec<SceneOp> = s.ops.into_iter().map(Into::into).collect();
+        Self { ops }
+    }
+}
+
+impl From<Scene> for ecsx::scene::Scene {
+    fn from(s: Scene) -> Self {
+        Self::from_ops(s.ops.into_iter().map(Into::into).collect())
+    }
+}
+
+#[cfg(test)]
+#[path = "../../tests/unit/render/ecsx_convert.rs"]
+mod tests;

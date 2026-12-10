@@ -1,0 +1,23 @@
+error[E0603]: module `media` is private
+ --> tests/public_api_fail/media_coding_types.rs:1:11
+  |
+1 | use ecsx::media::{CodingRecord, CodingTable, CodingTableError};
+  |           ^^^^^ private module
+  |
+note: the module `media` is defined here
+ --> src/lib.rs
+  |
+  | pub(crate) mod media;
+  | ^^^^^^^^^^^^^^^^^^^^
+
+error[E0603]: module `media` is private
+ --> tests/public_api_fail/media_coding_types.rs:1:11
+  |
+1 | use ecsx::media::{CodingRecord, CodingTable, CodingTableError};
+  |           ^^^^^ private module               ---------------- enum `CodingTableError` is not publicly re-exported
+  |
+note: the module `media` is defined here
+ --> src/lib.rs
+  |
+  | pub(crate) mod media;
+  | ^^^^^^^^^^^^^^^^^^^^

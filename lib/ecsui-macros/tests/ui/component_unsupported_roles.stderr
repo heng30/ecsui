@@ -1,0 +1,41 @@
+error: binding role `res!` is not available in `#[component]`; expected `model!`
+ --> tests/ui/component_unsupported_roles.rs:5:12
+  |
+5 |     value: res!(u8),
+  |            ^^^
+
+error: binding role `query!` is not available in `#[component]`; expected `model!`
+  --> tests/ui/component_unsupported_roles.rs:10:12
+   |
+10 |     value: query!(u8),
+   |            ^^^^^
+
+error: binding role `commands!` is not available in `#[component]`; expected `model!`
+  --> tests/ui/component_unsupported_roles.rs:15:12
+   |
+15 |     value: commands!(),
+   |            ^^^^^^^^
+
+error: binding role `component!` is not available in `#[component]`; expected `model!`
+  --> tests/ui/component_unsupported_roles.rs:20:12
+   |
+20 |     value: component!(u8),
+   |            ^^^^^^^^^
+
+error: binding role `entity!` is not available in `#[component]`; expected `model!`
+  --> tests/ui/component_unsupported_roles.rs:25:12
+   |
+25 |     value: entity!(),
+   |            ^^^^^^
+
+error: binding role `paint!` is not available in `#[component]`; expected `model!`
+  --> tests/ui/component_unsupported_roles.rs:30:12
+   |
+30 |     value: paint!(),
+   |            ^^^^^
+
+error: binding role `motion!` is not available in `#[component]`; expected `model!`
+  --> tests/ui/component_unsupported_roles.rs:35:12
+   |
+35 |     value: motion!(),
+   |            ^^^^^^

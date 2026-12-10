@@ -1,0 +1,11 @@
+error[E0432]: unresolved import `ecsx::image::ImageDecodeError`
+ --> tests/public_api_fail/image_decode_error.rs:1:5
+  |
+1 | use ecsx::image::ImageDecodeError;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no `ImageDecodeError` in `image`
+  |
+help: a similar name exists in the module
+  |
+1 - use ecsx::image::ImageDecodeError;
+1 + use ecsx::image::ImageEncodeError;
+  |

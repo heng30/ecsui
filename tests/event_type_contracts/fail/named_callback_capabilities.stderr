@@ -1,0 +1,67 @@
+error[E0271]: type mismatch resolving `<AppContext as CallbackContext<Key>>::Target == Entity`
+  --> tests/event_type_contracts/fail/named_callback_capabilities.rs:31:46
+   |
+31 |     let _ = requires_entity::callback::<Key, AppContext>();
+   |                                              ^^^^^^^^^^ expected `Entity`, found `()`
+   |
+note: required by a bound in `requires_entity::callback`
+  --> tests/event_type_contracts/fail/named_callback_capabilities.rs:9:1
+   |
+ 9 | #[event]
+   | ^^^^^^^^ required by this bound in `callback`
+   = note: this error originates in the attribute macro `event` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `bool: EventResult<AppNotification>` is not satisfied
+  --> tests/event_type_contracts/fail/named_callback_capabilities.rs:32:33
+   |
+32 |     let _ = started::callback::<Started, AppContext>();
+   |                                 ^^^^^^^ the trait `EventResult<AppNotification>` is not implemented for `bool`
+   |
+help: `bool` implements trait `EventResult<R>`
+  --> src/input/event/contract.rs
+   |
+   |             impl EventResult<$route> for bool {
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |             |
+   |             `EventResult<EntityBubble>`
+   |             `EventResult<InputFallback>`
+...
+   | consumable_results!(EntityBubble, InputFallback);
+   | ------------------------------------------------ in this macro invocation
+note: required by a bound in `started::callback`
+  --> tests/event_type_contracts/fail/named_callback_capabilities.rs:14:1
+   |
+14 | #[event]
+   | ^^^^^^^^ required by this bound in `callback`
+   = note: this error originates in the macro `consumable_results` which comes from the expansion of the attribute macro `event` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `WidgetSource<ecsui::ui::widgets::Slider>: ecsui::input::event::contract::EntitySourceFor<ecsui::ui::widgets::Checkbox>` is not satisfied
+  --> tests/event_type_contracts/fail/named_callback_capabilities.rs:33:13
+   |
+33 |     let _ = slider_changed::callback::<EntityContext<Checkbox>>();
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `EntitySourceFor<ecsui::ui::widgets::Checkbox>` is not implemented for `WidgetSource<ecsui::ui::widgets::Slider>`
+      but trait `EntitySourceFor<ecsui::ui::widgets::Slider>` is implemented for it
+  --> src/input/event/contract.rs
+   |
+   | impl<W: Component> EntitySourceFor<W> for WidgetSource<W> {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `ecsui::ui::widgets::Slider`, found `ecsui::ui::widgets::Checkbox`
+   = note: required for `ecsui::__macro_support::EntityContext<ecsui::ui::widgets::Checkbox>` to implement `ecsui::__macro_support::CallbackContext<ecsui::ui::widgets::slider::ValueChanged>`
+
+error[E0308]: mismatched types
+  --> tests/event_type_contracts/fail/named_callback_capabilities.rs:36:42
+   |
+36 |     let _ = needs_key.invoke(&mut world, &Started, ());
+   |                       ------             ^^^^^^^^ expected `&Key`, found `&Started`
+   |                       |
+   |                       arguments to this method are incorrect
+   |
+   = note: expected reference `&ecsui::prelude::Key`
+              found reference `&ecsui::prelude::Started`
+note: method defined here
+  --> src/input/event/callback.rs
+   |
+   |     pub fn invoke(
+   |            ^^^^^^

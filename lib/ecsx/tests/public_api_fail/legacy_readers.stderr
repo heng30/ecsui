@@ -1,0 +1,19 @@
+error[E0432]: unresolved imports `ecsx::ChunkFile`, `ecsx::FlatImage`, `ecsx::ImageChunk`, `ecsx::EcsxFile`, `ecsx::parse`, `ecsx::parse_chunk`, `ecsx::parse_flat`, `ecsx::peek_header`
+ --> tests/public_api_fail/legacy_readers.rs:2:5
+  |
+2 |     ChunkFile, FlatImage, ImageChunk, EcsxFile, parse, parse_chunk, parse_flat, peek_header,
+  |     ^^^^^^^^^  ^^^^^^^^^  ^^^^^^^^^^  ^^^^^^^^  ^^^^^  ^^^^^^^^^^^  ^^^^^^^^^^  ^^^^^^^^^^^ no `peek_header` in the root
+  |     |          |          |           |         |      |            |
+  |     |          |          |           |         |      |            no `parse_flat` in the root
+  |     |          |          |           |         |      no `parse_chunk` in the root
+  |     |          |          |           |         no `parse` in the root
+  |     |          |          |           no `EcsxFile` in the root
+  |     |          |          no `ImageChunk` in the root
+  |     |          no `FlatImage` in the root
+  |     no `ChunkFile` in the root
+  |
+help: a similar name exists in the module
+  |
+2 -     ChunkFile, FlatImage, ImageChunk, EcsxFile, parse, parse_chunk, parse_flat, peek_header,
+2 +     ChunkType, FlatImage, ImageChunk, EcsxFile, parse, parse_chunk, parse_flat, peek_header,
+  |

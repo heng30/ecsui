@@ -1,0 +1,41 @@
+[package]
+name = "ecsui-macros"
+version.workspace = true
+edition.workspace = true
+description = "Attribute and declarative macros for ecsui"
+
+[lib]
+proc-macro = true
+
+[package.metadata.ci]
+contract-tests = [
+  "trybuild",
+  "view_contracts",
+  "timer_contracts",
+  "event_contracts",
+  "system_contracts",
+  "compose_contracts",
+  "model_cross_crate",
+  "animate_contracts",
+  "component_contracts",
+]
+
+[dependencies]
+ecsil.workspace = true
+ecsui-schema.workspace = true
+quote = { workspace = true, features = ["proc-macro"] }
+proc-macro2 = { workspace = true, features = ["proc-macro"] }
+syn = { workspace = true, features = [
+  "derive",
+  "full",
+  "parsing",
+  "printing",
+  "proc-macro",
+  "visit",
+  "visit-mut",
+] }
+
+[dev-dependencies]
+ecsui = { path = "../.." }
+critical-section = { workspace = true, features = ["std"] }
+trybuild = { workspace = true, features = ["diff"] }

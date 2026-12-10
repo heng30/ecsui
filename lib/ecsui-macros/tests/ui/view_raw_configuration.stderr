@@ -1,0 +1,37 @@
+error[E0624]: method `with_attach` is private
+  --> tests/ui/view_raw_configuration.rs:15:26
+   |
+15 |     let _ = tile::view().with_attach(attach);
+   |                          ^^^^^^^^^^^ private method
+   |
+  ::: $WORKSPACE/src/ui/view.rs
+   |
+   |     pub(crate) fn with_attach(mut self, attach: fn(&mut crate::ui::UiScope<'_>)) -> Self {
+   |     ------------------------------------------------------------------------------------ private method defined here
+
+error[E0599]: no method named `with_filter` found for struct `ecsui::ui::View<Systems>` in the current scope
+  --> tests/ui/view_raw_configuration.rs:16:26
+   |
+16 |     let _ = tile::view().with_filter::<Tile>();
+   |                          ^^^^^^^^^^^ method not found in `ecsui::ui::View`
+
+error[E0624]: method `with_observation` is private
+  --> tests/ui/view_raw_configuration.rs:17:26
+   |
+17 |       let _ = tile::view().with_observation(observe, 0);
+   |                            ^^^^^^^^^^^^^^^^ private method
+   |
+  ::: $WORKSPACE/src/ui/view.rs
+   |
+   | /     pub(crate) const fn with_observation(
+   | |         mut self,
+   | |         observe: ViewObserve,
+   | |         subscription_count: usize,
+   | |     ) -> Self {
+   | |_____________- private method defined here
+
+error[E0599]: no method named `with_query_dependencies` found for struct `ecsui::ui::View<Systems>` in the current scope
+  --> tests/ui/view_raw_configuration.rs:18:26
+   |
+18 |     let _ = tile::view().with_query_dependencies(&[]);
+   |                          ^^^^^^^^^^^^^^^^^^^^^^^ method not found in `ecsui::ui::View`

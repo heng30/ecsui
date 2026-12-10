@@ -1,0 +1,23 @@
+error[E0432]: unresolved imports `ecsx::Color`, `ecsx::Fixed`, `ecsx::InvalidByteAlignment`, `ecsx::Point`, `ecsx::Rect`, `ecsx::Transform`
+ --> tests/public_api_fail/root_shared_types.rs:1:27
+  |
+1 | use ecsx::{ByteAlignment, Color, Fixed, InvalidByteAlignment, Point, Rect, Transform};
+  |                           ^^^^^  ^^^^^  ^^^^^^^^^^^^^^^^^^^^  ^^^^^  ^^^^  ^^^^^^^^^ no `Transform` in the root
+  |                           |      |      |                     |      |
+  |                           |      |      |                     |      no `Rect` in the root
+  |                           |      |      |                     no `Point` in the root
+  |                           |      |      no `InvalidByteAlignment` in the root
+  |                           |      no `Fixed` in the root
+  |                           no `Color` in the root
+
+error[E0603]: struct `ByteAlignment` is private
+ --> tests/public_api_fail/root_shared_types.rs:1:12
+  |
+1 | use ecsx::{ByteAlignment, Color, Fixed, InvalidByteAlignment, Point, Rect, Transform};
+  |            ^^^^^^^^^^^^^ private struct
+  |
+note: the struct `ByteAlignment` is defined here
+ --> src/lib.rs
+  |
+  | pub(crate) use alignment::ByteAlignment;
+  |                ^^^^^^^^^^^^^^^^^^^^^^^^

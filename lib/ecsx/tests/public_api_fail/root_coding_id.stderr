@@ -1,0 +1,5 @@
+error[E0432]: unresolved import `ecsx::CodingId`
+ --> tests/public_api_fail/root_coding_id.rs:1:5
+  |
+1 | use ecsx::CodingId;
+  |     ^^^^^^^^^^^^^^ no `CodingId` in the root

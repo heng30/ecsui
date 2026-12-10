@@ -1,0 +1,5 @@
+error[E0432]: unresolved import `ecsui::prelude::WidgetBuilder`
+ --> tests/prelude_contracts/default_builder.rs:1:5
+  |
+1 | use ecsui::prelude::WidgetBuilder;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no `WidgetBuilder` in `prelude`

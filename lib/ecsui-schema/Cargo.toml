@@ -1,0 +1,7 @@
+[package]
+name = "ecsui-schema"
+version.workspace = true
+edition.workspace = true
+description = "Shared no_std widget, style, property, event, and extension schema for ecsui, ecsui-macros, ecsil, mircc, and mirvm"
+
+[dependencies]

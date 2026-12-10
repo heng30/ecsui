@@ -1,0 +1,5 @@
+error[E0425]: cannot find value `__ecsui_world` in this scope
+ --> tests/ui/system_world_escape.rs:5:37
+  |
+5 |     let _: &mut ecsui::ecs::World = __ecsui_world;
+  |                                     ^^^^^^^^^^^^^ not found in this scope

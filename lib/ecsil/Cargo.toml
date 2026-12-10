@@ -1,0 +1,20 @@
+[package]
+name = "ecsil"
+version.workspace = true
+edition.workspace = true
+description = "Shared syn frontend and normalized intermediate language for ecsui-macros and mircc (no proc_macro dependency)"
+
+[dependencies]
+ecsui-schema.workspace = true
+quote = { workspace = true, features = ["proc-macro"] }
+proc-macro2 = { workspace = true, features = ["proc-macro"] }
+syn = { workspace = true, features = [
+  "clone-impls",
+  "full",
+  "visit",
+  "derive",
+  "parsing",
+  "printing",
+  "proc-macro",
+  "visit-mut",
+] }

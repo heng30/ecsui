@@ -1,0 +1,9 @@
+error[E0432]: unresolved imports `ecsui::prelude::draw::Canvas`, `ecsui::prelude::draw::Renderer`, `ecsui::prelude::draw::View`, `ecsui::prelude::draw::ViewRegistry`
+ --> tests/prelude_contracts/default_draw.rs:1:28
+  |
+1 | use ecsui::prelude::draw::{Canvas, Renderer, View, ViewRegistry};
+  |                            ^^^^^^  ^^^^^^^^  ^^^^  ^^^^^^^^^^^^ no `ViewRegistry` in `prelude::draw`
+  |                            |       |         |
+  |                            |       |         no `View` in `prelude::draw`
+  |                            |       no `Renderer` in `prelude::draw`
+  |                            no `Canvas` in `prelude::draw`

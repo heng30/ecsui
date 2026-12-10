@@ -1,0 +1,61 @@
+error[E0432]: unresolved imports `ecsx::ImageAccessError`, `ecsx::ImageDecodeError`, `ecsx::ImageEncodeError`
+ --> tests/public_api_fail/root_image_types.rs:2:18
+  |
+2 |     ColorFormat, ImageAccessError, ImageAsset, ImageDecodeError, ImageEncodeError,
+  |                  ^^^^^^^^^^^^^^^^              ^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^ no `ImageEncodeError` in the root
+  |                  |                             |
+  |                  |                             no `ImageDecodeError` in the root
+  |                  no `ImageAccessError` in the root
+
+error[E0603]: enum `ColorFormat` is private
+ --> tests/public_api_fail/root_image_types.rs:2:5
+  |
+2 |     ColorFormat, ImageAccessError, ImageAsset, ImageDecodeError, ImageEncodeError,
+  |     ^^^^^^^^^^^ private enum
+  |
+note: the enum `ColorFormat` is defined here
+ --> src/lib.rs
+  |
+  | pub(crate) use format::ColorFormat;
+  |                ^^^^^^^^^^^^^^^^^^^
+
+error[E0603]: struct `ImageAsset` is private
+ --> tests/public_api_fail/root_image_types.rs:2:36
+  |
+2 |     ColorFormat, ImageAccessError, ImageAsset, ImageDecodeError, ImageEncodeError,
+  |                                    ^^^^^^^^^^ private struct
+  |
+note: the struct `ImageAsset` is defined here
+ --> src/lib.rs
+  |
+  | pub(crate) use payload::image::{ImageAsset, ImagePayloadError, ImageView};
+  |                                 ^^^^^^^^^^
+
+error[E0603]: enum `ImagePayloadError` is private
+ --> tests/public_api_fail/root_image_types.rs:3:5
+  |
+3 |     ImagePayloadError, ImageView,
+  |     ^^^^^^^^^^^^^^^^^ private enum
+  |
+note: the enum `ImagePayloadError` is defined here
+ --> src/lib.rs
+  |
+  | pub(crate) use payload::image::{ImageAsset, ImagePayloadError, ImageView};
+  |                                             ^^^^^^^^^^^^^^^^^
+  |
+ ::: src/payload/image.rs
+  |
+  | #[non_exhaustive]
+  | ----------------- cannot be constructed because it is `#[non_exhaustive]`
+
+error[E0603]: struct `ImageView` is private
+ --> tests/public_api_fail/root_image_types.rs:3:24
+  |
+3 |     ImagePayloadError, ImageView,
+  |                        ^^^^^^^^^ private struct
+  |
+note: the struct `ImageView` is defined here
+ --> src/lib.rs
+  |
+  | pub(crate) use payload::image::{ImageAsset, ImagePayloadError, ImageView};
+  |                                                                ^^^^^^^^^

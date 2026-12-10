@@ -1,0 +1,23 @@
+error[E0277]: the trait bound `WidgetSource<ecsui::ui::widgets::Switch>: ecsui::input::event::contract::EntitySourceFor<ecsui::ui::widgets::Checkbox>` is not satisfied
+  --> tests/event_type_contracts/fail/cross_widget_selector.rs:12:14
+   |
+12 |     checkbox(Switch::Toggled);
+   |     -------- ^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |     |
+   |     required by a bound introduced by this call
+   |
+help: the trait `EntitySourceFor<ecsui::ui::widgets::Checkbox>` is not implemented for `WidgetSource<ecsui::ui::widgets::Switch>`
+      but trait `EntitySourceFor<ecsui::ui::widgets::Switch>` is implemented for it
+  --> src/input/event/contract.rs
+   |
+   | impl<W: Component> EntitySourceFor<W> for WidgetSource<W> {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `ecsui::ui::widgets::Switch`, found `ecsui::ui::widgets::Checkbox`
+note: required by a bound in `checkbox`
+  --> tests/event_type_contracts/fail/cross_widget_selector.rs:7:16
+   |
+ 4 | fn checkbox<E: Event>(_: EventKey<E>)
+   |    -------- required by a bound in this function
+...
+ 7 |     E::Source: EntitySourceFor<Checkbox>,
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `checkbox`

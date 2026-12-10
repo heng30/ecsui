@@ -1,0 +1,1204 @@
+use super::renderer::{RenderError, RenderResource};
+use super::scratch::PlaneLayout;
+use crate::core::cache::HasSize;
+
+fn state_error(error: crate::core::threading::AccessError) -> RenderError {
+    use crate::core::threading::AccessError;
+    match error {
+        AccessError::Reentrant => RenderError::InvalidScope,
+        AccessError::Busy => {
+            #[cfg(feature = "sync")]
+            {
+                RenderError::ResourcePending
+            }
+            #[cfg(not(feature = "sync"))]
+            {
+                RenderError::InvalidScope
+            }
+        }
+        #[cfg(feature = "sync")]
+        AccessError::Capacity => RenderError::ResourceLimit(RenderResource::Texture),
+    }
+}
+
+/// Single-source capability gate: retained texture upload caches are only used
+/// by GPU backends and the wasm32 WebCanvas backend (matching `backends/mod.rs`).
+macro_rules! if_texture_upload_cache {
+    ($($item:item)*) => {
+        $(
+            #[cfg(any())]
+            $item
+        )*
+    };
+}
+
+macro_rules! if_not_texture_upload_cache {
+    ($($item:item)*) => {
+        $(
+
+            $item
+        )*
+    };
+}
+
+macro_rules! if_texture_upload_cache_or_test {
+    ($($item:item)*) => {
+        $(
+            #[cfg(test)]
+            $item
+        )*
+    };
+}
+
+/// Single-source capability gate: RGBA8 upload conversion is only used by
+/// `wgpu`, the wasm32 `web-canvas` backend, and unit tests.
+macro_rules! if_rgba8_upload {
+    ($($item:item)*) => {
+        $(
+            #[cfg(test)]
+            $item
+        )*
+    };
+}
+
+mod access;
+if_texture_upload_cache_or_test! {
+    mod coverage;
+}
+mod decoded;
+mod identity;
+mod indexed;
+mod native;
+mod pixel_cache;
+mod pixels;
+mod region;
+mod source;
+#[cfg(test)]
+#[path = "../../tests/unit/render/texture/thread_tests.rs"]
+mod thread_tests;
+pub(crate) use source::SourceEcsxLoader;
+mod upload;
+pub use access::{TexturePixels, TexturePixelsMut};
+pub use ecsx::image::Region;
+pub use region::TextureRegion;
+
+if_texture_upload_cache! {
+    mod cache_key;
+    pub(crate) use cache_key::TextureKey;
+    pub(crate) use coverage::UploadCoverage;
+}
+use crate::types::Color;
+#[cfg(test)]
+use crate::types::Fixed;
+#[cfg(test)]
+use alloc::borrow::Cow;
+use alloc::vec::Vec;
+
+/// Owned byte storage whose visible start satisfies a requested alignment.
+///
+/// The backing allocation is over-sized once and never resized, so the aligned
+/// view remains stable for the lifetime of the value without custom allocation.
+pub struct AlignedBytes {
+    storage: Vec<u8>,
+    start: usize,
+    len: usize,
+    alignment: usize,
+}
+
+impl AlignedBytes {
+    /// Allocates zero-filled storage with the requested base alignment.
+    pub fn zeroed(len: usize, alignment: usize) -> Option<Self> {
+        if alignment == 0 || !alignment.is_power_of_two() {
+            return None;
+        }
+        let storage_len = len.checked_add(alignment - 1)?;
+        let mut storage = Vec::new();
+        storage.try_reserve_exact(storage_len).ok()?;
+        storage.resize(storage_len, 0);
+        let address = storage.as_ptr() as usize;
+        let aligned = address.checked_add(alignment - 1)? & !(alignment - 1);
+        Some(Self {
+            storage,
+            start: aligned - address,
+            len,
+            alignment,
+        })
+    }
+
+    pub fn as_slice(&self) -> &[u8] {
+        &self.storage[self.start..self.start + self.len]
+    }
+
+    pub fn as_mut_slice(&mut self) -> &mut [u8] {
+        &mut self.storage[self.start..self.start + self.len]
+    }
+
+    pub const fn alignment(&self) -> usize {
+        self.alignment
+    }
+}
+
+impl AsRef<[u8]> for AlignedBytes {
+    fn as_ref(&self) -> &[u8] {
+        self.as_slice()
+    }
+}
+
+impl AsMut<[u8]> for AlignedBytes {
+    fn as_mut(&mut self) -> &mut [u8] {
+        self.as_mut_slice()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ColorFormat {
+    RGB565,
+    RGB565Swapped,
+    RGB888,
+    RGBA8888,
+    BGRA8888,
+}
+
+impl ColorFormat {
+    pub const fn bytes_per_pixel(self) -> usize {
+        match self {
+            Self::RGB565 | Self::RGB565Swapped => 2,
+            Self::RGB888 => 3,
+            Self::RGBA8888 | Self::BGRA8888 => 4,
+        }
+    }
+
+    /// Pack a [`Color`] into the little-endian byte layout of this format.
+    /// Returns the packed bytes in a u32 (LSB-first for 2-byte formats).
+    pub fn pack(self, color: &Color) -> u32 {
+        match self {
+            Self::RGBA8888 => {
+                (color.r as u32)
+                    | ((color.g as u32) << 8)
+                    | ((color.b as u32) << 16)
+                    | ((color.a as u32) << 24)
+            }
+            Self::BGRA8888 => {
+                (color.b as u32)
+                    | ((color.g as u32) << 8)
+                    | ((color.r as u32) << 16)
+                    | ((color.a as u32) << 24)
+            }
+            Self::RGB888 => (color.r as u32) | ((color.g as u32) << 8) | ((color.b as u32) << 16),
+            Self::RGB565 => {
+                let px = ((color.r as u16 >> 3) << 11)
+                    | ((color.g as u16 >> 2) << 5)
+                    | (color.b as u16 >> 3);
+                px as u32
+            }
+            Self::RGB565Swapped => {
+                let px = ((color.r as u16 >> 3) << 11)
+                    | ((color.g as u16 >> 2) << 5)
+                    | (color.b as u16 >> 3);
+                ((px >> 8) as u32) | (((px & 0xFF) as u32) << 8)
+            }
+        }
+    }
+}
+
+enum TexBuf<'a> {
+    Ref(&'a [u8]),
+    Indexed(&'a [u8], indexed::IndexPlane<'a>),
+    IndexedAligned(alloc::boxed::Box<(AlignedBytes, indexed::IndexPlane<'a>)>),
+    Mut(&'a mut [u8]),
+    Owned(Vec<u8>),
+    BudgetedOwned {
+        bytes: Vec<u8>,
+        _allocation: crate::render::budget::Allocation,
+    },
+    Aligned(AlignedBytes),
+    Shared(SharedTexturePixels),
+    Native(alloc::boxed::Box<native::NativeTexture>),
+    Mapped(alloc::boxed::Box<source::MappedTexture>),
+    Decoded(alloc::boxed::Box<decoded::DecodedTexture>),
+}
+
+impl TexBuf<'_> {
+    fn cpu_bytes(&self) -> Option<&[u8]> {
+        match self {
+            Self::Ref(s) => Some(s),
+            Self::Mut(s) => Some(s),
+            Self::Owned(v) | Self::BudgetedOwned { bytes: v, .. } => Some(v),
+            Self::Aligned(v) => Some(v.as_slice()),
+            Self::Native(_)
+            | Self::Decoded(_)
+            | Self::Indexed(..)
+            | Self::IndexedAligned(_)
+            | Self::Shared(_) => None,
+            Self::Mapped(source) => source.pixels(),
+        }
+    }
+
+    #[cfg(test)]
+    fn as_slice(&self) -> &[u8] {
+        self.cpu_bytes().expect("CPU test storage")
+    }
+}
+
+/// Destination buffer interpretation for blend writes.
+///
+/// `Opaque` is the framebuffer path: `dst.a` is written as 255 on
+/// every pixel (ignoring whatever alpha the source carried). `Blend`
+/// is the alpha-aware path used when the destination buffer's alpha
+/// channel matters downstream — `dst.a` accumulates via
+/// non-premultiplied source-over so a sampler reading the buffer's
+/// alpha sees a correct silhouette.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AlphaMode {
+    #[default]
+    Opaque,
+    Blend,
+}
+
+/// Composites straight RGB over a straight RGBA destination. `alpha` is the effective source alpha, including any opacity or coverage already applied to `source.a`.
+#[inline(always)]
+pub fn blend_straight_source_over(source: &Color, destination: &Color, alpha: u8) -> Color {
+    if alpha == 0 {
+        return *destination;
+    }
+    if alpha == 255 {
+        return Color { a: 255, ..*source };
+    }
+    let source_alpha = u32::from(alpha);
+    let inverse = 255 - source_alpha;
+    let destination_alpha = u32::from(destination.a);
+    let denominator = source_alpha * 255 + destination_alpha * inverse;
+    let channel = |source: u8, destination: u8| {
+        ((u32::from(source) * source_alpha * 255
+            + u32::from(destination) * destination_alpha * inverse
+            + denominator / 2)
+            / denominator) as u8
+    };
+    Color {
+        r: channel(source.r, destination.r),
+        g: channel(source.g, destination.g),
+        b: channel(source.b, destination.b),
+        a: ((denominator + 127) / 255) as u8,
+    }
+}
+
+/// Pixel storage sampled with nearest-neighbor filtering when blitted.
+/// Glyph coverage and SDF atlases use their own interpolating samplers.
+///
+/// Pixel constructors return [`RenderError::InvalidTexture`] for empty dimensions, overflowing layouts, or insufficient storage. [`Texture::owned`] reports allocation failure as [`RenderError::ResourceLimit`].
+///
+/// A texture is not implicitly duplicated. Cache handles can share an existing resource; a snapshot owns an explicit pixel copy.
+/// Native storage prepares CPU pixels through [`Texture::read_pixels`]. With the `sync` feature, textures, pixel guards and their cache value handles support `Send + Sync` while preserving their borrowed lifetimes. Thread-bound native reads still require their creating thread; closing that owner invalidates native access but preserves prepared CPU regions. CPU constructors do not allocate native storage or readback caches. Without `sync`, textures retain local ownership.
+///
+/// ```compile_fail,E0277
+/// use ecsui::render::texture::Texture;
+/// fn requires_clone<T: Clone>() {}
+/// requires_clone::<Texture<'static>>();
+/// ```
+pub struct Texture<'a> {
+    buf: TexBuf<'a>,
+    pub(crate) width: u16,
+    pub(crate) height: u16,
+    pub(crate) format: ColorFormat,
+    pub(crate) stride: usize,
+    pub alpha_mode: AlphaMode,
+    /// Increment when reusing a buffer with new pixels and retaining GPU upload caching.
+    /// Borrowed and mutable constructors bypass the cache until a revision is supplied.
+    pub cache_revision: u64,
+    /// Bypass GPU-side upload caches keyed by source identity and revision.
+    pub transient: bool,
+}
+
+impl HasSize for Texture<'_> {
+    fn cache_size(&self) -> usize {
+        match &self.buf {
+            TexBuf::Ref(bytes) => bytes.len(),
+            TexBuf::Indexed(bytes, plane) => bytes.len() + plane.palette.as_bytes().len(),
+            TexBuf::IndexedAligned(source) => {
+                source.0.storage.capacity()
+                    + source.1.palette.as_bytes().len()
+                    + core::mem::size_of_val(&**source)
+            }
+            TexBuf::Mut(bytes) => bytes.len(),
+            TexBuf::Owned(bytes) | TexBuf::BudgetedOwned { bytes, .. } => bytes.capacity(),
+            TexBuf::Aligned(bytes) => bytes.storage.capacity(),
+            TexBuf::Shared(bytes) => bytes.0.capacity,
+            TexBuf::Native(native) => native.cache_size(),
+            TexBuf::Mapped(source) => source.cache_size(),
+            TexBuf::Decoded(source) => source.cache_size(),
+        }
+    }
+}
+
+/// Owned pixels shared between a texture and its producer.
+#[derive(Clone)]
+pub struct SharedTexturePixels(crate::core::threading::Shared<SharedPixelsStorage>);
+
+struct SharedPixelsStorage {
+    bytes: crate::core::threading::State<crate::core::cache::Handle<AlignedBytes>>,
+    len: usize,
+    capacity: usize,
+}
+
+impl SharedTexturePixels {
+    /// Takes ownership of an aligned pixel buffer.
+    pub fn new(bytes: AlignedBytes) -> Self {
+        Self(crate::core::threading::Shared::new(SharedPixelsStorage {
+            len: bytes.len,
+            capacity: bytes.storage.capacity(),
+            bytes: crate::core::threading::State::new(crate::core::cache::Handle::new(bytes)),
+        }))
+    }
+
+    /// Updates pixels when no read guards retain them.
+    pub fn update<R>(&self, write: impl FnOnce(&mut [u8]) -> R) -> Option<R> {
+        let mut bytes = self.0.bytes.try_take().ok()?;
+        Some(write(bytes.get_mut()?.as_mut_slice()))
+    }
+}
+
+impl Texture<'static> {
+    /// Displays shared CPU pixels whose producer can update them between renders.
+    ///
+    /// Pixel guards prevent concurrent writes, and uploads bypass the GPU cache.
+    pub fn from_shared_pixels(
+        bytes: SharedTexturePixels,
+        width: u16,
+        height: u16,
+        format: ColorFormat,
+    ) -> Result<Self, RenderError> {
+        let layout = Self::checked_layout(bytes.0.len, width, height, format)?;
+        Ok(Self::from_layout(TexBuf::Shared(bytes), layout, true))
+    }
+
+    /// Checks whether a texture still displays the producer's pixel buffer.
+    pub fn uses_shared_pixels(&self, bytes: &SharedTexturePixels) -> bool {
+        matches!(&self.buf, TexBuf::Shared(source)
+            if crate::core::threading::Shared::ptr_eq(&source.0, &bytes.0))
+    }
+
+    pub(crate) const fn expect_static(
+        buf: &'static [u8],
+        width: u16,
+        height: u16,
+        format: ColorFormat,
+    ) -> Self {
+        let layout = match Self::checked_layout(buf.len(), width, height, format) {
+            Ok(layout) => layout,
+            Err(_) => panic!("invalid static texture layout"),
+        };
+        Self::from_layout(TexBuf::Ref(buf), layout, false)
+    }
+
+    /// Cacheable pixels with static storage.
+    pub const fn from_static(
+        buf: &'static [u8],
+        width: u16,
+        height: u16,
+        format: ColorFormat,
+    ) -> Result<Self, RenderError> {
+        let layout = match Self::checked_layout(buf.len(), width, height, format) {
+            Ok(layout) => layout,
+            Err(error) => return Err(error),
+        };
+        Ok(Self::from_layout(TexBuf::Ref(buf), layout, false))
+    }
+}
+
+impl<'a> Texture<'a> {
+    pub(super) fn from_plane(plane: &'a mut crate::render::scratch::AlignedPlane<'_>) -> Self {
+        let layout = plane.layout();
+        Self::from_layout(TexBuf::Mut(plane.bytes_mut()), layout, true)
+    }
+
+    /// Mutable pixels; GPU uploads bypass pointer-keyed caches by default.
+    pub fn new(
+        buf: &'a mut [u8],
+        width: u16,
+        height: u16,
+        format: ColorFormat,
+    ) -> Result<Self, RenderError> {
+        let layout = Self::checked_layout(buf.len(), width, height, format)?;
+        Ok(Self::from_layout(TexBuf::Mut(buf), layout, true))
+    }
+
+    /// Borrowed pixels; GPU uploads bypass pointer-keyed caches by default.
+    pub fn from_ref(
+        buf: &'a [u8],
+        width: u16,
+        height: u16,
+        format: ColorFormat,
+    ) -> Result<Self, RenderError> {
+        let layout = Self::checked_layout(buf.len(), width, height, format)?;
+        Ok(Self::from_layout(TexBuf::Ref(buf), layout, true))
+    }
+}
+
+impl Texture<'static> {
+    pub(crate) fn with_allocation(mut self, allocation: crate::render::budget::Allocation) -> Self {
+        let TexBuf::Owned(bytes) = self.buf else {
+            panic!("output allocation requires owned CPU pixels");
+        };
+        assert_eq!(allocation.bytes(), bytes.capacity());
+        self.buf = TexBuf::BudgetedOwned {
+            bytes,
+            _allocation: allocation,
+        };
+        self
+    }
+
+    /// Owned mutable pixels; GPU uploads bypass pointer-keyed caches by default.
+    pub fn owned(width: u16, height: u16, format: ColorFormat) -> Result<Self, RenderError> {
+        let layout =
+            PlaneLayout::packed(width, height, format).map_err(|_| RenderError::InvalidTexture)?;
+        let mut buf = Vec::new();
+        buf.try_reserve_exact(layout.required_bytes())
+            .map_err(|_| RenderError::ResourceLimit(RenderResource::Texture))?;
+        buf.resize(layout.required_bytes(), 0);
+        Ok(Self::from_layout(TexBuf::Owned(buf), layout, true))
+    }
+
+    /// Take ownership of packed pixel bytes without copying them.
+    pub fn from_vec(
+        buf: Vec<u8>,
+        width: u16,
+        height: u16,
+        format: ColorFormat,
+    ) -> Result<Self, RenderError> {
+        let layout = Self::checked_layout(buf.len(), width, height, format)?;
+        Ok(Self::from_layout(TexBuf::Owned(buf), layout, true))
+    }
+}
+
+impl<'a> Texture<'a> {
+    const fn checked_layout(
+        len: usize,
+        width: u16,
+        height: u16,
+        format: ColorFormat,
+    ) -> Result<PlaneLayout, RenderError> {
+        let layout = match PlaneLayout::packed(width, height, format) {
+            Ok(layout) => layout,
+            Err(_) => return Err(RenderError::InvalidTexture),
+        };
+        if len < layout.minimum_bytes() {
+            return Err(RenderError::InvalidTexture);
+        }
+        Ok(layout)
+    }
+
+    const fn from_layout(buf: TexBuf<'a>, layout: PlaneLayout, transient: bool) -> Self {
+        Self {
+            buf,
+            width: layout.width(),
+            height: layout.height(),
+            format: layout.format(),
+            stride: layout.stride_bytes(),
+            alpha_mode: AlphaMode::Opaque,
+            cache_revision: 0,
+            transient,
+        }
+    }
+
+    pub fn with_transient(mut self, transient: bool) -> Self {
+        self.transient = transient;
+        self
+    }
+
+    /// Opt into GPU upload caching with an explicit content revision.
+    pub fn with_cache_revision(mut self, revision: u64) -> Self {
+        self.cache_revision = revision;
+        self.transient = false;
+        self
+    }
+
+    pub(crate) fn valid_storage(&self) -> bool {
+        self.pixel_layout().is_ok()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EcsxLoadError {
+    Texture(RenderError),
+    Read(ecsx::reader::ReadError),
+    Image(ecsx::image::ImageReadError),
+    Surface(ecsx::image::ImageEncodeError),
+    Plan(ecsx::image::SurfacePlanError),
+    Groups(ecsx::image::EncodedImageError),
+    Request(ecsx::image::DecodeRequestError),
+    Decode(ecsx::image::DecodeError),
+    Copy(ecsx::image::SurfaceCopyError),
+    /// Format ecsx writes but ecsui can't render (indexed, alpha-only, luma, RGB565A8).
+    UnsupportedFormat(ecsx::image::ColorFormat),
+    /// The decoded surface requires more than one physical plane.
+    UnsupportedLayout(ecsx::image::SampleLayout),
+    /// Parsed OK but no IMAGE chunk (e.g. VECTOR-only file).
+    NoImageChunk,
+    /// `width` or `height` exceeds `u16`.
+    DimensionOverflow,
+    /// The aligned output or workspace allocation size overflowed `usize`.
+    AllocationSizeOverflow,
+    /// The requested output or workspace must be supplied by the caller.
+    ExternalMemoryRequired,
+}
+
+impl From<ecsx::reader::ReadError> for EcsxLoadError {
+    fn from(err: ecsx::reader::ReadError) -> Self {
+        EcsxLoadError::Read(err)
+    }
+}
+
+impl From<ecsx::image::ImageReadError> for EcsxLoadError {
+    fn from(err: ecsx::image::ImageReadError) -> Self {
+        EcsxLoadError::Image(err)
+    }
+}
+
+impl From<ecsx::image::ImageEncodeError> for EcsxLoadError {
+    fn from(err: ecsx::image::ImageEncodeError) -> Self {
+        EcsxLoadError::Surface(err)
+    }
+}
+
+impl From<ecsx::image::SurfacePlanError> for EcsxLoadError {
+    fn from(err: ecsx::image::SurfacePlanError) -> Self {
+        EcsxLoadError::Plan(err)
+    }
+}
+
+impl From<ecsx::image::EncodedImageError> for EcsxLoadError {
+    fn from(err: ecsx::image::EncodedImageError) -> Self {
+        EcsxLoadError::Groups(err)
+    }
+}
+
+impl From<ecsx::image::DecodeRequestError> for EcsxLoadError {
+    fn from(err: ecsx::image::DecodeRequestError) -> Self {
+        EcsxLoadError::Request(err)
+    }
+}
+
+impl From<ecsx::image::DecodeError> for EcsxLoadError {
+    fn from(err: ecsx::image::DecodeError) -> Self {
+        EcsxLoadError::Decode(err)
+    }
+}
+
+impl From<ecsx::image::SurfaceCopyError> for EcsxLoadError {
+    fn from(err: ecsx::image::SurfaceCopyError) -> Self {
+        EcsxLoadError::Copy(err)
+    }
+}
+
+impl From<core::num::TryFromIntError> for EcsxLoadError {
+    fn from(_: core::num::TryFromIntError) -> Self {
+        EcsxLoadError::DimensionOverflow
+    }
+}
+
+pub(super) fn map_ecsx_format(fmt: ecsx::image::ColorFormat) -> Result<ColorFormat, EcsxLoadError> {
+    match fmt {
+        ecsx::image::ColorFormat::RGB565 => Ok(ColorFormat::RGB565),
+        ecsx::image::ColorFormat::RGB565Swapped => Ok(ColorFormat::RGB565Swapped),
+        ecsx::image::ColorFormat::RGB888 => Ok(ColorFormat::RGB888),
+        // XRGB and RGBA share byte layout; opaque-vs-blend lives in AlphaMode.
+        ecsx::image::ColorFormat::XRGB8888 | ecsx::image::ColorFormat::RGBA8888 => {
+            Ok(ColorFormat::RGBA8888)
+        }
+        ecsx::image::ColorFormat::BGRA8888 => Ok(ColorFormat::BGRA8888),
+        indexed if indexed.indexed_bit_depth().is_some() => Ok(ColorFormat::RGBA8888),
+        other => Err(EcsxLoadError::UnsupportedFormat(other)),
+    }
+}
+
+/// Decode execution, memory placement, physical layout, and limits for a MIRX texture.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct EcsxTextureOptions {
+    request: ecsx::image::DecodeRequest,
+    limits: ecsx::reader::PayloadLimits,
+}
+
+impl EcsxTextureOptions {
+    pub const fn new() -> Self {
+        Self {
+            request: ecsx::image::DecodeRequest::new(ecsx::image::SurfaceRequirements::new()),
+            limits: ecsx::reader::PayloadLimits::EMBEDDED,
+        }
+    }
+
+    pub const fn with_requirements(
+        mut self,
+        requirements: ecsx::image::SurfaceRequirements,
+    ) -> Self {
+        self.request = self.request.with_requirements(requirements);
+        self
+    }
+
+    pub const fn with_decode_request(mut self, request: ecsx::image::DecodeRequest) -> Self {
+        self.request = request;
+        self
+    }
+
+    pub const fn with_execution(mut self, execution: ecsx::image::DecodeExecution) -> Self {
+        self.request = self.request.with_execution(execution);
+        self
+    }
+
+    pub const fn with_input_memory(mut self, placement: ecsx::image::MemoryPlacement) -> Self {
+        self.request = self.request.with_input(placement);
+        self
+    }
+
+    pub const fn with_output_memory(mut self, placement: ecsx::image::MemoryPlacement) -> Self {
+        self.request = self.request.with_output(placement);
+        self
+    }
+
+    pub const fn with_workspace_memory(mut self, placement: ecsx::image::MemoryPlacement) -> Self {
+        self.request = self.request.with_workspace(placement);
+        self
+    }
+
+    pub const fn with_workspace_alignment(mut self, alignment: ecsx::types::ByteAlignment) -> Self {
+        self.request = self.request.with_workspace_alignment(alignment);
+        self
+    }
+
+    pub const fn with_base_alignment(mut self, alignment: ecsx::types::ByteAlignment) -> Self {
+        self.request = self
+            .request
+            .with_requirements(self.request.requirements().with_base_alignment(alignment));
+        self
+    }
+
+    pub const fn with_plane_alignment(mut self, alignment: ecsx::types::ByteAlignment) -> Self {
+        self.request = self
+            .request
+            .with_requirements(self.request.requirements().with_plane_alignment(alignment));
+        self
+    }
+
+    pub const fn with_width_multiple(mut self, multiple: u32) -> Self {
+        self.request = self
+            .request
+            .with_requirements(self.request.requirements().with_width_multiple(multiple));
+        self
+    }
+
+    pub const fn with_height_multiple(mut self, multiple: u32) -> Self {
+        self.request = self
+            .request
+            .with_requirements(self.request.requirements().with_height_multiple(multiple));
+        self
+    }
+
+    pub const fn with_stride_multiple(mut self, multiple: u32) -> Self {
+        self.request = self
+            .request
+            .with_requirements(self.request.requirements().with_stride_multiple(multiple));
+        self
+    }
+
+    pub const fn with_limits(mut self, limits: ecsx::reader::PayloadLimits) -> Self {
+        self.limits = limits;
+        self
+    }
+
+    pub const fn requirements(self) -> ecsx::image::SurfaceRequirements {
+        self.request.requirements()
+    }
+
+    pub const fn decode_request(self) -> ecsx::image::DecodeRequest {
+        self.request
+    }
+
+    pub const fn limits(self) -> ecsx::reader::PayloadLimits {
+        self.limits
+    }
+}
+
+impl Default for EcsxTextureOptions {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+// Boxing the encoded plan would make the explicit caller-owned planning path
+// allocate. This value is constructed once per load and never lives per frame.
+#[allow(clippy::large_enum_variant)]
+enum EcsxTexturePlanInner<'source, 'groups> {
+    Raw(ecsx::image::SurfaceView<'source>),
+    Encoded(ecsx::image::ImageDecodePlan<'source, 'groups>),
+}
+
+/// Preflighted MIRX texture decode with exact caller-buffer requirements.
+///
+/// Group slots, encoded bytes, output, and codec workspace all remain owned by
+/// the caller. Planning validates the complete selected image before output is
+/// touched and retains the decode request for cache maintenance at the adapter
+/// boundary.
+pub struct EcsxTexturePlan<'source, 'groups> {
+    inner: EcsxTexturePlanInner<'source, 'groups>,
+    memory: ecsx::image::SurfaceMemoryPlan,
+    request: ecsx::image::DecodeRequest,
+}
+
+impl EcsxTexturePlan<'_, '_> {
+    pub const fn output_len(&self) -> usize {
+        self.memory.buffer_requirements().byte_len()
+    }
+
+    pub const fn output_alignment(&self) -> ecsx::types::ByteAlignment {
+        self.memory.buffer_requirements().base_alignment()
+    }
+
+    pub const fn workspace_len(&self) -> usize {
+        match self.inner {
+            EcsxTexturePlanInner::Raw(_) => 0,
+            EcsxTexturePlanInner::Encoded(plan) => plan.workspace_requirements().byte_len(),
+        }
+    }
+
+    pub const fn workspace_alignment(&self) -> ecsx::types::ByteAlignment {
+        match self.inner {
+            EcsxTexturePlanInner::Raw(_) => self.request.workspace_alignment(),
+            EcsxTexturePlanInner::Encoded(plan) => plan.workspace_requirements().base_alignment(),
+        }
+    }
+
+    pub const fn decode_request(&self) -> ecsx::image::DecodeRequest {
+        self.request
+    }
+
+    pub const fn input_sync(&self) -> ecsx::image::CacheSync {
+        self.request.input_sync()
+    }
+
+    pub const fn output_sync(&self) -> ecsx::image::CacheSync {
+        self.request.output_sync()
+    }
+
+    pub const fn memory_plan(&self) -> ecsx::image::SurfaceMemoryPlan {
+        self.memory
+    }
+}
+
+impl<'source, 'groups> EcsxTexturePlan<'source, 'groups> {
+    /// Reconstructs the preflighted texture into caller-owned storage.
+    pub fn decode_into<'output>(
+        self,
+        output: &'output mut [u8],
+        workspace: &mut [u8],
+    ) -> Result<Texture<'output>, EcsxLoadError>
+    where
+        'source: 'output,
+    {
+        let surface = match self.inner {
+            EcsxTexturePlanInner::Raw(source) => source.copy_into(output, self.memory)?,
+            EcsxTexturePlanInner::Encoded(plan) => plan.decode_into(output, workspace)?,
+        };
+        texture_from_surface(surface)
+    }
+}
+
+fn open_ecsx_image(bytes: &[u8]) -> Result<ecsx::image::ImageRef<'_>, EcsxLoadError> {
+    let reader = ecsx::Reader::open(bytes)?;
+    if let Some(image) = reader.flat_image() {
+        return Ok(ecsx::image::ImageRef::Raw(image.surface()?));
+    }
+    let primary = reader.primary()?.ok_or(EcsxLoadError::NoImageChunk)?;
+    primary.image()?.ok_or(EcsxLoadError::NoImageChunk)
+}
+
+pub(super) fn texture_from_surface(
+    surface: ecsx::image::SurfaceView<'_>,
+) -> Result<Texture<'_>, EcsxLoadError> {
+    let descriptor = surface.surface();
+    if descriptor.plane_count() != 1 {
+        return Err(EcsxLoadError::UnsupportedLayout(descriptor.sample_layout()));
+    }
+    let source_format = descriptor
+        .sample_layout()
+        .color_format()
+        .ok_or(EcsxLoadError::UnsupportedLayout(descriptor.sample_layout()))?;
+    let format = map_ecsx_format(source_format)?;
+    let plane = surface
+        .plane(0)
+        .ok_or(EcsxLoadError::UnsupportedLayout(descriptor.sample_layout()))?;
+    if source_format.indexed_bit_depth().is_some() {
+        if plane.memory().flags().bits() != 0 {
+            return Err(EcsxLoadError::UnsupportedLayout(descriptor.sample_layout()));
+        }
+        let logical = PlaneLayout::packed(
+            descriptor.width().try_into()?,
+            descriptor.height().try_into()?,
+            format,
+        )
+        .map_err(|_| EcsxLoadError::Texture(RenderError::InvalidTexture))?;
+        let palette = surface
+            .color_table()
+            .ok_or(EcsxLoadError::UnsupportedFormat(source_format))?;
+        let index = indexed::IndexPlane::new(
+            source_format,
+            palette,
+            plane.memory().stride() as usize,
+            logical,
+            plane.bytes(),
+        )
+        .map_err(EcsxLoadError::Texture)?;
+        return Ok(Texture::from_layout(
+            TexBuf::Indexed(plane.bytes(), index),
+            logical,
+            true,
+        ));
+    }
+    Texture::from_ref(
+        plane.bytes(),
+        descriptor.width().try_into()?,
+        descriptor.height().try_into()?,
+        format,
+    )
+    .and_then(|texture| texture.with_stride(plane.memory().stride() as usize))
+    .map_err(EcsxLoadError::Texture)
+}
+
+impl Texture<'static> {
+    /// Preflights a MIRX image into a caller-owned decode plan.
+    pub fn plan_ecsx<'source, 'groups>(
+        bytes: &'source [u8],
+        options: EcsxTextureOptions,
+        group_slots: &'groups mut [Option<ecsx::image::UnitGroup<'source>>],
+    ) -> Result<EcsxTexturePlan<'source, 'groups>, EcsxLoadError> {
+        let request = options.decode_request();
+        request.validate_reconstruction()?;
+        let image = open_ecsx_image(bytes)?;
+        Self::plan_image(image, options, group_slots)
+    }
+
+    fn plan_image<'source, 'groups>(
+        image: ecsx::image::ImageRef<'source>,
+        options: EcsxTextureOptions,
+        group_slots: &'groups mut [Option<ecsx::image::UnitGroup<'source>>],
+    ) -> Result<EcsxTexturePlan<'source, 'groups>, EcsxLoadError> {
+        let request = options.decode_request();
+        let memory = image.surface().memory_plan(request.requirements())?;
+        // Reject unsupported render layouts during planning, before any output
+        // or workspace allocation is requested.
+        let descriptor = image.surface();
+        if descriptor.plane_count() != 1 {
+            return Err(EcsxLoadError::UnsupportedLayout(descriptor.sample_layout()));
+        }
+        map_ecsx_format(
+            descriptor
+                .sample_layout()
+                .color_format()
+                .ok_or(EcsxLoadError::UnsupportedLayout(descriptor.sample_layout()))?,
+        )?;
+        let inner = match image {
+            ecsx::image::ImageRef::Raw(surface) => EcsxTexturePlanInner::Raw(surface),
+            ecsx::image::ImageRef::Encoded(image) => {
+                let mut budget =
+                    ecsx::image::CoverageBudget::new(options.limits().max_raster_work());
+                let groups = image.groups_into(group_slots, &mut budget)?;
+                EcsxTexturePlanInner::Encoded(groups.decode_plan_for(request, &options.limits())?)
+            }
+        };
+        Ok(EcsxTexturePlan {
+            inner,
+            memory,
+            request,
+        })
+    }
+
+    /// Returns display geometry without allocating or decoding samples.
+    pub fn probe_ecsx(bytes: &[u8]) -> Result<TextureMeta, EcsxLoadError> {
+        let surface = open_ecsx_image(bytes)?.surface();
+        if surface.plane_count() != 1 {
+            return Err(EcsxLoadError::UnsupportedLayout(surface.sample_layout()));
+        }
+        let format = map_ecsx_format(
+            surface
+                .sample_layout()
+                .color_format()
+                .ok_or(EcsxLoadError::UnsupportedLayout(surface.sample_layout()))?,
+        )?;
+        Ok(TextureMeta {
+            width: surface.width().try_into()?,
+            height: surface.height().try_into()?,
+            format,
+        })
+    }
+
+    /// Opens a MIRX image using embedded limits and tight output storage.
+    /// RAW samples stay borrowed; encoded samples become aligned owned storage.
+    pub fn from_ecsx(bytes: &'static [u8]) -> Result<Self, EcsxLoadError> {
+        Self::from_ecsx_with(bytes, EcsxTextureOptions::new())
+    }
+
+    /// Opens a MIRX image under explicit decode limits and hardware layout
+    /// requirements. RAW storage is copied only when requirements are non-tight.
+    pub fn from_ecsx_with(
+        bytes: &'static [u8],
+        options: EcsxTextureOptions,
+    ) -> Result<Self, EcsxLoadError> {
+        Self::load_image(options, || open_ecsx_image(bytes))
+    }
+
+    /// Creates a texture from an image in an already open MIRX container.
+    pub fn from_ecsx_image(
+        image: ecsx::image::ImageRef<'static>,
+        options: EcsxTextureOptions,
+    ) -> Result<Self, EcsxLoadError> {
+        Self::load_image(options, || Ok(image))
+    }
+
+    /// Decodes a non-indexed MIRX image from any borrowed lifetime into owned `'static` storage.
+    ///
+    /// Indexed color layouts (`I1`/`I2`/`I4`/`I8`) are rejected upfront with
+    /// [`EcsxLoadError::UnsupportedLayout`] before allocating decode buffers.
+    pub fn from_ecsx_image_owned(
+        image: ecsx::image::ImageRef<'_>,
+        options: EcsxTextureOptions,
+    ) -> Result<Self, EcsxLoadError> {
+        if image
+            .surface()
+            .sample_layout()
+            .color_format()
+            .is_some_and(|fmt| fmt.indexed_bit_depth().is_some())
+        {
+            return Err(EcsxLoadError::UnsupportedLayout(
+                image.surface().sample_layout(),
+            ));
+        }
+        let request = options.decode_request();
+        request.validate_reconstruction()?;
+        if request.output() != ecsx::image::MemoryPlacement::Cpu
+            || request.workspace() != ecsx::image::MemoryPlacement::Cpu
+        {
+            return Err(EcsxLoadError::ExternalMemoryRequired);
+        }
+        let group_count = image.encoded().map_or(0, |img| img.group_count());
+        let mut group_slots = alloc::vec![None; group_count];
+        let plan = Self::plan_image(image, options, &mut group_slots)?;
+        let output_len = plan.output_len();
+        let output_alignment = plan.output_alignment();
+        let workspace_len = plan.workspace_len();
+        let workspace_alignment = plan.workspace_alignment();
+        let mut output = AlignedBytes::zeroed(
+            output_len,
+            usize::try_from(output_alignment.get()).expect("u32 fits usize"),
+        )
+        .ok_or(EcsxLoadError::AllocationSizeOverflow)?;
+        let mut workspace = AlignedBytes::zeroed(
+            workspace_len,
+            usize::try_from(workspace_alignment.get()).expect("u32 fits usize"),
+        )
+        .ok_or(EcsxLoadError::AllocationSizeOverflow)?;
+        let decoded = plan.decode_into(output.as_mut_slice(), workspace.as_mut_slice())?;
+        let layout = decoded.pixel_layout().map_err(EcsxLoadError::Texture)?;
+        if let TexBuf::Indexed(_, _) = decoded.buf {
+            return Err(EcsxLoadError::UnsupportedLayout(
+                image.surface().sample_layout(),
+            ));
+        }
+        Ok(Self::from_layout(TexBuf::Aligned(output), layout, false))
+    }
+
+    fn load_image(
+        options: EcsxTextureOptions,
+        image: impl FnOnce() -> Result<ecsx::image::ImageRef<'static>, EcsxLoadError>,
+    ) -> Result<Self, EcsxLoadError> {
+        let request = options.decode_request();
+        request.validate_reconstruction()?;
+        if request.output() != ecsx::image::MemoryPlacement::Cpu
+            || request.workspace() != ecsx::image::MemoryPlacement::Cpu
+        {
+            return Err(EcsxLoadError::ExternalMemoryRequired);
+        }
+        let image = image()?;
+        if request == ecsx::image::DecodeRequest::default()
+            && let ecsx::image::ImageRef::Raw(surface) = image
+        {
+            return texture_from_surface(surface).map(|texture| texture.with_transient(false));
+        }
+        let group_count = image.encoded().map_or(0, |image| image.group_count());
+        let mut group_slots = alloc::vec![None; group_count];
+        let plan = Self::plan_image(image, options, &mut group_slots)?;
+        let output_len = plan.output_len();
+        let output_alignment = plan.output_alignment();
+        let workspace_len = plan.workspace_len();
+        let workspace_alignment = plan.workspace_alignment();
+        let memory = plan.memory_plan();
+        let mut output = AlignedBytes::zeroed(
+            output_len,
+            usize::try_from(output_alignment.get()).expect("u32 fits usize"),
+        )
+        .ok_or(EcsxLoadError::AllocationSizeOverflow)?;
+        let mut workspace = AlignedBytes::zeroed(
+            workspace_len,
+            usize::try_from(workspace_alignment.get()).expect("u32 fits usize"),
+        )
+        .ok_or(EcsxLoadError::AllocationSizeOverflow)?;
+        let decoded = plan.decode_into(output.as_mut_slice(), workspace.as_mut_slice())?;
+        let layout = decoded.pixel_layout().map_err(EcsxLoadError::Texture)?;
+        let index = if let TexBuf::Indexed(_, index) = decoded.buf {
+            Some(indexed::IndexPlane {
+                layout: index.layout,
+                palette: image.color_table().expect("validated indexed palette"),
+            })
+        } else {
+            None
+        };
+        debug_assert_eq!(memory.plane(0).map(|plane| plane.data_offset()), Some(0));
+        let storage = match index {
+            Some(index) => TexBuf::IndexedAligned(alloc::boxed::Box::new((output, index))),
+            None => TexBuf::Aligned(output),
+        };
+        Ok(Self::from_layout(storage, layout, false))
+    }
+}
+
+/// Cheap geometry snapshot used as [`HasProbe::Meta`](crate::core::resource::HasProbe::Meta).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TextureMeta {
+    pub width: u16,
+    pub height: u16,
+    pub format: ColorFormat,
+}
+
+impl HasSize for TextureMeta {
+    fn cache_size(&self) -> usize {
+        1
+    }
+}
+
+impl crate::core::resource::HasProbe for Texture<'static> {
+    type Meta = TextureMeta;
+
+    fn extract_meta(&self) -> TextureMeta {
+        TextureMeta {
+            width: self.width,
+            height: self.height,
+            format: self.format,
+        }
+    }
+}
+
+impl From<EcsxLoadError> for crate::core::resource::LoadError {
+    fn from(err: EcsxLoadError) -> Self {
+        crate::core::resource::LoadError::Failed(match err {
+            EcsxLoadError::Texture(_) => "ecsx texture storage is invalid",
+            EcsxLoadError::Read(_) => "ecsx read failed",
+            EcsxLoadError::Image(_) => "ecsx image metadata is invalid",
+            EcsxLoadError::Surface(_) => "ecsx flat surface is invalid",
+            EcsxLoadError::Plan(_) => "ecsx output layout is invalid",
+            EcsxLoadError::Groups(_) => "ecsx image groups are invalid",
+            EcsxLoadError::Request(_) => "ecsx decode request is unsupported",
+            EcsxLoadError::Decode(_) => "ecsx image decode failed",
+            EcsxLoadError::Copy(_) => "ecsx image transfer failed",
+            EcsxLoadError::UnsupportedFormat(_) => "ecsx format not supported by ecsui",
+            EcsxLoadError::UnsupportedLayout(_) => "ecsx sample layout not supported by ecsui",
+            EcsxLoadError::NoImageChunk => "ecsx file has no IMAGE chunk",
+            EcsxLoadError::DimensionOverflow => "ecsx image dimensions exceed u16",
+            EcsxLoadError::AllocationSizeOverflow => "ecsx decode allocation size overflow",
+            EcsxLoadError::ExternalMemoryRequired => {
+                "ecsx output or workspace requires caller-owned memory"
+            }
+        })
+    }
+}
+
+/// Looks up ecsx bytes by token via `fetch`; `None` lets the chain continue.
+pub struct EcsxLoader<F> {
+    fetch: F,
+    options: EcsxTextureOptions,
+}
+
+impl<F> EcsxLoader<F>
+where
+    F: Fn(&str) -> Option<&'static [u8]> + 'static,
+{
+    pub fn new(fetch: F) -> Self {
+        Self {
+            fetch,
+            options: EcsxTextureOptions::new(),
+        }
+    }
+
+    pub const fn with_options(mut self, options: EcsxTextureOptions) -> Self {
+        self.options = options;
+        self
+    }
+}
+
+impl<F> crate::core::resource::Loader<Texture<'static>> for EcsxLoader<F>
+where
+    F: Fn(&str) -> Option<&'static [u8]> + 'static,
+{
+    type State = ();
+
+    fn recognize(
+        &self,
+        input: crate::core::resource::LoadInput<'_>,
+    ) -> crate::core::resource::FormatMatch {
+        use crate::core::resource::{FormatMatch, LoadInput};
+        match input {
+            LoadInput::Token(_) => FormatMatch::Match,
+            LoadInput::Bytes { .. } => FormatMatch::NoMatch,
+        }
+    }
+
+    fn poll_load(
+        &self,
+        _: &mut (),
+        cx: &mut crate::core::resource::LoadContext<'_>,
+    ) -> core::task::Poll<Result<Texture<'static>, crate::core::resource::LoadError>> {
+        let bytes = (self.fetch)(cx.token()).ok_or(crate::core::resource::LoadError::NotMine)?;
+        core::task::Poll::Ready(Texture::from_ecsx_with(bytes, self.options).map_err(Into::into))
+    }
+}
+
+impl<F> crate::core::resource::ProbeLoader<Texture<'static>> for EcsxLoader<F>
+where
+    F: Fn(&str) -> Option<&'static [u8]> + 'static,
+{
+    fn poll_probe(
+        &self,
+        _: &mut (),
+        cx: &mut crate::core::resource::LoadContext<'_>,
+    ) -> core::task::Poll<Result<TextureMeta, crate::core::resource::LoadError>> {
+        let bytes = (self.fetch)(cx.token()).ok_or(crate::core::resource::LoadError::NotMine)?;
+        core::task::Poll::Ready(Texture::probe_ecsx(bytes).map_err(Into::into))
+    }
+}
+
+impl crate::core::resource::ResourceManager<Texture<'static>> {
+    /// Register `bytes` under `token`. Peeks meta eagerly so layout queries
+    /// skip the full decode path.
+    pub fn add_ecsx_bytes(
+        &self,
+        token: impl Into<alloc::borrow::Cow<'static, str>>,
+        bytes: &'static [u8],
+    ) -> Result<(), EcsxLoadError> {
+        self.add_ecsx_bytes_with(token, bytes, EcsxTextureOptions::new())
+    }
+
+    /// Registers MIRX bytes with explicit decode limits and hardware layout
+    /// requirements. Metadata probing does not decode pixel storage.
+    pub fn add_ecsx_bytes_with(
+        &self,
+        token: impl Into<alloc::borrow::Cow<'static, str>>,
+        bytes: &'static [u8],
+        options: EcsxTextureOptions,
+    ) -> Result<(), EcsxLoadError> {
+        let meta = Texture::probe_ecsx(bytes)?;
+        self.add_probed_factory(token, meta, move || {
+            Texture::from_ecsx_with(bytes, options).ok()
+        });
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[path = "../../tests/unit/render/texture.rs"]
+mod tests;

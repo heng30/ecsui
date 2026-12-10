@@ -1,0 +1,28 @@
+error[E0432]: unresolved imports `ecsx::CodecError`, `ecsx::CompositeMode`, `ecsx::FillRule`, `ecsx::GradientStop`, `ecsx::GradientUnits`, `ecsx::LineCap`, `ecsx::LineJoin`, `ecsx::LinearGradient`, `ecsx::Paint`, `ecsx::Path`, `ecsx::PathCmd`, `ecsx::RadialGradient`, `ecsx::ResourceRef`, `ecsx::Scene`, `ecsx::SceneOp`, `ecsx::SpreadMode`, `ecsx::VectorAccessError`, `ecsx::VectorChunkHeader`, `ecsx::VectorEncodeError`, `ecsx::VectorReadError`
+ --> tests/public_api_fail/root_scene_types.rs:2:5
+  |
+2 |     CodecError, CompositeMode, FillRule, GradientStop, GradientUnits, LineCap, LineJoin,
+  |     ^^^^^^^^^^  ^^^^^^^^^^^^^  ^^^^^^^^  ^^^^^^^^^^^^  ^^^^^^^^^^^^^  ^^^^^^^  ^^^^^^^^ no `LineJoin` in the root
+  |     |           |              |         |             |              |
+  |     |           |              |         |             |              no `LineCap` in the root
+  |     |           |              |         |             no `GradientUnits` in the root
+  |     |           |              |         no `GradientStop` in the root
+  |     |           |              no `FillRule` in the root
+  |     |           no `CompositeMode` in the root
+  |     no `CodecError` in the root
+3 |     LinearGradient, Paint, Path, PathCmd, RadialGradient, ResourceRef, Scene, SceneOp, SpreadMode,
+  |     ^^^^^^^^^^^^^^  ^^^^^  ^^^^  ^^^^^^^  ^^^^^^^^^^^^^^  ^^^^^^^^^^^  ^^^^^  ^^^^^^^  ^^^^^^^^^^
+  |     |               |      |
+  |     |               |      no `Path` in the root
+  |     |               no `Paint` in the root
+  |     no `LinearGradient` in the root
+4 |     VectorAccessError, VectorChunkHeader, VectorEncodeError, VectorReadError,
+  |     ^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^
+  |
+  = help: consider importing this struct instead:
+          std::path::Path
+help: a similar name exists in the module
+  |
+3 -     LinearGradient, Paint, Path, PathCmd, RadialGradient, ResourceRef, Scene, SceneOp, SpreadMode,
+3 +     LinearGradient, Paint, path, PathCmd, RadialGradient, ResourceRef, Scene, SceneOp, SpreadMode,
+  |

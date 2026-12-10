@@ -1,0 +1,112 @@
+[workspace]
+members = [".", "lib/ecsil", "lib/ecsx", "lib/ecsui-macros", "lib/ecsui-schema"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+readme = "README.md"
+categories = ["gui", "embedded"]
+documentation = "https://docs.rs/ecsui"
+repository = "https://github.com/heng30/ecsui"
+keywords = ["ui", "gui", "ecs", "embedded", "no-std"]
+description = "A lightweight, no_std ECS-driven UI framework for embedded targets"
+
+[workspace.dependencies]
+syn = { version = "3.0", default-features = false }
+png = { version = "0.18", default-features = false }
+libc = { version = "0.2", default-features = false }
+clap = { version = "4.6", default-features = false }
+serde = { version = "1.0", default-features = false }
+quote = { version = "1.0", default-features = false }
+eframe = { version = "0.38", default-features = false }
+postcard = { version = "1.2", default-features = false }
+trybuild = { version = "1.0", default-features = false }
+crc32fast = { version = "1.5", default-features = false }
+hashbrown = { version = "0.17", default-features = false }
+rustc-hash = { version = "2.1", default-features = false }
+ttf-parser = { version = "0.25", default-features = false }
+textflow-rs = { version = "0.3", default-features = false }
+proc-macro2 = { version = "1.0", default-features = false }
+critical-section = { version = "1.2", default-features = false }
+
+ecsx.path = "lib/ecsx"
+ecsil.path = "lib/ecsil"
+ecsui-schema.path = "lib/ecsui-schema"
+ecsui-macros.path = "lib/ecsui-macros"
+
+[package]
+name = "ecsui"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "ecsui-tool"
+path = "bin/ecsui-tool.rs"
+required-features = ["tool"]
+
+[[example]]
+name = "sim"
+required-features = ["sim"]
+
+[profile.release]
+lto = true
+strip = true
+panic = "abort"
+opt-level = "z"
+codegen-units = 1
+
+[features]
+default = ["quad-aa"]
+perf = []
+sync = []
+quad-aa = []
+test-hooks = ["dep:libc"]
+sim = ["quad-aa", "dep:eframe", "dep:png"]
+persistence = ["dep:serde", "dep:postcard"]
+tool = ["dep:clap", "dep:syn", "dep:ttf-parser"]
+
+[dependencies]
+ecsx.workspace = true
+rustc-hash.workspace = true
+ecsui-schema.workspace = true
+ecsui-macros.workspace = true
+critical-section.workspace = true
+png = { workspace = true, optional = true }
+libc = { workspace = true, optional = true }
+hashbrown = { workspace = true, features = ["default-hasher"] }
+postcard = { workspace = true, optional = true, features = ["alloc"] }
+ttf-parser = { workspace = true, optional = true, features = ["std"] }
+serde = { workspace = true, optional = true, features = ["derive", "alloc"] }
+
+textflow-rs = { workspace = true, features = [
+  "alloc",
+  "script-thai",
+  "script-arabic",
+  "script-devanagari",
+] }
+clap = { workspace = true, optional = true, features = [
+  "std",
+  "help",
+  "usage",
+  "derive",
+  "error-context",
+] }
+eframe = { workspace = true, optional = true, features = [
+  "x11",
+  "glow",
+  "wayland",
+  "default_fonts",
+] }
+syn = { workspace = true, optional = true, features = [
+  "full",
+  "visit",
+  "parsing",
+  "printing",
+] }
+
+[dev-dependencies]
+ecsui = { path = ".", features = ["test-hooks"] }
+crc32fast = { workspace = true, features = ["std"] }
+trybuild = { workspace = true, features = ["diff"] }
+critical-section = { workspace = true, features = ["std"] }

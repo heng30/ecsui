@@ -1,0 +1,35 @@
+error[E0603]: struct `ViewObservationBindings` is private
+ --> tests/ui/view_raw_types.rs:1:23
+  |
+1 | use ecsui::ui::view::{ViewObservationBindings, ViewObserve, ViewRender};
+  |                       ^^^^^^^^^^^^^^^^^^^^^^^ private struct
+  |
+note: the struct `ViewObservationBindings` is defined here
+ --> $WORKSPACE/src/ui/view.rs
+  |
+  | pub(crate) use generated::ViewObservationBindings;
+  |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0603]: type alias `ViewObserve` is private
+ --> tests/ui/view_raw_types.rs:1:48
+  |
+1 | use ecsui::ui::view::{ViewObservationBindings, ViewObserve, ViewRender};
+  |                                                ^^^^^^^^^^^ private type alias
+  |
+note: the type alias `ViewObserve` is defined here
+ --> $WORKSPACE/src/ui/view.rs
+  |
+  | pub(crate) type ViewObserve = fn(&World, Entity, &mut ViewObservationBindings);
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0603]: type alias `ViewRender` is private
+ --> tests/ui/view_raw_types.rs:1:61
+  |
+1 | use ecsui::ui::view::{ViewObservationBindings, ViewObserve, ViewRender};
+  |                                                             ^^^^^^^^^^ private type alias
+  |
+note: the type alias `ViewRender` is defined here
+ --> $WORKSPACE/src/ui/view.rs
+  |
+  | pub(crate) type ViewRender = fn(world: &World, entity: Entity, ctx: &mut PaintCtx<'_>);
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^

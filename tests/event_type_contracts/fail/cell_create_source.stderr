@@ -1,0 +1,48 @@
+error[E0277]: the trait bound `WidgetSource<ecsui::ui::widgets::LazyList>: ecsui::input::event::contract::EntitySourceFor<ecsui::ui::widgets::Slider>` is not satisfied
+  --> tests/event_type_contracts/fail/cell_create_source.rs:16:35
+   |
+16 |     let _ = Slider::build(0, 100).on_event(LazyList::CreateCell, bind_row::callback(node));
+   |                                   ^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `EntitySourceFor<ecsui::ui::widgets::Slider>` is not implemented for `WidgetSource<ecsui::ui::widgets::LazyList>`
+      but trait `EntitySourceFor<ecsui::ui::widgets::LazyList>` is implemented for it
+  --> src/input/event/contract.rs
+   |
+   | impl<W: Component> EntitySourceFor<W> for WidgetSource<W> {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `ecsui::ui::widgets::LazyList`, found `ecsui::ui::widgets::Slider`
+note: required by a bound in `SliderBuilder::<P, B>::on_event`
+  --> src/ui/recipe.rs
+   |
+   |             pub fn on_event<E>(
+   |                    -------- required by a bound in this associated function
+...
+   |                 E::Source: $crate::input::event::contract::EntitySourceFor<$widget>,
+   |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `SliderBuilder::<P, B>::on_event`
+   |
+  ::: src/ui/widgets/slider.rs
+   |
+   | crate::ui::recipe::widget_builder_bindings!(SliderBuilder, Slider, slider, style);
+   | --------------------------------------------------------------------------------- in this macro invocation
+   = note: this error originates in the macro `$crate::ui::recipe::widget_builder_bindings` which comes from the expansion of the macro `crate::ui::recipe::widget_builder_bindings` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `WidgetSource<ecsui::ui::widgets::LazyList>: ecsui::input::event::contract::EntitySourceFor<ecsui::ui::widgets::Slider>` is not satisfied
+  --> tests/event_type_contracts/fail/cell_create_source.rs:16:66
+   |
+16 |     let _ = Slider::build(0, 100).on_event(LazyList::CreateCell, bind_row::callback(node));
+   |                                                                  ^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `EntitySourceFor<ecsui::ui::widgets::Slider>` is not implemented for `WidgetSource<ecsui::ui::widgets::LazyList>`
+      but trait `EntitySourceFor<ecsui::ui::widgets::LazyList>` is implemented for it
+  --> src/input/event/contract.rs
+   |
+   | impl<W: Component> EntitySourceFor<W> for WidgetSource<W> {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `ecsui::ui::widgets::LazyList`, found `ecsui::ui::widgets::Slider`
+   = note: required for `ecsui::__macro_support::EntityContext<ecsui::ui::widgets::Slider>` to implement `ecsui::__macro_support::CallbackContext<ecsui::ui::widgets::lazy_list::CreateCell>`
+note: required by a bound in `callback`
+  --> tests/event_type_contracts/fail/cell_create_source.rs:5:1
+   |
+ 5 | #[event]
+   | ^^^^^^^^ required by this bound in `callback`
+   = note: this error originates in the attribute macro `event` (in Nightly builds, run with -Z macro-backtrace for more info)

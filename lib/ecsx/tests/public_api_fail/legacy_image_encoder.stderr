@@ -1,0 +1,48 @@
+error[E0432]: unresolved imports `ecsx::FlatImageInput`, `ecsx::ImageChunkInput`, `ecsx::encode_chunk_generic`, `ecsx::encode_chunk_image`, `ecsx::encode_chunks`, `ecsx::encode_flat`
+ --> tests/public_api_fail/legacy_image_encoder.rs:2:5
+  |
+2 |     FlatImageInput, ImageChunkInput, encode_chunk_generic, encode_chunk_image, encode_chunks,
+  |     ^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^ no `encode_chunks` in the root
+  |     |               |                |                     |
+  |     |               |                |                     no `encode_chunk_image` in the root
+  |     |               |                no `encode_chunk_generic` in the root
+  |     |               no `ImageChunkInput` in the root
+  |     no `FlatImageInput` in the root
+3 |     encode_flat,
+  |     ^^^^^^^^^^^ no `encode_flat` in the root
+  |
+note: found an item that was configured out
+ --> src/lib.rs
+  |
+  | #[cfg(test)]
+  |       ---- the item is gated here
+  | pub(crate) use flat::{FlatImageInput, encode_flat};
+  |                       ^^^^^^^^^^^^^^
+note: found an item that was configured out
+ --> src/lib.rs
+  |
+  | #[cfg(test)]
+  |       ---- the item is gated here
+  | pub(crate) use chunk::{ImageChunkInput, encode_chunk_image, encode_chunks};
+  |                        ^^^^^^^^^^^^^^^
+note: found an item that was configured out
+ --> src/lib.rs
+  |
+  | #[cfg(test)]
+  |       ---- the item is gated here
+  | pub(crate) use chunk::{ImageChunkInput, encode_chunk_image, encode_chunks};
+  |                                         ^^^^^^^^^^^^^^^^^^
+note: found an item that was configured out
+ --> src/lib.rs
+  |
+  | #[cfg(test)]
+  |       ---- the item is gated here
+  | pub(crate) use chunk::{ImageChunkInput, encode_chunk_image, encode_chunks};
+  |                                                             ^^^^^^^^^^^^^
+note: found an item that was configured out
+ --> src/lib.rs
+  |
+  | #[cfg(test)]
+  |       ---- the item is gated here
+  | pub(crate) use flat::{FlatImageInput, encode_flat};
+  |                                       ^^^^^^^^^^^

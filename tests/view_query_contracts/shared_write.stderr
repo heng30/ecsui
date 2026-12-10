@@ -1,0 +1,14 @@
+error[E0599]: the associated function or constant `read_for_view` exists for struct `ecsui::__macro_support::QueryParam<ecsui::__macro_support::ComponentDriver<Tile>, ecsui::__macro_support::Write<Tile>, ()>`, but its trait bounds were not satisfied
+  --> tests/view_query_contracts/shared_write.rs:11:67
+   |
+11 |     let _ = QueryParam::<ComponentDriver<Tile>, Write<Tile>, ()>::read_for_view(&world, &scope);
+   |                                                                   ^^^^^^^^^^^^^ associated function or constant cannot be called due to unsatisfied trait bounds
+   |
+  ::: src/ecs/query/system.rs
+   |
+   | pub struct Write<T>(PhantomData<fn() -> T>);
+   | ------------------- doesn't satisfy `_: SharedQueryData` or `_: SharedQueryElement`
+   |
+   = note: the following trait bounds were not satisfied:
+           `ecsui::__macro_support::Write<Tile>: query::system::SharedQueryElement`
+           which is required by `ecsui::__macro_support::Write<Tile>: query::system::SharedQueryData`

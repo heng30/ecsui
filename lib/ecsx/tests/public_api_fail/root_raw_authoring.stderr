@@ -1,0 +1,14 @@
+error[E0432]: unresolved imports `ecsx::CriticalAssumption`, `ecsx::PayloadInput`, `ecsx::RawChunkInput`, `ecsx::RawChunkPolicy`, `ecsx::RelocationAssumption`, `ecsx::RemovedChunkMetadata`, `ecsx::ReservedBitsPolicy`
+ --> tests/public_api_fail/root_raw_authoring.rs:2:5
+  |
+2 |     CriticalAssumption, PayloadInput, RawChunkInput, RawChunkPolicy, RelocationAssumption,
+  |     ^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^  ^^^^^^^^^^^^^  ^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^^ no `RelocationAssumption` in the root
+  |     |                   |             |              |
+  |     |                   |             |              no `RawChunkPolicy` in the root
+  |     |                   |             no `RawChunkInput` in the root
+  |     |                   no `PayloadInput` in the root
+  |     no `CriticalAssumption` in the root
+3 |     RemovedChunkMetadata, ReservedBitsPolicy,
+  |     ^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^ no `ReservedBitsPolicy` in the root
+  |     |
+  |     no `RemovedChunkMetadata` in the root
