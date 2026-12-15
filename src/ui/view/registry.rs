@@ -329,6 +329,7 @@ impl ViewRegistry {
         reg.insert(ui::style_view::view());
         reg.insert(crate::ui::widgets::button::view());
         reg.insert(crate::ui::widgets::checkbox::view());
+        reg.insert(crate::ui::widgets::carousel::view());
         reg.insert(crate::ui::widgets::progress_bar::view());
         reg.insert(crate::ui::widgets::tabbar::view());
         reg.insert(crate::ui::widgets::text_input::view());

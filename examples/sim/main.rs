@@ -9,13 +9,16 @@
 //! 无头截图（不开窗口，按固定节拍推进后存 PNG）：
 //!
 //! ```text
-//! cargo run --example sim --features sim -- --snapshot out.png --steps 40
+//! cargo run --example sim --features sim -- --snapshot out.png --steps 40 --demo carousel
 //! ```
 //!
-//! 窗口里按 `S` 存一张 `sim-<n>.png`；鼠标点按/拖拽、方向键、回车、退格、Home/End、
-//! 滚轮都会注入到界面。
+//! `--demo` 可取 `menu`（默认）、`iris`、`carousel`，无头模式会点入口按钮进入对应页面。
+//! 窗口里按 `S` 存一张 `sim-<n>.png`，按 `Esc` 返回入口；鼠标点按/拖拽、方向键、回车、
+//! 退格、Home/End、滚轮都会注入到界面。
 
+mod cards;
 mod demo;
+mod iris;
 mod surface;
 
 use std::error::Error;
@@ -58,19 +61,28 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
     let mut snapshot: Option<PathBuf> = None;
     let mut steps = DEFAULT_STEPS;
+    let mut scene = demo::Scene::Menu;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--snapshot" => {
                 snapshot = Some(PathBuf::from(args.next().ok_or("--snapshot needs a path")?));
             }
             "--steps" => steps = args.next().ok_or("--steps needs a count")?.parse()?,
+            "--demo" => {
+                scene = match args.next().ok_or("--demo needs a name")?.as_str() {
+                    "menu" => demo::Scene::Menu,
+                    "iris" => demo::Scene::Iris,
+                    "carousel" => demo::Scene::Carousel,
+                    other => return Err(format!("unknown demo: {other}").into()),
+                };
+            }
             other => return Err(format!("unknown argument: {other}").into()),
         }
     }
 
     set_clock(clock);
     match snapshot {
-        Some(path) => run_headless(steps, &path),
+        Some(path) => run_headless(steps, &path, scene),
         None => run_window(),
     }
 }
@@ -79,20 +91,21 @@ fn build_app(scale: Fixed) -> App<SimSurface> {
     let backend = SimSurface::new(physical_size(scale), scale);
     let mut app = App::new(backend);
     app.with_default_widgets().with_default_systems();
+    app.with_offscreen_pool_budget(16 * 1024 * 1024);
     demo::build(&mut app);
     app
 }
 
 // ---------------------------------------------------------------- 无头模式
 
-fn run_headless(steps: u32, path: &Path) -> Result<(), Box<dyn Error>> {
+fn run_headless(steps: u32, path: &Path, scene: demo::Scene) -> Result<(), Box<dyn Error>> {
     let mut app = build_app(Fixed::from_int(RENDER_SCALE as i32));
     for step in 0..steps {
         NOW_NS.store(
             u64::from(step + 1) * FRAME_MS * 1_000_000,
             Ordering::Relaxed,
         );
-        autoplay(&mut app, step);
+        autoplay(&mut app, step, scene);
         if app.step() {
             break;
         }
@@ -102,22 +115,44 @@ fn run_headless(steps: u32, path: &Path) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// 脚本化输入：Aperture 从 f/4 拖到接近 f/8\uff0cFocus 拖到无穷远\uff0c再拍一张\u5e76切到 Video。
-fn autoplay(app: &mut App<SimSurface>, step: u32) {
-    let aperture = center(demo::APERTURE, 5, 8);
-    let focus = center(demo::FOCUS, 9, 10);
-    let shutter = center(demo::SHUTTER, 1, 2);
-    let video = center(demo::VIDEO_TAB, 1, 2);
-    match step {
-        2 => pointer(app, true, aperture),
-        3 => pointer(app, false, aperture),
-        4 => pointer(app, true, focus),
-        5 => pointer(app, false, focus),
-        6 => pointer(app, true, shutter),
-        7 => pointer(app, false, shutter),
-        8 => pointer(app, true, video),
-        9 => pointer(app, false, video),
-        _ => {}
+/// 脚本化输入：从菜单点进目标演示，再驱动该页面。
+fn autoplay(app: &mut App<SimSurface>, step: u32, scene: demo::Scene) {
+    let menu_iris = center(demo::MENU_IRIS, 1, 2);
+    let menu_carousel = center(demo::MENU_CAROUSEL, 1, 2);
+    match scene {
+        demo::Scene::Menu => {}
+        demo::Scene::Iris => {
+            let aperture = center(demo::APERTURE, 5, 8);
+            let focus = center(demo::FOCUS, 9, 10);
+            let shutter = center(demo::SHUTTER, 1, 2);
+            let video = center(demo::VIDEO_TAB, 1, 2);
+            match step {
+                2 => pointer(app, true, menu_iris),
+                3 => pointer(app, false, menu_iris),
+                6 => pointer(app, true, aperture),
+                7 => pointer(app, false, aperture),
+                8 => pointer(app, true, focus),
+                9 => pointer(app, false, focus),
+                10 => pointer(app, true, shutter),
+                11 => pointer(app, false, shutter),
+                12 => pointer(app, true, video),
+                13 => pointer(app, false, video),
+                _ => {}
+            }
+        }
+        demo::Scene::Carousel => {
+            let next = center(demo::NEXT_ARROW, 1, 2);
+            match step {
+                2 => pointer(app, true, menu_carousel),
+                3 => pointer(app, false, menu_carousel),
+                6 => pointer(app, true, (140, 129)),
+                8 => pointer_move(app, (260, 129)),
+                10 => pointer(app, false, (260, 129)),
+                28 => pointer(app, true, next),
+                29 => pointer(app, false, next),
+                _ => {}
+            }
+        }
     }
 }
 
@@ -134,6 +169,15 @@ fn pointer(app: &mut App<SimSurface>, down: bool, (x, y): (i32, i32)) {
         InputEvent::PointerDown { kind, id: 0, x, y }
     } else {
         InputEvent::PointerUp { kind, id: 0, x, y }
+    });
+}
+
+fn pointer_move(app: &mut App<SimSurface>, (x, y): (i32, i32)) {
+    app.backend.push(InputEvent::PointerMove {
+        kind: PointerKind::Mouse,
+        id: 0,
+        x: Fixed::from_int(x),
+        y: Fixed::from_int(y),
     });
 }
 
@@ -297,6 +341,9 @@ impl Sim {
 
         if ctx.input(|i| i.key_pressed(egui::Key::S)) {
             self.snapshot();
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            demo::back(&mut self.app.world);
         }
     }
 

@@ -16,8 +16,8 @@ use crate::ui::scope::UiScope;
 use crate::ui::theme::ThemedColor;
 use crate::ui::widgets::text::TextBuilder;
 use crate::ui::widgets::{
-    Button, Checkbox, Icon, Image, ImageSource, LazyList, ListItems, ParagraphStyle, ProgressBar,
-    Slider, Switch, TabBar, TabContent, Text, TextContent, TextInput,
+    Button, Carousel, Checkbox, Icon, Image, ImageSource, LazyList, ListItems, ParagraphStyle,
+    ProgressBar, Slider, Switch, TabBar, TabContent, Text, TextContent, TextInput,
 };
 use crate::ui::{FontSize, IgnoreHitTest, Style};
 
@@ -1232,6 +1232,10 @@ pub fn image(src: impl Into<ImageSource>) -> El<crate::ui::widgets::image::Image
 
 pub fn icon(path: impl Into<crate::render::path::Path>) -> El<Icon> {
     El::new(Icon::new(path))
+}
+
+pub fn carousel() -> El<Carousel> {
+    El::new(Carousel::new())
 }
 
 pub fn progress_bar() -> El<crate::ui::widgets::progress_bar::ProgressBarBuilder> {
