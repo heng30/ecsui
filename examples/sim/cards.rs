@@ -93,6 +93,7 @@ pub fn build(
     screen: Rc<Signal<Scene>>,
     scene: Scene,
 ) -> Entity {
+    let back = screen.clone();
     let page = app.compose(root, move |cx| {
         let screen = screen.clone();
         cx.mount(
@@ -127,6 +128,7 @@ pub fn build(
             carousel_el = carousel_el.child(card(title, body));
         }
         cx.mount(carousel_el);
+        cx.mount(crate::demo::back_button(back));
     });
     page
 }

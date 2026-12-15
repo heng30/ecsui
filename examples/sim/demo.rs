@@ -26,6 +26,8 @@ pub const HEIGHT: u16 = 258;
 pub const MENU_IRIS: (i32, i32, i32, i32) = (24, 96, 150, 86);
 /// 菜单里 Carousel 演示按钮矩形。
 pub const MENU_CAROUSEL: (i32, i32, i32, i32) = (186, 96, 150, 86);
+/// 演示页左上角的返回按钮矩形。
+pub const BACK: (i32, i32, i32, i32) = (8, 6, 42, 16);
 
 const BG: Color = Color::rgb(24, 27, 34);
 const PANEL: Color = Color::rgb(42, 47, 58);
@@ -50,6 +52,26 @@ pub fn back(world: &mut World) {
     if let Some(screen) = world.resource::<Screen>() {
         screen.0.set(Scene::Menu);
     }
+}
+
+/// 演示页的返回按钮，点击回到入口菜单。
+pub fn back_button(screen: Rc<Signal<Scene>>) -> impl Element {
+    column()
+        .position(Position::Absolute)
+        .left(BACK.0)
+        .top(BACK.1)
+        .width(BACK.2)
+        .height(BACK.3)
+        .bg_color(PANEL)
+        .border_color(PANEL_EDGE)
+        .border_width(1)
+        .border_radius(8)
+        .justify(JustifyContent::Center)
+        .align(AlignItems::Center)
+        .child(text("Back").font_size(7).text_color(TEXT))
+        .on(Tap::EVENT, "back to menu", move |_| {
+            screen.set(Scene::Menu);
+        })
 }
 
 fn menu_button(

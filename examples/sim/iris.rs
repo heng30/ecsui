@@ -280,6 +280,7 @@ pub fn build(
     screen: Rc<Signal<Scene>>,
     scene: Scene,
 ) -> Entity {
+    let back = screen.clone();
     let page = app.compose(root, move |cx| {
         cx.mount(
             view()
@@ -314,10 +315,11 @@ pub fn build(
 
     app.compose(page, move |cx| {
         // 状态行。
+        cx.mount(crate::demo::back_button(back));
         cx.mount(
             text("Iris")
                 .position(Position::Absolute)
-                .left(10)
+                .left(58)
                 .top(8)
                 .font_size(9)
                 .text_color(TEXT),
@@ -325,7 +327,7 @@ pub fn build(
         cx.mount(
             text("3lens")
                 .position(Position::Absolute)
-                .left(48)
+                .left(96)
                 .top(9)
                 .font_size(6)
                 .text_color(DIM),
@@ -333,7 +335,7 @@ pub fn build(
         cx.mount(
             text("1/4")
                 .position(Position::Absolute)
-                .left(82)
+                .left(130)
                 .top(9)
                 .font_size(6)
                 .text_color(DIM),
