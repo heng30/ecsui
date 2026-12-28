@@ -18,6 +18,13 @@ pub(super) struct EntryRecord {
     pub(super) payload_size: u32,
 }
 
+/// 从 16 字节目录记录字节中解码类型、flags、负载偏移与大小。
+///
+/// # 参数
+/// - `record`: 指向以记录开头的切片，长度至少为 16。
+///
+/// # 返回值
+/// 字段合法时返回 `Some(EntryRecord)`；类型为 0 或切片不足时返回 `None`。
 fn decode_record(record: &[u8]) -> Option<EntryRecord> {
     Some(EntryRecord {
         chunk_type: ChunkType::new(read_u16_le(record, 0)?)?,
@@ -34,6 +41,14 @@ pub(crate) struct ChunkTableMeta {
 }
 
 impl ChunkTableMeta {
+    /// 逐条校验目录中的全部记录，包括截断、保留字节、类型与负载边界。
+    ///
+    /// # 参数
+    /// - `bytes`: 包含目录的源字节切片。
+    /// - `file_size`: 声明的文件逻辑长度。
+    ///
+    /// # 错误
+    /// 任一条目截断、类型无效、保留字节非零、负载越界或与头部/目录重叠时返回对应的 `ReadError`。
     pub(super) fn validate_records(self, bytes: &[u8], file_size: usize) -> Result<(), ReadError> {
         let file_size = u32::try_from(file_size).map_err(|_| ReadError::SizeOverflow)?;
         for index in 0..self.count {
@@ -48,6 +63,17 @@ impl ChunkTableMeta {
         Ok(())
     }
 
+    /// 从分块文件头部与最大分块数构造目录元数据并校验范围。
+    ///
+    /// # 参数
+    /// - `header`: 已解析的分块文件头部。
+    /// - `max_chunks`: 允许的最大分块数。
+    ///
+    /// # 返回值
+    /// 成功时返回目录偏移与条目数。
+    ///
+    /// # 错误
+    /// 分块数超限、目录位于头部内、长度溢出或目录超出文件时返回对应的 `ReadError`。
     pub(super) fn from_header(header: ChunkFileHeader, max_chunks: u16) -> Result<Self, ReadError> {
         if header.chunk_count > max_chunks {
             return Err(ReadError::TooManyChunks {
@@ -80,6 +106,16 @@ impl ChunkTableMeta {
         Ok(Self { offset, count })
     }
 
+    /// 计算指定条目索引对应的文件绝对记录偏移。
+    ///
+    /// # 参数
+    /// - `index`: 目录条目索引。
+    ///
+    /// # 返回值
+    /// 成功时返回目录起始偏移加上索引乘以记录长度。
+    ///
+    /// # 错误
+    /// 索引越界或偏移计算溢出时返回 `ReadError::SizeOverflow`。
     pub(super) fn record_offset(self, index: usize) -> Result<usize, ReadError> {
         if index >= self.count {
             return Err(ReadError::SizeOverflow);
@@ -93,7 +129,19 @@ impl ChunkTableMeta {
             .ok_or(ReadError::SizeOverflow)
     }
 
-    // `record` is one read window; payload bounds belong to the logical file.
+    // `record` 是一个读取窗口；负载边界属于逻辑文件。
+    /// 用逻辑文件长度校验一条目录记录。
+    ///
+    /// # 参数
+    /// - `record`: 从该索引位置开始的至少 16 字节读取窗口。
+    /// - `index`: 目录条目索引，用于错误报告。
+    /// - `file_size`: 声明的文件逻辑长度。
+    ///
+    /// # 返回值
+    /// 校验通过时返回解码后的 `EntryRecord`。
+    ///
+    /// # 错误
+    /// 记录截断、保留字节非零、类型无效、负载越界或与头部/目录重叠时返回对应的 `ReadError`。
     pub(super) fn validate_record(
         self,
         record: &[u8],
@@ -147,6 +195,16 @@ impl ChunkTableMeta {
     }
 }
 
+/// 判断范围是否与结构区间重叠，或空范围是否落在结构区间内。
+///
+/// # 参数
+/// - `range_start`: 待检查范围的起始偏移。
+/// - `range_end`: 待检查范围的结束偏移。
+/// - `structure_start`: 结构区间起始偏移。
+/// - `structure_end`: 结构区间结束偏移。
+///
+/// # 返回值
+/// 空结构区间恒返回 `false`；待检查范围非空时检查区间相交，空范围时检查起点是否落在结构区间内。
 fn overlaps_or_points_into(
     range_start: usize,
     range_end: usize,
@@ -162,7 +220,7 @@ fn overlaps_or_points_into(
     range_start < structure_end && structure_start < range_end
 }
 
-/// One source-bound MIRX chunk table record.
+/// 一条绑定到源字节的 MIRX 分块表记录。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ChunkRef<'a> {
     index: usize,
@@ -173,31 +231,34 @@ pub struct ChunkRef<'a> {
 }
 
 impl<'a> ChunkRef<'a> {
+    /// 返回该记录在分块表中的索引。
     pub const fn index(&self) -> usize {
         self.index
     }
 
+    /// 返回分块类型。
     pub const fn chunk_type(&self) -> ChunkType {
         self.chunk_type
     }
 
+    /// 返回分块标志位。
     pub const fn flags(&self) -> ChunkFlags {
         self.flags
     }
 
+    /// 返回负载在文件中的绝对偏移。
     pub const fn payload_offset(&self) -> u32 {
         self.payload_offset
     }
 
+    /// 返回绑定到源字节的负载切片。
     pub const fn payload(&self) -> &'a [u8] {
         self.payload
     }
 
-    /// Returns a borrowed IMAGE view when this record has the IMAGE type.
+    /// 当该记录为 IMAGE 类型时返回借用的 IMAGE 视图。
     ///
-    /// RAW exposes verified samples at their file position. Encoded metadata
-    /// retains that position for explicit group, integrity and decode checks.
-    /// Other types return `Ok(None)` without interpreting their payload bytes.
+    /// RAW 在文件原位暴露已校验的样本数据。编码元数据保留该位置，供显式的分组、完整性与解码检查使用。其他类型返回 `Ok(None)`，不解释其负载字节。
     pub fn image(&self) -> Result<Option<ImageRef<'a>>, ImageReadError> {
         if self.chunk_type != ChunkType::IMAGE {
             return Ok(None);
@@ -205,8 +266,8 @@ impl<'a> ChunkRef<'a> {
         ImageRef::open_at(self.payload, self.payload_offset).map(Some)
     }
 
-    /// Borrows one FONT face and retains its file placement without scanning DATA.
-    /// Other chunk types return `Ok(None)` without interpreting their payload.
+    /// 借用一个 FONT 字面并保留其在文件中的位置，不扫描 DATA。
+    /// 其他分块类型返回 `Ok(None)`，不解释其负载。
     pub fn font(
         &self,
         limits: &PayloadLimits,
@@ -217,9 +278,8 @@ impl<'a> ChunkRef<'a> {
         crate::font::FontView::open_at(self.payload, self.payload_offset, limits).map(Some)
     }
 
-    /// Decodes an owned FONT value when this record has the FONT type,
-    /// validating its container file alignment as well.
-    /// Other chunk types return `Ok(None)` without interpreting their payload.
+    /// 当该记录为 FONT 类型时解码一个拥有的 FONT 值，并一并校验其在容器文件中的对齐。
+    /// 其他分块类型返回 `Ok(None)`，不解释其负载。
     pub fn decode_font(
         &self,
         limits: &PayloadLimits,
@@ -231,8 +291,8 @@ impl<'a> ChunkRef<'a> {
             .map(Some)
     }
 
-    /// Returns a zero-copy, preflight-validated `VECTOR` view when this record
-    /// has the `VECTOR` type. Other chunk types return `Ok(None)`.
+    /// 当该记录为 `VECTOR` 类型时返回经预检校验的零拷贝视图。
+    /// 其他分块类型返回 `Ok(None)`。
     pub fn vector(
         &self,
         limits: &PayloadLimits,
@@ -243,8 +303,8 @@ impl<'a> ChunkRef<'a> {
         crate::scene::VectorView::open(self.payload, limits).map(Some)
     }
 
-    /// Returns a zero-copy `MODULE` view when this record has the MODULE type.
-    /// Other chunk types return `Ok(None)` without interpreting their payload.
+    /// 当该记录为 MODULE 类型时返回零拷贝的 `MODULE` 视图。
+    /// 其他分块类型返回 `Ok(None)`，不解释其负载。
     pub fn module(
         &self,
     ) -> Result<Option<crate::module::ModuleRef<'a>>, crate::module::ModuleReadError> {
@@ -254,10 +314,9 @@ impl<'a> ChunkRef<'a> {
         crate::module::ModuleRef::open(self.payload).map(Some)
     }
 
-    /// Returns a borrowed META view when this record has the META type.
+    /// 当该记录为 META 类型时返回借用的 META 视图。
     ///
-    /// Other chunk types return `Ok(None)` without interpreting their payload
-    /// bytes.
+    /// 其他分块类型返回 `Ok(None)`，不解释其负载字节。
     pub fn meta(&self, limits: &PayloadLimits) -> Result<Option<MetaView<'a>>, MetaDecodeError> {
         if self.chunk_type != ChunkType::META {
             return Ok(None);
@@ -265,10 +324,9 @@ impl<'a> ChunkRef<'a> {
         MetaView::open_payload(self.payload, limits).map(Some)
     }
 
-    /// Returns a borrowed PALETTE view when this record has the PALETTE type.
+    /// 当该记录为 PALETTE 类型时返回借用的 PALETTE 视图。
     ///
-    /// Other chunk types return `Ok(None)` without interpreting their payload
-    /// bytes.
+    /// 其他分块类型返回 `Ok(None)`，不解释其负载字节。
     pub fn palette(
         &self,
         limits: &PayloadLimits,
@@ -279,10 +337,9 @@ impl<'a> ChunkRef<'a> {
         PaletteView::open_payload(self.payload, limits).map(Some)
     }
 
-    /// Returns a borrowed FRAMES view when this record has the FRAMES type.
+    /// 当该记录为 FRAMES 类型时返回借用的 FRAMES 视图。
     ///
-    /// Other chunk types return `Ok(None)` without interpreting their payload
-    /// bytes.
+    /// 其他分块类型返回 `Ok(None)`，不解释其负载字节。
     pub fn frames(&self, limits: &PayloadLimits) -> Result<Option<FramesView<'a>>, FramesError> {
         if self.chunk_type != ChunkType::FRAMES {
             return Ok(None);
@@ -290,7 +347,7 @@ impl<'a> ChunkRef<'a> {
         FramesView::open_at(self.payload, self.payload_offset, limits).map(Some)
     }
 
-    /// Decodes an owned VECTOR scene when this record has the VECTOR type.
+    /// 当该记录为 VECTOR 类型时解码一个拥有的 VECTOR 场景。
     pub fn decode_vector(&self, limits: &PayloadLimits) -> Result<Option<Scene>, VectorReadError> {
         if self.chunk_type != ChunkType::VECTOR {
             return Ok(None);
@@ -299,7 +356,7 @@ impl<'a> ChunkRef<'a> {
     }
 }
 
-/// Lazy, zero-allocation iterator over a validated CHUNK table.
+/// 对已校验 CHUNK 表的惰性、零分配迭代器。
 #[derive(Clone, Debug)]
 pub struct EntryIter<'a> {
     bytes: &'a [u8],
@@ -309,6 +366,11 @@ pub struct EntryIter<'a> {
 }
 
 impl<'a> EntryIter<'a> {
+    /// 基于源字节与目录元数据构造从头到尾的迭代器。
+    ///
+    /// # 参数
+    /// - `bytes`: 已通过 `Reader::open` 校验的源字节。
+    /// - `table`: 目录偏移与条目数。
     pub(crate) const fn new(bytes: &'a [u8], table: ChunkTableMeta) -> Self {
         Self {
             bytes,
@@ -318,6 +380,10 @@ impl<'a> EntryIter<'a> {
         }
     }
 
+    /// 构造不产出任何条目的空迭代器（用于 FLAT 源）。
+    ///
+    /// # 参数
+    /// - `bytes`: 源字节切片。
     pub(crate) const fn empty(bytes: &'a [u8]) -> Self {
         Self {
             bytes,
@@ -327,6 +393,16 @@ impl<'a> EntryIter<'a> {
         }
     }
 
+    /// 解码目录中指定索引的记录并绑定其负载切片。
+    ///
+    /// # 参数
+    /// - `index`: 目录条目索引，必须小于条目数。
+    ///
+    /// # 返回值
+    /// 指向源字节的 `ChunkRef`。
+    ///
+    /// # Panic
+    /// 当索引、目录偏移或记录未经 `Reader::open` 校验而越界时，相关 `expect` 会 panic。
     fn decode(&self, index: usize) -> ChunkRef<'a> {
         let record_offset = self
             .table_offset
@@ -359,6 +435,7 @@ impl<'a> EntryIter<'a> {
 impl<'a> Iterator for EntryIter<'a> {
     type Item = ChunkRef<'a>;
 
+    /// 从前往后取出下一条记录，耗尽后返回 `None`。
     fn next(&mut self) -> Option<Self::Item> {
         if self.front == self.back {
             return None;
@@ -368,6 +445,7 @@ impl<'a> Iterator for EntryIter<'a> {
         Some(self.decode(index))
     }
 
+    /// 返回剩余条目的精确数量作为大小提示。
     fn size_hint(&self) -> (usize, Option<usize>) {
         let remaining = self.back - self.front;
         (remaining, Some(remaining))
@@ -375,6 +453,7 @@ impl<'a> Iterator for EntryIter<'a> {
 }
 
 impl DoubleEndedIterator for EntryIter<'_> {
+    /// 从后往前取出下一条记录，耗尽后返回 `None`。
     fn next_back(&mut self) -> Option<Self::Item> {
         if self.front == self.back {
             return None;
@@ -391,6 +470,7 @@ mod range_tests {
     use super::*;
     use crate::{Reader, encode_chunks};
 
+    /// 断言孤立记录校验与完整源解析对负载范围执行一致的约束。
     #[test]
     fn isolated_records_and_complete_sources_enforce_identical_ranges() {
         let original = encode_chunks(&[(crate::header::chunk_type::META, 0, b"payload")]);
@@ -423,6 +503,7 @@ mod range_tests {
         );
     }
 
+    /// 断言孤立目录校验不要求负载存储实际存在。
     #[test]
     fn isolated_table_validation_does_not_require_payload_storage() {
         let bytes = encode_chunks(&[(crate::header::chunk_type::META, 0, b"")]);
@@ -459,6 +540,7 @@ mod tests {
     use crate::header::{CHUNK_FILE_HEADER_LEN, chunk_type};
     use crate::{ReadOptions, Reader, crc32, encode_chunks};
 
+    /// 断言能从两个方向迭代绑定源字节的记录，并保持切片身份。
     #[test]
     fn iterates_source_bound_records_in_both_directions() {
         let bytes = encode_chunks(&[(0xbeef, 0xa500, b"abc"), (chunk_type::IMAGE, 0, b"xy")]);
@@ -490,6 +572,7 @@ mod tests {
         assert_eq!(entries.next_back(), None);
     }
 
+    /// 断言打开阶段拒绝越界目录、类型 0 与非零保留字节。
     #[test]
     fn rejects_table_bounds_type_zero_and_reserved_bytes_during_open() {
         let valid = encode_chunks(&[(chunk_type::META, 0, b"a"), (chunk_type::FONT, 0, b"b")]);
@@ -533,6 +616,7 @@ mod tests {
         }
     }
 
+    /// 断言在迭代开始前就拒绝所有非法负载范围。
     #[test]
     fn rejects_every_bad_payload_before_iteration() {
         let mut bytes =
@@ -575,6 +659,7 @@ mod tests {
         );
     }
 
+    /// 断言读取选项与默认分块数上限都会被遵守。
     #[test]
     fn honors_chunk_limits() {
         let bytes = encode_chunks(&[(chunk_type::META, 0, b"a"), (chunk_type::FONT, 0, b"b")]);
@@ -602,6 +687,7 @@ mod tests {
         );
     }
 
+    /// 断言空负载与重复分块类型都会被保留。
     #[test]
     fn empty_payloads_and_duplicate_types_are_preserved() {
         let bytes = encode_chunks(&[(chunk_type::META, 0, b""), (chunk_type::META, 0x8000, b"x")]);
@@ -611,6 +697,7 @@ mod tests {
         assert_eq!(entries.next().unwrap().flags().bits(), 0x8000);
     }
 
+    /// 断言接受主类型为 0 以及恰好在文件末尾结束的负载。
     #[test]
     fn accepts_primary_type_zero_and_payloads_ending_at_eof() {
         let mut bytes =
@@ -626,6 +713,7 @@ mod tests {
         assert_eq!(entries[1].payload_offset() as usize, bytes.len());
     }
 
+    /// 断言 FLAT 源的分块迭代器为空。
     #[test]
     fn flat_sources_have_an_empty_chunk_iterator() {
         let mut bytes = vec![0; crate::FLAT_HEADER_LEN + 1];

@@ -5,7 +5,11 @@ use crate::payload::image::ImagePayloadError;
 use crate::{ChunkFlags, ChunkId, ChunkType, meta::MetaAccessError};
 
 impl<'a> DocumentChunkRef<'a> {
-    /// Returns this chunk as a borrowed META view.
+    /// 将该分块作为借用的 META 视图返回。
+    ///
+    /// # 错误
+    /// 分块类型不是 `META` 时返回 `MetaAccessError::UnexpectedChunkType`；
+    /// 负载不连续或无法解析时返回对应的 `MetaAccessError`。
     pub fn meta(&self) -> Result<MetaView<'a>, MetaAccessError> {
         if self.chunk_type() != ChunkType::META {
             return Err(MetaAccessError::UnexpectedChunkType {
@@ -22,10 +26,16 @@ impl<'a> DocumentChunkRef<'a> {
 }
 
 impl Document<'_> {
-    /// Resolves one validated, zero-allocation META view by stable identity.
+    /// 按稳定标识解析一个已校验、零分配的 META 视图。
     ///
-    /// The document's retained resource profile bounds the entry scan and
-    /// aggregate key/value bytes. Preserved trailing bytes do not block reads.
+    /// 文档保留的资源配置限制条目扫描与键/值字节总量。保留的尾部字节不会阻断读取。
+    ///
+    /// # 参数
+    /// - `id`: 目标分块的稳定标识
+    ///
+    /// # 错误
+    /// 文档不是 CHUNK 布局、标识不存在、类型不匹配、负载不连续或解码失败时返回对应的
+    /// `MetaAccessError`。
     pub(super) fn meta_at(&self, id: ChunkId) -> Result<MetaView<'_>, MetaAccessError> {
         let DocumentState::Chunk(chunks) = &self.state else {
             return Err(MetaAccessError::ChunkLayoutRequired);
@@ -48,15 +58,21 @@ impl Document<'_> {
         MetaView::open_payload(bytes, &self.payload_limits).map_err(Into::into)
     }
 
-    /// Appends one checked META payload with no chunk flags.
+    /// 追加一个已校验的 META 负载，不设置分块标志。
     pub fn push_meta(&mut self, meta: &Meta) -> Result<ChunkId, EditError> {
         self.push_meta_with_flags(meta, ChunkFlags::NONE)
     }
 
-    /// Appends one checked META payload with explicit chunk flags.
+    /// 追加一个已校验的 META 负载，并指定分块标志。
     ///
-    /// Structural gates and retained resource limits are checked before one
-    /// canonical payload allocation is committed.
+    /// 在提交单个规范负载分配之前，先检查结构门槛与保留的资源限制。
+    ///
+    /// # 参数
+    /// - `meta`: 待写入的元数据
+    /// - `flags`: 分块标志
+    ///
+    /// # 错误
+    /// 负载规划、限额校验或编码失败时返回 `EditError`。
     pub fn push_meta_with_flags(
         &mut self,
         meta: &Meta,
@@ -71,10 +87,17 @@ impl Document<'_> {
         })
     }
 
-    /// Replaces one META payload without changing its identity or descriptor.
+    /// 替换一个 META 负载，不改变其标识与描述符。
     ///
-    /// Exact canonical bytes are a no-op. Successful changes preserve entry
-    /// order and duplicate keys in one owned canonical payload.
+    /// 规范字节完全一致时视为无操作。成功变更后以单个拥有所有权的规范负载保留条目
+    /// 顺序与重复键。
+    ///
+    /// # 参数
+    /// - `id`: 目标分块的稳定标识
+    /// - `meta`: 新元数据
+    ///
+    /// # 错误
+    /// 负载规划、限额校验、比较或编码失败时返回 `EditError`。
     pub(super) fn replace_meta(&mut self, id: ChunkId, meta: &Meta) -> Result<(), EditError> {
         let limits = self.payload_limits;
         self.replace_typed_owned_with(
@@ -96,6 +119,15 @@ impl Document<'_> {
         )
     }
 
+    /// 为指定 META 分块开启一次编辑，返回解码后的可编辑元数据。
+    ///
+    /// 文档处于只读状态（保留了尾部字节）时拒绝编辑；解码受文档保留的资源上限约束。
+    ///
+    /// # 参数
+    /// - `id`: 目标分块的稳定标识
+    ///
+    /// # 错误
+    /// 文档只读、布局/标识/类型无效或解码失败时返回对应的 `EditError`。
     pub(super) fn begin_meta_edit(&mut self, id: ChunkId) -> Result<Meta, EditError> {
         self.ensure_mutable()?;
         let limits = self.payload_limits;
@@ -104,6 +136,10 @@ impl Document<'_> {
     }
 }
 
+/// 将元数据解码错误映射为编辑错误。
+///
+/// 分配失败映射为 `EditError::AllocationFailed`，其余映射为
+/// `EditError::InvalidMeta` 包裹的非法负载错误。
 fn invalid_meta_decode_error(error: MetaDecodeError) -> EditError {
     match error {
         MetaDecodeError::AllocationFailed => EditError::AllocationFailed,
@@ -111,6 +147,10 @@ fn invalid_meta_decode_error(error: MetaDecodeError) -> EditError {
     }
 }
 
+/// 将元数据编码错误映射为编辑错误。
+///
+/// 分配失败或由分配失败引起的非法负载映射为 `EditError::AllocationFailed`，
+/// 其余保留为 `EditError::InvalidMeta`。
 fn meta_encode_error_for_edit(error: MetaEncodeError) -> EditError {
     match error {
         MetaEncodeError::AllocationFailed
@@ -121,14 +161,20 @@ fn meta_encode_error_for_edit(error: MetaEncodeError) -> EditError {
     }
 }
 
+/// 将负载解析错误映射为 META 访问错误，固定返回尺寸溢出错误。
 fn meta_access_resolution_error(_: ImagePayloadError) -> MetaAccessError {
     MetaAccessError::InvalidPayload(MetaDecodeError::SizeOverflow)
 }
 
+/// 将负载解析错误映射为 META 编辑错误，固定按尺寸溢出处理。
 fn meta_edit_resolution_error(_: ImagePayloadError) -> EditError {
     invalid_meta_decode_error(MetaDecodeError::SizeOverflow)
 }
 
+/// 将读取路径的 `MetaAccessError` 映射为编辑路径的 `EditError`。
+///
+/// `ChunkLayoutRequired`、`InvalidChunkId` 原样对应；类型不匹配变为
+/// `InvalidChunkType`；不连续变为 `NonContiguousPayload`；其余按解码错误映射。
 fn meta_access_error_for_edit(error: MetaAccessError) -> EditError {
     match error {
         MetaAccessError::ChunkLayoutRequired => EditError::ChunkLayoutRequired,
@@ -155,10 +201,12 @@ mod tests {
     use crate::meta::{MetaEntry, MetaValue, MetaValueRef};
     use crate::{ColorFormat, ImageAsset, PayloadLimits, crc32, encode_chunks};
 
+    /// 用给定计数器值构造分块标识，便于测试直接指定编号。
     fn id(counter: u32) -> ChunkId {
         ChunkId::new(counter)
     }
 
+    /// 构造包含重复键文本/字节条目与扩展条目的示例元数据，供各用例共享。
     fn sample_meta() -> Meta {
         Meta::from_entries(vec![
             MetaEntry::text("tag", "first"),
@@ -167,6 +215,7 @@ mod tests {
         ])
     }
 
+    /// 估算元数据解码后占用的字节数：条目结构开销加上所有键与值的字节长度。
     fn decoded_bytes(meta: &Meta) -> usize {
         meta.entries.len() * size_of::<MetaEntry>()
             + meta
@@ -184,10 +233,12 @@ mod tests {
                 .sum::<usize>()
     }
 
+    /// 将单个 META 负载包装为带指定标志的完整 CHUNK 文件字节。
     fn meta_file(payload: &[u8], flags: ChunkFlags) -> Vec<u8> {
         encode_chunks(&[(ChunkType::META.raw(), flags.bits(), payload)])
     }
 
+    /// 返回显式声明可重定位、关键语义已知且拒绝未知保留位的原始分块策略。
     fn explicit_policy() -> RawChunkPolicy {
         RawChunkPolicy {
             relocation: RelocationAssumption::AssumeRelocatable,
@@ -196,6 +247,7 @@ mod tests {
         }
     }
 
+    /// 验证类型化追加、查询与重新打开后条目顺序、重复键和扩展条目都能保真。
     #[test]
     fn typed_push_query_and_reopen_preserve_order_duplicates_and_extensions() {
         let expected = sample_meta();
@@ -239,6 +291,7 @@ mod tests {
         );
     }
 
+    /// 验证内容完全相同的替换不改变存储且不置脏，内容变化时保持分块标识不变。
     #[test]
     fn exact_replacement_is_a_storage_noop_and_changed_replacement_keeps_identity() {
         let expected = sample_meta();
@@ -285,6 +338,7 @@ mod tests {
         );
     }
 
+    /// 验证编辑只有在显式 `commit` 且通过校验后才生效，未提交或非法编辑不影响文档。
     #[test]
     fn edits_commit_only_after_explicit_commit_and_validation() {
         let payload = sample_meta().encode_payload().unwrap();
@@ -326,6 +380,7 @@ mod tests {
         assert!(document.get_mut(id(99)).is_none());
     }
 
+    /// 验证保留的资源上限区分借用读取与拥有型编辑，超出限额时拒绝并保持文档不变。
     #[test]
     fn retained_limits_separate_borrowed_reads_from_owned_edits() {
         let expected = sample_meta();
@@ -384,6 +439,7 @@ mod tests {
         assert_eq!(authored.chunks().len(), 0);
     }
 
+    /// 验证原始分块推断能识别合法 META，非法负载默认拒绝且仅在显式策略下接受。
     #[test]
     fn raw_inference_recognizes_valid_meta_and_keeps_invalid_payloads_explicit() {
         let payload = sample_meta().encode_payload().unwrap();
@@ -430,6 +486,7 @@ mod tests {
         ));
     }
 
+    /// 验证各种访问错误分类明确，且保留标志位在重写时受策略控制。
     #[test]
     fn access_errors_and_reserved_flag_rewrites_are_explicit() {
         let pixels = [0u8; 1];

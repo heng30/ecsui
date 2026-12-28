@@ -5,6 +5,16 @@ use crate::{
     image::{ColorDescription, SampleLayout, SurfaceDescriptor, SurfaceRequirements, UnitGroup},
 };
 
+/// 生成带确定性伪随机内容的平面样本数据。
+///
+/// # 参数
+/// - `width`: 平面宽度。
+/// - `height`: 平面高度。
+/// - `components`: 每元素分量数（字节）。
+/// - `seed`: 内容种子，用于区分不同平面。
+///
+/// # 返回值
+/// 返回长度 `width * height * components` 的样本向量。
 fn plane_samples(width: u32, height: u32, components: u8, seed: usize) -> Vec<u8> {
     let len = width as usize * height as usize * usize::from(components);
     (0..len)
@@ -12,6 +22,16 @@ fn plane_samples(width: u32, height: u32, components: u8, seed: usize) -> Vec<u8
         .collect()
 }
 
+/// 把一组样本按给定 `geometry` 编码并追加到字节流末尾。
+///
+/// # 参数
+/// - `stream`: 目标字节流。
+/// - `codec`: frequency 编码器。
+/// - `geometry`: 平面几何。
+/// - `samples`: 待编码样本。
+///
+/// # Panic
+/// 编码结果长度与预期不符时触发断言失败。
 fn append_plane(
     stream: &mut Vec<u8>,
     codec: Frequency,
@@ -27,6 +47,7 @@ fn append_plane(
     );
 }
 
+/// 断言联合 NV12 平面可解码到对齐且带步长的存储，行内容正确且填充区域清零。
 #[test]
 fn joint_yuv_planes_decode_into_aligned_strided_storage() {
     let surface = SurfaceDescriptor::new(
@@ -92,6 +113,7 @@ fn joint_yuv_planes_decode_into_aligned_strided_storage() {
     assert!(output.0[320..].iter().all(|byte| *byte == 0xa5));
 }
 
+/// 断言量化 RGBA 单元保留 alpha、共用内存规划并产生有损变化，且不越界写入输出尾部。
 #[test]
 fn quantized_rgba_unit_preserves_alpha_and_uses_the_shared_memory_plan() {
     let surface =
@@ -131,6 +153,7 @@ fn quantized_rgba_unit_preserves_alpha_and_uses_the_shared_memory_plan() {
     );
 }
 
+/// 断言不受支持的布局几何会在任何输出写入之前被拒绝。
 #[test]
 fn profile_geometry_is_checked_before_any_unit_output_write() {
     let surface =

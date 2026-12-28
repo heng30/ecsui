@@ -1,18 +1,18 @@
-//! Zero-copy view for `ChunkType::MODULE` (`MRVM` bytecode module payloads).
+//! 针对 `ChunkType::MODULE`（`MRVM` 字节码模块负载）的零拷贝视图。
 
 use crate::wire::read_u16_le;
 
-/// Four-byte magic prefix identifying a `mirvm` bytecode payload.
+/// 标识 `mirvm` 字节码负载的四字节魔数前缀。
 pub const MODULE_MAGIC: [u8; 4] = *b"MRVM";
 
-/// Supported major wire version of `MRVM` payloads.
+/// `MRVM` 负载支持的线格式主版本号。
 pub const MODULE_FORMAT_MAJOR: u16 = 1;
 
-/// Minimum envelope header length:
-/// - `[0..4]`: `MRVM` magic
-/// - `[4..6]`: format major version (u16 LE)
-/// - `[6..8]`: format minor version (u16 LE)
-/// - `[8..16]`: 64-bit `ecsui-schema` ABI fingerprint (u64 LE)
+/// 最小封装头部长度：
+/// - `[0..4]`: `MRVM` 魔数
+/// - `[4..6]`: 格式主版本号（u16 LE）
+/// - `[6..8]`: 格式次版本号（u16 LE）
+/// - `[8..16]`: 64 位 `ecsui-schema` ABI 指纹（u64 LE）
 pub const MODULE_HEADER_MIN_LEN: usize = 16;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -23,7 +23,7 @@ pub enum ModuleReadError {
     UnsupportedVersion { major: u16, minor: u16 },
 }
 
-/// Zero-copy borrowed view of one `ChunkType::MODULE` payload inside a MIRX file.
+/// MIRX 文件中一个 `ChunkType::MODULE` 负载的零拷贝借用视图。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ModuleRef<'a> {
     bytes: &'a [u8],
@@ -33,6 +33,16 @@ pub struct ModuleRef<'a> {
 }
 
 impl<'a> ModuleRef<'a> {
+    /// 校验 `MRVM` 魔数、最小长度和支持的主版本号，并打开模块负载视图。
+    ///
+    /// # 参数
+    /// - `bytes`: 完整的模块负载字节。
+    ///
+    /// # 返回值
+    /// 成功时返回包含格式版本与 ABI 指纹的借用视图。
+    ///
+    /// # 错误
+    /// 长度不足时返回 `ModuleReadError::Truncated`；魔数不为 `MRVM` 时返回 `ModuleReadError::BadMagic`；主版本号不等于 `MODULE_FORMAT_MAJOR` 时返回 `ModuleReadError::UnsupportedVersion`。
     pub fn open(bytes: &'a [u8]) -> Result<Self, ModuleReadError> {
         if bytes.len() < MODULE_HEADER_MIN_LEN {
             return Err(ModuleReadError::Truncated {
@@ -61,18 +71,22 @@ impl<'a> ModuleRef<'a> {
         })
     }
 
+    /// 返回完整的模块负载字节。
     pub const fn bytes(self) -> &'a [u8] {
         self.bytes
     }
 
+    /// 返回格式主版本号。
     pub const fn format_major(self) -> u16 {
         self.format_major
     }
 
+    /// 返回格式次版本号。
     pub const fn format_minor(self) -> u16 {
         self.format_minor
     }
 
+    /// 返回 64 位 `ecsui-schema` ABI 指纹。
     pub const fn abi_fingerprint(self) -> u64 {
         self.abi_fingerprint
     }
@@ -85,6 +99,7 @@ mod tests {
     use super::*;
     use crate::{ChunkType, Document, PayloadLimits, Reader};
 
+    /// 构造带指定指纹和正文的 `MRVM` 测试负载。
     fn sample_mrvm(fingerprint: u64, body: &[u8]) -> Vec<u8> {
         let mut out = Vec::with_capacity(MODULE_HEADER_MIN_LEN + body.len());
         out.extend_from_slice(&MODULE_MAGIC);
@@ -95,6 +110,7 @@ mod tests {
         out
     }
 
+    /// 验证模块分块往返编码、CRC 与预检通过，且读取结果保持零拷贝借用。
     #[test]
     fn module_chunk_round_trips_zero_copy_with_crc_and_preflight() {
         let payload = sample_mrvm(0x1234_5678_9abc_def0, b"bytecode-body");
@@ -117,13 +133,14 @@ mod tests {
         assert_eq!(module.abi_fingerprint(), 0x1234_5678_9abc_def0);
         assert_eq!(module.bytes(), payload.as_slice());
 
-        // Verify zero-copy pointer lies directly inside the input MIRX byte buffer.
+        // 验证零拷贝指针直接位于输入的 MIRX 字节缓冲区内。
         let start = bytes.as_ptr() as usize;
         let end = start + bytes.len();
         let ptr = module.bytes().as_ptr() as usize;
         assert!(ptr >= start && ptr + module.bytes().len() <= end);
     }
 
+    /// 验证模块读取器会拒绝截断、错误魔数和不支持的主版本号。
     #[test]
     fn module_rejects_bad_magic_truncation_and_unknown_major() {
         assert_eq!(

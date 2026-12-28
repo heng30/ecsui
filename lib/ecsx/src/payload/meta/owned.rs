@@ -7,7 +7,7 @@ use super::{
 use crate::payload::envelope::{CRC_TRAILER_LEN, VERSION, checked_payload_len, write_crc_trailer};
 use crate::reader::PayloadLimits;
 
-/// One editable ordered META value.
+/// 一个可编辑的有序 META 值。
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum MetaValue {
     Text(String),
@@ -15,7 +15,7 @@ pub enum MetaValue {
     Extension { kind: u8, flags: u8, bytes: Vec<u8> },
 }
 
-/// One editable META entry.
+/// 一个可编辑的 META 条目。
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MetaEntry {
     pub key: String,
@@ -23,6 +23,14 @@ pub struct MetaEntry {
 }
 
 impl MetaEntry {
+    /// 用键与值构造一个 META 条目。
+    ///
+    /// # 参数
+    /// - `key`: 条目键，可转换为 `String`。
+    /// - `value`: 条目值。
+    ///
+    /// # 返回值
+    /// 包含传入键与值的新 `MetaEntry`。
     pub fn new(key: impl Into<String>, value: MetaValue) -> Self {
         Self {
             key: key.into(),
@@ -30,6 +38,14 @@ impl MetaEntry {
         }
     }
 
+    /// 用文本值构造一个 META 条目。
+    ///
+    /// # 参数
+    /// - `key`: 条目键，可转换为 `String`。
+    /// - `value`: 文本值，可转换为 `String`。
+    ///
+    /// # 返回值
+    /// 值为 `MetaValue::Text` 的新 `MetaEntry`。
     pub fn text(key: impl Into<String>, value: impl Into<String>) -> Self {
         Self {
             key: key.into(),
@@ -37,6 +53,14 @@ impl MetaEntry {
         }
     }
 
+    /// 用字节值构造一个 META 条目。
+    ///
+    /// # 参数
+    /// - `key`: 条目键，可转换为 `String`。
+    /// - `value`: 字节值，可转换为 `Vec<u8>`。
+    ///
+    /// # 返回值
+    /// 值为 `MetaValue::Bytes` 的新 `MetaEntry`。
     pub fn bytes(key: impl Into<String>, value: impl Into<Vec<u8>>) -> Self {
         Self {
             key: key.into(),
@@ -44,6 +68,16 @@ impl MetaEntry {
         }
     }
 
+    /// 用扩展值构造一个 META 条目。
+    ///
+    /// # 参数
+    /// - `key`: 条目键，可转换为 `String`。
+    /// - `kind`: 扩展类型标记。
+    /// - `flags`: 扩展标志位。
+    /// - `bytes`: 扩展负载，可转换为 `Vec<u8>`。
+    ///
+    /// # 返回值
+    /// 值为 `MetaValue::Extension` 的新 `MetaEntry`。
     pub fn extension(
         key: impl Into<String>,
         kind: u8,
@@ -61,13 +95,13 @@ impl MetaEntry {
     }
 }
 
-/// Editable ordered META multimap.
+/// 可编辑的有序 META 多重映射。
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Meta {
     pub entries: Vec<MetaEntry>,
 }
 
-/// Failure from a positional in-memory META mutation.
+/// 按位置修改内存中 META 时的失败。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum MetaMutationError {
@@ -75,7 +109,7 @@ pub enum MetaMutationError {
     AllocationFailed,
 }
 
-/// Failure while validating or encoding an editable META value.
+/// 校验或编码可编辑 META 值时发生的失败。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum MetaEncodeError {
@@ -89,26 +123,43 @@ pub enum MetaEncodeError {
 }
 
 impl From<MetaDecodeError> for MetaEncodeError {
+    /// 将 `MetaDecodeError` 包装为 `MetaEncodeError::InvalidPayload`。
+    ///
+    /// # 参数
+    /// - `value`: 底层解码错误。
+    ///
+    /// # 返回值
+    /// 对应的编码错误。
     fn from(value: MetaDecodeError) -> Self {
         Self::InvalidPayload(value)
     }
 }
 
 impl Meta {
+    /// 创建一个不含任何条目的 META 值。
+    ///
+    /// # 返回值
+    /// 条目列表为空的 `Meta`。
     pub const fn new() -> Self {
         Self {
             entries: Vec::new(),
         }
     }
 
+    /// 用给定的条目列表构造一个 META 值。
+    ///
+    /// # 参数
+    /// - `entries`: 按线格式顺序排列的条目。
+    ///
+    /// # 返回值
+    /// 直接持有该列表的 `Meta`。
     pub fn from_entries(entries: Vec<MetaEntry>) -> Self {
         Self { entries }
     }
 
-    /// Decodes one complete META payload with bounded, fallible allocation.
+    /// 在受限、可失败的分配下解码一份完整的 META 负载。
     ///
-    /// Structural, resource, exact-end, and CRC validation complete before
-    /// owned entry, key, or value storage is reserved.
+    /// 结构、资源、精确结尾与 CRC 校验都在预留任何拥有的条目、键或值存储之前完成。
     pub fn decode_with_limits(
         payload: &[u8],
         limits: &PayloadLimits,
@@ -116,6 +167,17 @@ impl Meta {
         decode_payload_with_allocator(payload, limits, &mut CheckedDecodeAllocator)
     }
 
+    /// 从已校验的 `MetaView` 解码拥有的 `Meta`，并检查解码字节预算。
+    ///
+    /// # 参数
+    /// - `view`: 通过布局与 CRC 校验的 META 视图。
+    /// - `limits`: 负载上限，提供解码字节预算。
+    ///
+    /// # 返回值
+    /// 成功时返回包含视图全部条目的 `Meta`。
+    ///
+    /// # 错误
+    /// 解码字节超限返回 `DecodedBytesLimitExceeded`，分配失败返回 `AllocationFailed`。
     pub(crate) fn decode_view_with_limits(
         view: MetaView<'_>,
         limits: &PayloadLimits,
@@ -124,12 +186,12 @@ impl Meta {
         decode_view_with_allocator(view, &mut CheckedDecodeAllocator)
     }
 
-    /// Appends an entry after reserving its slot fallibly.
+    /// 可失败地预留槽位后追加一个条目。
     pub fn push(&mut self, entry: MetaEntry) -> Result<(), MetaMutationError> {
         self.insert(self.entries.len(), entry)
     }
 
-    /// Inserts an entry at an exact position, including `len()` for append.
+    /// 在精确位置插入一个条目，位置允许等于 `len()` 表示追加。
     pub fn insert(&mut self, index: usize, entry: MetaEntry) -> Result<(), MetaMutationError> {
         self.insert_with(index, entry, |entries| {
             entries
@@ -138,7 +200,7 @@ impl Meta {
         })
     }
 
-    /// Replaces one entry and returns the previous value.
+    /// 替换一个条目并返回原值。
     pub fn replace(
         &mut self,
         index: usize,
@@ -152,7 +214,7 @@ impl Meta {
         Ok(mem::replace(current, entry))
     }
 
-    /// Removes and returns one entry at an exact position.
+    /// 移除并返回精确位置上的条目。
     pub fn remove(&mut self, index: usize) -> Result<MetaEntry, MetaMutationError> {
         let len = self.entries.len();
         if index >= len {
@@ -161,35 +223,50 @@ impl Meta {
         Ok(self.entries.remove(index))
     }
 
-    /// Removes every exact key match while retaining all other wire order.
+    /// 移除所有键完全匹配的条目，并保持其余条目的线格式顺序。
     pub fn remove_all(&mut self, key: &str) -> usize {
         let before = self.entries.len();
         self.entries.retain(|entry| entry.key != key);
         before - self.entries.len()
     }
 
-    /// Returns the exact size of this value's canonical META payload.
+    /// 返回该值规范 META 负载的精确字节数。
     pub fn encoded_payload_len(&self) -> Result<usize, MetaEncodeError> {
         Ok(self.payload_plan()?.encoded_len())
     }
 
-    /// Encodes a canonical META payload into the start of `out`.
+    /// 将规范 META 负载编码写入 `out` 开头。
     ///
-    /// Complete validation precedes the capacity check. Errors leave all of
-    /// `out` unchanged, and success preserves its unused suffix.
+    /// 完整校验先于容量检查完成。出错时不修改 `out` 的任何字节，成功时保留未使用的后缀。
     pub fn encode_payload_into(&self, out: &mut [u8]) -> Result<usize, MetaEncodeError> {
         self.payload_plan()?.copy_payload_into(out)
     }
 
-    /// Allocates and encodes one exact-length canonical META payload.
+    /// 分配并编码一份精确长度的规范 META 负载。
     pub fn encode_payload(&self) -> Result<Vec<u8>, MetaEncodeError> {
         self.payload_plan()?.payload_to_vec()
     }
 
+    /// 构造用于计算编码长度与写出负载的编码计划。
+    ///
+    /// # 返回值
+    /// 成功时返回借用 `self` 的 `MetaPayloadPlan`。
+    ///
+    /// # 错误
+    /// 条数或键/值长度超限、键为空或含 NUL、存在歧义扩展编码或长度溢出时返回对应的 `MetaEncodeError`。
     pub(crate) fn payload_plan(&self) -> Result<MetaPayloadPlan<'_>, MetaEncodeError> {
         MetaPayloadPlan::new(self)
     }
 
+    /// 用调用方提供的预留策略在指定位置插入条目。
+    ///
+    /// # 参数
+    /// - `index`: 插入位置，允许等于当前长度表示追加。
+    /// - `entry`: 要插入的条目。
+    /// - `reserve`: 插入前为条目数组预留空间的可失败回调。
+    ///
+    /// # 错误
+    /// 位置越界或预留失败时返回 `MetaMutationError`，且不修改条目列表。
     fn insert_with(
         &mut self,
         index: usize,
@@ -205,6 +282,16 @@ impl Meta {
         Ok(())
     }
 
+    /// 使用自定义预留策略编码规范 META 负载。
+    ///
+    /// # 参数
+    /// - `reserve`: 接收输出缓冲与所需字节数的预留回调。
+    ///
+    /// # 返回值
+    /// 成功时返回恰好 `encoded_payload_len()` 字节的负载。
+    ///
+    /// # 错误
+    /// 校验或分配失败时返回 `MetaEncodeError`。
     #[cfg(test)]
     fn encode_payload_with(
         &self,
@@ -215,20 +302,56 @@ impl Meta {
 }
 
 trait DecodeAllocator {
+    /// 为条目数组预留精确容量。
+    ///
+    /// # 参数
+    /// - `entries`: 待预留的条目数组。
+    /// - `count`: 需要预留的条目数。
+    ///
+    /// # 错误
+    /// 分配失败时返回 `MetaDecodeError::AllocationFailed`。
     fn reserve_entries(
         &mut self,
         entries: &mut Vec<MetaEntry>,
         count: usize,
     ) -> Result<(), MetaDecodeError>;
 
+    /// 将借用的字符串复制到拥有的存储。
+    ///
+    /// # 参数
+    /// - `value`: 要复制的字符串切片。
+    ///
+    /// # 返回值
+    /// 成功时返回复制出的 `String`。
+    ///
+    /// # 错误
+    /// 预留失败时返回 `MetaDecodeError::AllocationFailed`。
     fn copy_string(&mut self, value: &str) -> Result<String, MetaDecodeError>;
 
+    /// 将借用的字节切片复制到拥有的存储。
+    ///
+    /// # 参数
+    /// - `value`: 要复制的字节切片。
+    ///
+    /// # 返回值
+    /// 成功时返回复制出的 `Vec<u8>`。
+    ///
+    /// # 错误
+    /// 预留失败时返回 `MetaDecodeError::AllocationFailed`。
     fn copy_bytes(&mut self, value: &[u8]) -> Result<Vec<u8>, MetaDecodeError>;
 }
 
 struct CheckedDecodeAllocator;
 
 impl DecodeAllocator for CheckedDecodeAllocator {
+    /// 用 `try_reserve_exact` 为条目数组预留容量。
+    ///
+    /// # 参数
+    /// - `entries`: 待预留的条目数组。
+    /// - `count`: 需要预留的条目数。
+    ///
+    /// # 错误
+    /// 分配失败时返回 `MetaDecodeError::AllocationFailed`。
     fn reserve_entries(
         &mut self,
         entries: &mut Vec<MetaEntry>,
@@ -239,6 +362,16 @@ impl DecodeAllocator for CheckedDecodeAllocator {
             .map_err(|_| MetaDecodeError::AllocationFailed)
     }
 
+    /// 用 `try_reserve_exact` 分配并复制字符串。
+    ///
+    /// # 参数
+    /// - `value`: 要复制的字符串切片。
+    ///
+    /// # 返回值
+    /// 成功时返回拥有所有权的 `String`。
+    ///
+    /// # 错误
+    /// 分配失败时返回 `MetaDecodeError::AllocationFailed`。
     fn copy_string(&mut self, value: &str) -> Result<String, MetaDecodeError> {
         let mut owned = String::new();
         owned
@@ -248,6 +381,16 @@ impl DecodeAllocator for CheckedDecodeAllocator {
         Ok(owned)
     }
 
+    /// 用 `try_reserve_exact` 分配并复制字节切片。
+    ///
+    /// # 参数
+    /// - `value`: 要复制的字节切片。
+    ///
+    /// # 返回值
+    /// 成功时返回拥有所有权的 `Vec<u8>`。
+    ///
+    /// # 错误
+    /// 分配失败时返回 `MetaDecodeError::AllocationFailed`。
     fn copy_bytes(&mut self, value: &[u8]) -> Result<Vec<u8>, MetaDecodeError> {
         let mut owned = Vec::new();
         owned
@@ -258,6 +401,18 @@ impl DecodeAllocator for CheckedDecodeAllocator {
     }
 }
 
+/// 校验负载布局、解码预算与 CRC 后，用指定分配器复制全部 META 条目。
+///
+/// # 参数
+/// - `payload`: 完整的 META 负载字节。
+/// - `limits`: 条目数、元数据字节与解码字节上限。
+/// - `allocator`: 负责预留与复制的分配器。
+///
+/// # 返回值
+/// 成功时返回拥有的 `Meta`。
+///
+/// # 错误
+/// 布局、预算、CRC 校验或分配失败时返回对应的 `MetaDecodeError`。
 fn decode_payload_with_allocator<A: DecodeAllocator>(
     payload: &[u8],
     limits: &PayloadLimits,
@@ -273,6 +428,17 @@ fn decode_payload_with_allocator<A: DecodeAllocator>(
     decode_view_with_allocator(view, allocator)
 }
 
+/// 用指定分配器将已校验的 META 视图复制为拥有的 `Meta`。
+///
+/// # 参数
+/// - `view`: 通过布局与 CRC 校验的 META 视图。
+/// - `allocator`: 负责预留与复制的分配器。
+///
+/// # 返回值
+/// 成功时返回拥有的 `Meta`。
+///
+/// # 错误
+/// 预留条目、键或值存储失败时返回 `MetaDecodeError::AllocationFailed`。
 fn decode_view_with_allocator<A: DecodeAllocator>(
     view: MetaView<'_>,
     allocator: &mut A,
@@ -285,6 +451,17 @@ fn decode_view_with_allocator<A: DecodeAllocator>(
     Ok(Meta { entries })
 }
 
+/// 将借用的条目连同键与值复制为拥有的 `MetaEntry`。
+///
+/// # 参数
+/// - `entry`: 借用的条目引用。
+/// - `allocator`: 负责分配与复制的分配器。
+///
+/// # 返回值
+/// 成功时返回拥有的 `MetaEntry`。
+///
+/// # 错误
+/// 任一分配失败时返回 `MetaDecodeError::AllocationFailed`。
 fn copy_entry<A: DecodeAllocator>(
     entry: MetaEntryRef<'_>,
     allocator: &mut A,
@@ -302,6 +479,15 @@ fn copy_entry<A: DecodeAllocator>(
     Ok(MetaEntry { key, value })
 }
 
+/// 检查解码后的条目数组与元数据字节是否超出解码字节预算。
+///
+/// # 参数
+/// - `entry_count`: META 条目数量。
+/// - `meta_bytes`: 键与值字节总数。
+/// - `limits`: 提供 `max_decoded_bytes` 上限的负载限制。
+///
+/// # 错误
+/// 超出预算返回 `DecodedBytesLimitExceeded`，大小计算溢出返回 `SizeOverflow`。
 fn validate_decoded_budget(
     entry_count: usize,
     meta_bytes: usize,
@@ -315,6 +501,17 @@ fn validate_decoded_budget(
     Ok(())
 }
 
+/// 计算解码后条目数组与元数据字节的总需求。
+///
+/// # 参数
+/// - `entry_count`: 条目数量。
+/// - `meta_bytes`: 键与值字节总数。
+///
+/// # 返回值
+/// 成功时返回 `entry_count * size_of::<MetaEntry>() + meta_bytes`。
+///
+/// # 错误
+/// 乘法或加法溢出时返回 `MetaDecodeError::SizeOverflow`。
 fn checked_decoded_bytes(entry_count: usize, meta_bytes: usize) -> Result<usize, MetaDecodeError> {
     entry_count
         .checked_mul(size_of::<MetaEntry>())
@@ -326,7 +523,7 @@ fn checked_decoded_bytes(entry_count: usize, meta_bytes: usize) -> Result<usize,
 pub(crate) struct MetaPayloadPlan<'a> {
     meta: &'a Meta,
     entry_count: u16,
-    // Retained for bounded typed writes before the document layer consumes it.
+    // 供文档层消费前的有界类型化写入保留。
     #[allow(dead_code)]
     meta_bytes: usize,
     covered_len: usize,
@@ -334,6 +531,13 @@ pub(crate) struct MetaPayloadPlan<'a> {
 }
 
 impl<'a> MetaPayloadPlan<'a> {
+    /// 为给定 META 计算条目数与编码长度，并校验各条目结构。
+    ///
+    /// # 参数
+    /// - `meta`: 要编码的 META 值。
+    ///
+    /// # 错误
+    /// 条目数或键/值长度超限、键为空或含 NUL、将已知值类型编码为扩展、长度计算溢出时返回对应的 `MetaEncodeError`。
     fn new(meta: &'a Meta) -> Result<Self, MetaEncodeError> {
         let entry_count = checked_entry_count(meta.entries.len())?;
         let mut entries_len = 0usize;
@@ -377,10 +581,18 @@ impl<'a> MetaPayloadPlan<'a> {
         })
     }
 
+    /// 返回已计算的完整规范负载字节数，包含头部、条目与 CRC 尾部。
     pub(crate) const fn encoded_len(self) -> usize {
         self.payload_len
     }
 
+    /// 检查该计划的条目数、元数据字节与解码字节是否符合上限。
+    ///
+    /// # 参数
+    /// - `limits`: 负载上限。
+    ///
+    /// # 错误
+    /// 超限时返回对应的 `MetaDecodeError`。
     #[allow(dead_code)]
     pub(crate) fn validate_limits(self, limits: &PayloadLimits) -> Result<(), MetaDecodeError> {
         let count = u32::from(self.entry_count);
@@ -399,6 +611,15 @@ impl<'a> MetaPayloadPlan<'a> {
         validate_decoded_budget(usize::from(self.entry_count), self.meta_bytes, limits)
     }
 
+    /// 判断候选字节是否与计划的完整规范负载逐字节一致。
+    ///
+    /// 校验头部、每个条目、精确长度与 CRC 尾部。
+    ///
+    /// # 参数
+    /// - `candidate`: 待比较的负载字节。
+    ///
+    /// # 返回值
+    /// 完全一致时返回 `true`。
     #[allow(dead_code)]
     pub(crate) fn equals_payload(self, candidate: &[u8]) -> bool {
         if candidate.len() != self.payload_len {
@@ -445,6 +666,16 @@ impl<'a> MetaPayloadPlan<'a> {
         trailer == expected_trailer
     }
 
+    /// 将规范负载写入 `out` 前缀并返回写入字节数。
+    ///
+    /// # 参数
+    /// - `out`: 输出缓冲区，长度不足时不会被修改。
+    ///
+    /// # 返回值
+    /// 成功时返回写入的负载字节数。
+    ///
+    /// # 错误
+    /// 缓冲区不足时返回 `MetaEncodeError::BufferTooSmall`。
     fn copy_payload_into(self, out: &mut [u8]) -> Result<usize, MetaEncodeError> {
         let needed = self.encoded_len();
         if out.len() < needed {
@@ -457,6 +688,13 @@ impl<'a> MetaPayloadPlan<'a> {
         Ok(needed)
     }
 
+    /// 分配并写出恰好长度的规范负载。
+    ///
+    /// # 返回值
+    /// 成功时返回编码后的负载字节向量。
+    ///
+    /// # 错误
+    /// 分配失败时返回 `MetaEncodeError::AllocationFailed`。
     pub(crate) fn payload_to_vec(self) -> Result<Vec<u8>, MetaEncodeError> {
         self.payload_to_vec_with(|out, needed| {
             out.try_reserve_exact(needed)
@@ -464,6 +702,16 @@ impl<'a> MetaPayloadPlan<'a> {
         })
     }
 
+    /// 使用自定义预留策略分配并写出规范负载。
+    ///
+    /// # 参数
+    /// - `reserve`: 接收输出缓冲与所需字节数的预留回调。
+    ///
+    /// # 返回值
+    /// 成功时返回编码后的负载字节向量。
+    ///
+    /// # 错误
+    /// 预留失败时原样返回回调给出的 `MetaEncodeError`。
     fn payload_to_vec_with(
         self,
         reserve: impl FnOnce(&mut Vec<u8>, usize) -> Result<(), MetaEncodeError>,
@@ -476,6 +724,13 @@ impl<'a> MetaPayloadPlan<'a> {
         Ok(out)
     }
 
+    /// 将头部、条目数据与 CRC 尾部写入按计划长度准备的切片。
+    ///
+    /// # 参数
+    /// - `out`: 长度必须等于 `encoded_len()` 的输出切片。
+    ///
+    /// # Panic
+    /// 调试构建中若 `out` 长度与计划不符会触发 `debug_assert_eq!`；尾部长度不是 `CRC_TRAILER_LEN` 时 `expect` 会 panic。
     fn emit_payload(self, out: &mut [u8]) {
         debug_assert_eq!(out.len(), self.payload_len);
         let (covered, trailer) = out.split_at_mut(self.covered_len);
@@ -506,6 +761,10 @@ impl<'a> MetaPayloadPlan<'a> {
 }
 
 impl MetaValue {
+    /// 当值是非规范编码的扩展（类型为 0 或 1 且 `flags` 非 0）时返回其类型标记。
+    ///
+    /// # 返回值
+    /// 满足条件时返回 `Some(kind)`，否则返回 `None`。
     fn known_kind_as_extension(&self) -> Option<u8> {
         match self {
             Self::Extension { kind, flags, .. } if *flags == 0 && (*kind == 0 || *kind == 1) => {
@@ -515,6 +774,10 @@ impl MetaValue {
         }
     }
 
+    /// 返回值在线格式中的类型标记、`flags` 与字节切片。
+    ///
+    /// # 返回值
+    /// `(kind, flags, bytes)` 三元组。
     fn wire_parts(&self) -> (u8, u8, &[u8]) {
         match self {
             Self::Text(value) => (0, 0, value.as_bytes()),
@@ -524,10 +787,34 @@ impl MetaValue {
     }
 }
 
+/// 将条目数量转换为线格式使用的 `u16`。
+///
+/// # 参数
+/// - `actual`: 实际条目数量。
+///
+/// # 返回值
+/// 不超过 `u16::MAX` 时返回 `Ok(count)`。
+///
+/// # 错误
+/// 超出范围时返回 `MetaEncodeError::EntryCountOverflow`。
 fn checked_entry_count(actual: usize) -> Result<u16, MetaEncodeError> {
     u16::try_from(actual).map_err(|_| MetaEncodeError::EntryCountOverflow { actual })
 }
 
+/// 校验键与值长度并计算单条目的线格式长度。
+///
+/// 线格式长度为 8 字节头部加键长度加值长度。
+///
+/// # 参数
+/// - `index`: 条目索引，用于错误报告。
+/// - `key_len`: 键字节数。
+/// - `value_len`: 值字节数。
+///
+/// # 返回值
+/// 成功时返回该条目的线格式字节数。
+///
+/// # 错误
+/// 键长度超过 `u16::MAX` 返回 `KeyLengthOverflow`，值长度超过 `u32::MAX` 返回 `ValueLengthOverflow`，求和溢出返回 `InvalidPayload(SizeOverflow)`。
 fn checked_entry_wire_len(
     index: usize,
     key_len: usize,
@@ -547,10 +834,12 @@ fn checked_entry_wire_len(
         .ok_or_else(size_overflow)
 }
 
+/// 将解码错误包装为编码阶段的 `InvalidPayload`。
 fn invalid_payload(error: MetaDecodeError) -> MetaEncodeError {
     MetaEncodeError::InvalidPayload(error)
 }
 
+/// 构造表示长度计算溢出的编码错误。
 fn size_overflow() -> MetaEncodeError {
     invalid_payload(MetaDecodeError::SizeOverflow)
 }
@@ -562,20 +851,28 @@ mod tests {
     use super::*;
     use crate::payload::envelope::EnvelopeError;
 
+    /// 空 META 的规范负载字面量（含 CRC 尾部）。
     const EMPTY: [u8; 8] = [0x01, 0x00, 0x00, 0x00, 0x79, 0xb8, 0xf8, 0x99];
+    /// 单文本条目 META 的规范负载字面量（键 `k`、值 `v`，含 CRC 尾部）。
     const TEXT: [u8; 18] = [
         0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x6b, 0x76, 0x20,
         0x0a, 0xe0, 0xcc,
     ];
+    /// 单字节条目 META 的规范负载字面量（键 `b`、值 `[0x00, 0xff]`，含 CRC 尾部）。
     const BYTES: [u8; 19] = [
         0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x62, 0x00, 0xff,
         0xe3, 0x2b, 0x85, 0x94,
     ];
+    /// 单扩展条目 META 的规范负载字面量（键 `x`、kind `0x80`、flags `0xa5`，含 CRC 尾部）。
     const EXTENSION: [u8; 21] = [
         0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x80, 0xa5, 0x04, 0x00, 0x00, 0x00, 0x78, 0xde, 0xad,
         0xbe, 0xef, 0xdd, 0x4a, 0x22, 0xdb,
     ];
 
+    /// 构造包含一个文本条目与一个字节条目的测试用 META。
+    ///
+    /// # 返回值
+    /// 包含键 `a` 对应 `12` 与键 `bc` 对应 `[3]` 的 `Meta`。
     fn sample_meta() -> Meta {
         Meta::from_entries(vec![
             MetaEntry::text("a", "12"),
@@ -583,6 +880,13 @@ mod tests {
         ])
     }
 
+    /// 按条目结构体与键值字节统计指定 META 的解码字节需求。
+    ///
+    /// # 参数
+    /// - `meta`: 要估算的 META 值。
+    ///
+    /// # 返回值
+    /// 条目数组字节数与键值总字节数之和。
     fn decoded_bytes(meta: &Meta) -> usize {
         meta.entries.len() * size_of::<MetaEntry>()
             + meta
@@ -592,6 +896,11 @@ mod tests {
                 .sum::<usize>()
     }
 
+    /// 断言非法 META 在长度、写切片与分配编码三条路径上都返回指定错误，且不修改输出。
+    ///
+    /// # 参数
+    /// - `meta`: 待编码的非法 META。
+    /// - `expected`: 期望返回的编码错误。
     fn assert_invalid(meta: &Meta, expected: MetaEncodeError) {
         let mut out = [0xa5; 1];
         assert_eq!(meta.encoded_payload_len(), Err(expected));
@@ -614,6 +923,13 @@ mod tests {
     }
 
     impl TrackingAllocator {
+        /// 构造在第 `fail_at` 次预留调用时失败并记录请求的分配器。
+        ///
+        /// # 参数
+        /// - `fail_at`: 从 0 开始计数的失败调用序号。
+        ///
+        /// # 返回值
+        /// 新的 `TrackingAllocator`。
         fn failing(fail_at: usize) -> Self {
             Self {
                 fail_at: Some(fail_at),
@@ -621,6 +937,16 @@ mod tests {
             }
         }
 
+        /// 记录一次预留请求，并在序号匹配失败点时返回分配错误。
+        ///
+        /// # 参数
+        /// - `request`: 本次预留请求的描述。
+        ///
+        /// # 返回值
+        /// 未命中失败点时返回 `Ok(())`。
+        ///
+        /// # 错误
+        /// 命中 `fail_at` 时返回 `MetaDecodeError::AllocationFailed`。
         fn record(&mut self, request: ReserveRequest) -> Result<(), MetaDecodeError> {
             let call = self.requests.len();
             self.requests.push(request);
@@ -632,6 +958,14 @@ mod tests {
     }
 
     impl DecodeAllocator for TrackingAllocator {
+        /// 记录条目数组的预留请求，再委托给 `CheckedDecodeAllocator` 预留。
+        ///
+        /// # 参数
+        /// - `entries`: 待预留的条目数组。
+        /// - `count`: 需要预留的条目数。
+        ///
+        /// # 错误
+        /// 命中失败点时返回 `MetaDecodeError::AllocationFailed`，否则透传预留结果。
         fn reserve_entries(
             &mut self,
             entries: &mut Vec<MetaEntry>,
@@ -641,17 +975,38 @@ mod tests {
             CheckedDecodeAllocator.reserve_entries(entries, count)
         }
 
+        /// 记录字符串预留请求，再委托给 `CheckedDecodeAllocator` 复制。
+        ///
+        /// # 参数
+        /// - `value`: 要复制的字符串切片。
+        ///
+        /// # 返回值
+        /// 成功时返回复制出的 `String`。
+        ///
+        /// # 错误
+        /// 命中失败点或分配失败时返回 `MetaDecodeError::AllocationFailed`。
         fn copy_string(&mut self, value: &str) -> Result<String, MetaDecodeError> {
             self.record(ReserveRequest::String(value.len()))?;
             CheckedDecodeAllocator.copy_string(value)
         }
 
+        /// 记录字节预留请求，再委托给 `CheckedDecodeAllocator` 复制。
+        ///
+        /// # 参数
+        /// - `value`: 要复制的字节切片。
+        ///
+        /// # 返回值
+        /// 成功时返回复制出的 `Vec<u8>`。
+        ///
+        /// # 错误
+        /// 命中失败点或分配失败时返回 `MetaDecodeError::AllocationFailed`。
         fn copy_bytes(&mut self, value: &[u8]) -> Result<Vec<u8>, MetaDecodeError> {
             self.record(ReserveRequest::Bytes(value.len()))?;
             CheckedDecodeAllocator.copy_bytes(value)
         }
     }
 
+    /// 断言独立字面量在 `Meta::decode_with_limits` 与规范编码之间往返一致。
     #[test]
     fn owned_values_decode_and_encode_the_independent_literals() {
         let cases = [
@@ -683,6 +1038,7 @@ mod tests {
         }
     }
 
+    /// 断言所有非规范 kind/flags 组合都作为扩展原样往返。
     #[test]
     fn every_noncanonical_kind_flags_pair_round_trips_as_an_extension() {
         let meta = Meta::from_entries(vec![
@@ -697,6 +1053,7 @@ mod tests {
         assert_eq!(decoded.encode_payload().unwrap(), payload);
     }
 
+    /// 断言解码预算检查先于 CRC 校验与任何拥有的存储预留。
     #[test]
     fn decoded_budget_precedes_crc_and_every_owned_reserve() {
         let meta = sample_meta();
@@ -749,6 +1106,7 @@ mod tests {
         );
     }
 
+    /// 断言拥有的解码在任一组件预留失败时都返回 `AllocationFailed`。
     #[test]
     fn owned_decode_reports_every_component_reserve_failure() {
         let meta = sample_meta();
@@ -766,6 +1124,7 @@ mod tests {
         }
     }
 
+    /// 断言按位置增删改保持顺序，且失败时不修改原状态或指针。
     #[test]
     fn positional_crud_preserves_order_and_is_failure_atomic() {
         let mut meta =
@@ -817,6 +1176,7 @@ mod tests {
         );
     }
 
+    /// 断言受检编码器先拒绝空键、含 NUL 的键与歧义扩展编码。
     #[test]
     fn checked_encoder_rejects_invalid_keys_and_ambiguous_extensions_first() {
         let empty = Meta::from_entries(vec![MetaEntry::text("", "value")]);
@@ -851,6 +1211,7 @@ mod tests {
         );
     }
 
+    /// 断言写入编码在缓冲区不足时保持原子、成功时保留未用后缀，且分配可失败。
     #[test]
     fn encode_into_is_failure_atomic_suffix_safe_and_reserve_fallible() {
         let meta = sample_meta();
@@ -892,6 +1253,7 @@ mod tests {
         assert_eq!(encoded, expected);
     }
 
+    /// 断言编码计划只接受完整且规范的负载，拒绝任意字节改动、多出或截断。
     #[test]
     fn payload_plan_matches_only_the_complete_canonical_payload() {
         let meta = sample_meta();
@@ -918,6 +1280,7 @@ mod tests {
         assert!(!plan.equals_payload(&payload));
     }
 
+    /// 断言计划按精确的条目数、元数据字节和解码字节预算校验上限。
     #[test]
     fn plan_limits_use_exact_entry_meta_and_decoded_budgets() {
         let meta = sample_meta();
@@ -959,6 +1322,7 @@ mod tests {
         );
     }
 
+    /// 断言尺寸辅助函数覆盖每种线格式表示的边界与溢出错误。
     #[test]
     fn sizing_helpers_cover_every_wire_representation_boundary() {
         assert_eq!(checked_entry_count(u16::MAX as usize), Ok(u16::MAX));

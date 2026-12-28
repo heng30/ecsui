@@ -12,14 +12,13 @@ use super::{
 use crate::palette::ColorTableView;
 use crate::{ColorFormat, ImageView};
 
-// All decodable sample layouts have at most three planes. Unknown layouts
-// remain opaque and cannot construct a SurfaceDescriptor.
+/// 所有可解码的采样布局最多包含三个平面。未知布局保持不透明，无法构造
+/// `SurfaceDescriptor`。
 pub(super) const MAX_PLANES: usize = 3;
 
-/// Validated decoded pixels independent of their containing wire layout.
+/// 经过校验的解码像素，不依赖其所在的线格式布局。
 ///
-/// Plane descriptors are stored inline. Pixel bytes and indexed color tables
-/// remain borrowed, including when the planes occupy separate allocations.
+/// 平面描述符内联存储。像素字节与索引色表保持借用，即使各平面位于不同分配区。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SurfaceView<'a> {
     surface: SurfaceDescriptor,
@@ -28,7 +27,7 @@ pub struct SurfaceView<'a> {
 }
 
 impl<'a> SurfaceView<'a> {
-    /// Reports direct sample access available from this validated surface.
+    /// 报告该已验证表面可用的直接采样访问能力。
     pub fn access_capabilities(self) -> AccessCapabilities {
         let has_linear_rows = self
             .planes()
@@ -36,22 +35,33 @@ impl<'a> SurfaceView<'a> {
         AccessCapabilities::raw_surface(has_linear_rows)
     }
 
+    /// 返回表面的几何与存储描述符。
     pub const fn surface(self) -> SurfaceDescriptor {
         self.surface
     }
 
+    /// 返回借用的索引色表视图；非索引格式返回 `None`。
     pub const fn color_table(self) -> Option<ColorTableView<'a>> {
         self.color_table
     }
 
+    /// 返回采样布局声明的平面数量。
     pub const fn plane_count(self) -> u8 {
         self.surface.plane_count()
     }
 
+    /// 返回指定序号的平面。
+    ///
+    /// # 参数
+    /// - `index`: 从 0 开始的平面序号
+    ///
+    /// # 返回值
+    /// 序号越界或平面缺失时返回 `None`。
     pub fn plane(self, index: u8) -> Option<SurfacePlane<'a>> {
         self.planes.get(usize::from(index)).copied().flatten()
     }
 
+    /// 返回按采样布局顺序遍历所有平面的精确长度迭代器。
     pub fn planes(self) -> SurfacePlanes<'a> {
         SurfacePlanes {
             remaining: self.planes.into_iter(),
@@ -59,12 +69,12 @@ impl<'a> SurfaceView<'a> {
         }
     }
 
-    /// Checks the actual plane addresses against their declared alignments.
+    /// 检查各平面实际数据地址是否满足其声明的对齐要求。
     pub fn data_addresses_are_aligned(self) -> bool {
         self.planes().all(SurfacePlane::address_is_aligned)
     }
 
-    /// Borrows already validated output and its matching indexed color table.
+    /// 借用已校验的输出缓冲及其匹配的索引色表。
     pub(crate) fn from_plan(
         plan: SurfaceMemoryPlan,
         bytes: &'a [u8],
@@ -86,6 +96,13 @@ impl<'a> SurfaceView<'a> {
         }
     }
 
+    /// 从已验证的 `RawImageAsset` 构造表面视图。
+    ///
+    /// # 参数
+    /// - `asset`: 已校验的原始图像资产
+    ///
+    /// # 返回值
+    /// 借用资产平面与调色板数据的表面视图。
     pub(super) fn from_asset(asset: RawImageAsset<'_, 'a>) -> Self {
         let surface = asset.surface();
         let mut planes = [None; MAX_PLANES];
@@ -121,7 +138,7 @@ impl<'a> SurfaceView<'a> {
 }
 
 impl<'a> RawImageView<'a> {
-    /// Borrows decoded planes without retaining a dependency on wire offsets.
+    /// 借用已解码平面，不保留对线格式偏移的依赖。
     pub fn view(self) -> SurfaceView<'a> {
         SurfaceView {
             surface: self.surface(),
@@ -132,7 +149,7 @@ impl<'a> RawImageView<'a> {
 }
 
 impl<'a> ImageView<'a> {
-    /// Exposes packed FLAT or atlas pixels through the common surface model.
+    /// 通过通用表面模型暴露打包的 FLAT 或图集像素。
     pub fn surface(self) -> Result<SurfaceView<'a>, ImageEncodeError> {
         let layout = SampleLayout::from_color_format(self.format());
         let color = if layout.is_alpha() {
@@ -160,13 +177,13 @@ impl<'a> ImageView<'a> {
         if let Some(table) = self.inline_palette() {
             asset = asset.with_color_table(table.as_bytes());
         }
-        // A FLAT image can have a larger combined extent than one IMAGE DATA
-        // range. Validate that conversion before constructing the surface.
+        // FLAT 图像的总范围可能大于单个 IMAGE DATA 区段。
+        // 构造表面前先校验这次转换。
         asset.view()
     }
 }
 
-/// Exact-size iteration over decoded planes in sample-layout order.
+/// 按采样布局顺序遍历已解码平面的精确长度迭代器。
 #[derive(Clone, Debug)]
 pub struct SurfacePlanes<'a> {
     remaining: core::array::IntoIter<Option<SurfacePlane<'a>>, MAX_PLANES>,
@@ -176,18 +193,21 @@ pub struct SurfacePlanes<'a> {
 impl<'a> Iterator for SurfacePlanes<'a> {
     type Item = SurfacePlane<'a>;
 
+    /// 返回下一个存在的平面。
     fn next(&mut self) -> Option<Self::Item> {
         let plane = self.remaining.find_map(core::convert::identity)?;
         self.len -= 1;
         Some(plane)
     }
 
+    /// 报告精确的剩余平面数量。
     fn size_hint(&self) -> (usize, Option<usize>) {
         (self.len, Some(self.len))
     }
 }
 
 impl DoubleEndedIterator for SurfacePlanes<'_> {
+    /// 从尾部返回上一个存在的平面。
     fn next_back(&mut self) -> Option<Self::Item> {
         let plane = self
             .remaining
@@ -200,6 +220,7 @@ impl DoubleEndedIterator for SurfacePlanes<'_> {
 }
 
 impl ExactSizeIterator for SurfacePlanes<'_> {
+    /// 返回剩余平面数量。
     fn len(&self) -> usize {
         self.len
     }
@@ -207,34 +228,40 @@ impl ExactSizeIterator for SurfacePlanes<'_> {
 
 impl FusedIterator for SurfacePlanes<'_> {}
 
-/// Borrowed decoded pixels supplied to checked IMAGE authoring operations.
+/// 提供给受校验 IMAGE 创作操作的借用解码像素。
 ///
-/// Implementations return validated views without transferring pixel ownership.
+/// 各实现返回已验证视图，不转移像素所有权。
 pub trait ImageSource {
+    /// 返回借用的已验证表面视图。
+    ///
+    /// # 错误
+    /// 源数据无法表示为合法表面时返回 `ImagePayloadError`。
     fn view(&self) -> Result<SurfaceView<'_>, crate::ImagePayloadError>;
 }
 
 impl ImageSource for SurfaceView<'_> {
+    /// 直接复制自身返回已验证表面视图。
     fn view(&self) -> Result<SurfaceView<'_>, crate::ImagePayloadError> {
         Ok(*self)
     }
 }
 
 impl ImageSource for RawImageAsset<'_, '_> {
+    /// 借用资产内部平面构造已验证表面视图。
     fn view(&self) -> Result<SurfaceView<'_>, crate::ImagePayloadError> {
         RawImageAsset::view(*self).map_err(crate::ImagePayloadError::Surface)
     }
 }
 
 impl ImageSource for RawImageView<'_> {
+    /// 借用原始图像视图的已解码平面返回表面视图。
     fn view(&self) -> Result<SurfaceView<'_>, crate::ImagePayloadError> {
         Ok(RawImageView::view(*self))
     }
 }
 
 impl<'a> SurfaceView<'a> {
-    /// Projects a surface into the packed FLAT/atlas model without dropping
-    /// color, geometry, or physical storage requirements.
+    /// 在保留颜色、几何与物理存储要求的前提下，将表面投影到打包 FLAT/图集模型。
     pub fn packed(self) -> Option<ImageView<'a>> {
         let surface = self.surface();
         let format = surface.sample_layout().color_format()?;
@@ -283,7 +310,7 @@ impl<'a> SurfaceView<'a> {
 }
 
 impl<'a> RawImageView<'a> {
-    /// Projects a packed surface only when FLAT can retain its storage contract.
+    /// 仅在 FLAT 能够保持其存储契约时，将打包表面投影为 `ImageView`。
     pub fn packed(self) -> Option<ImageView<'a>> {
         use crate::media::{MediaSectionFlags, MediaSectionKind};
         let media = self.media();
@@ -312,6 +339,7 @@ mod tests {
     use super::*;
     use crate::payload::image::ImageMeta;
 
+    /// 验证打包投影不会让封装层的承诺被降级为 FLAT。
     #[test]
     fn packed_projection_keeps_envelope_promises_out_of_flat_demotion() {
         let surface =
@@ -340,6 +368,7 @@ mod tests {
         }
     }
 
+    /// 验证编码区段对原始访问保持不透明。
     #[test]
     fn coded_sections_stay_opaque_to_raw_access() {
         let surface =
@@ -357,6 +386,7 @@ mod tests {
         );
     }
 
+    /// 验证解码视图在不复制像素的情况下长于临时元数据存活。
     #[test]
     fn decoded_view_outlives_temporary_metadata_without_copying_pixels() {
         let y = [1; 15];
@@ -383,6 +413,7 @@ mod tests {
         assert_eq!(planes.next(), None);
     }
 
+    /// 验证打包格式的 alpha 平面与调色板是互不相同的表面组件。
     #[test]
     fn packed_alpha_and_palette_are_distinct_surface_components() {
         for format in [ColorFormat::RGB565A8, ColorFormat::I1] {
@@ -417,6 +448,7 @@ mod tests {
         }
     }
 
+    /// 验证所有已知采样布局的平面数都能装入内联平面元数据。
     #[test]
     fn every_known_layout_fits_inline_plane_metadata() {
         for id in 0..=u16::MAX {

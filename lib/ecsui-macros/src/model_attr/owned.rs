@@ -21,12 +21,34 @@ mod keyword {
 struct OwnedRole(Type);
 
 impl syn::parse::Parse for OwnedRole {
+    /// 解析 `owned` 关键字及其后的目标类型。
+    ///
+    /// # 参数
+    /// - `input`: 待解析的词法流
+    ///
+    /// # 返回值
+    /// 成功时返回包裹目标类型的 `OwnedRole`
+    ///
+    /// # 错误
+    /// 首个标识符不是 `owned` 或后续类型解析失败时返回错误
     fn parse(input: syn::parse::ParseStream<'_>) -> syn::Result<Self> {
         input.parse::<keyword::owned>()?;
         Ok(Self(input.parse()?))
     }
 }
 
+/// 找出 `model!(owned T)` 字段并将其类型下沉为拥有型类型。
+///
+/// 同时校验字段合法性并收集访问器属性与条件编译属性。
+///
+/// # 参数
+/// - `item`: 结构体定义，字段类型会被原地改写
+///
+/// # 返回值
+/// 按字段顺序收集到的拥有型字段描述
+///
+/// # 错误
+/// 拥有型字段为元组字段、被 `#[observe]` 标注，或宏参数非法时返回错误
 pub(super) fn lower_fields(item: &mut ItemStruct) -> syn::Result<Vec<OwnedField>> {
     let mut fields = Vec::new();
     for field in &mut item.fields {
@@ -73,6 +95,14 @@ pub(super) fn lower_fields(item: &mut ItemStruct) -> syn::Result<Vec<OwnedField>
     Ok(fields)
 }
 
+/// 推导拥有型子模型集合的类型名称。
+///
+/// # 参数
+/// - `item`: 原结构体定义
+/// - `fields`: 拥有型字段列表
+///
+/// # 返回值
+/// 无拥有型字段时为 `()`，否则为 `<结构体名>Children<泛型参数>`
 pub(super) fn children_type(item: &ItemStruct, fields: &[OwnedField]) -> TokenStream {
     if fields.is_empty() {
         return quote!(());
@@ -82,10 +112,27 @@ pub(super) fn children_type(item: &ItemStruct, fields: &[OwnedField]) -> TokenSt
     quote!(#name #args)
 }
 
+/// 为指定字段生成子模型路径类型的标识符。
+///
+/// # 参数
+/// - `parent`: 父结构体标识符
+/// - `index`: 字段在拥有型字段列表中的序号
+///
+/// # 返回值
+/// `<父结构体名>ModelField<序号>` 形式的标识符
 fn field_type(parent: &syn::Ident, index: usize) -> syn::Ident {
     format_ident!("{}ModelField{}", parent, index)
 }
 
+/// 生成拥有型包装、子模型元数据与子模型访问器代码。
+///
+/// # 参数
+/// - `item`: 结构体定义
+/// - `fields`: 拥有型字段列表
+/// - `model_generics`: `Model` 实现使用的泛型声明
+///
+/// # 返回值
+/// 拥有型包装、子模型元数据及相关 trait 实现的词法流
 pub(super) fn expand(
     item: &ItemStruct,
     fields: &[OwnedField],
@@ -285,6 +332,7 @@ mod tests {
     use quote::quote;
     use syn::{ItemStruct, parse_quote};
 
+    /// 验证元组形式的拥有型字段与被 `#[observe]` 标注的拥有型字段都会报错。
     #[test]
     fn owned_fields_require_named_slots_and_observe_their_own_values() {
         for mut item in [
@@ -302,6 +350,7 @@ mod tests {
         }
     }
 
+    /// 验证下沉字段时保留作者写的 `where` 约束，且不把未定义子类型暴露进约束。
     #[test]
     fn owned_fields_preserve_authored_bounds_without_exposing_child_types() {
         let mut item: ItemStruct = parse_quote! {

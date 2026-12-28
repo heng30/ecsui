@@ -1,7 +1,6 @@
-//! Shared binding-role IR for authoring attribute macros.
+//! 属性宏编写侧的共享绑定角色 IR。
 //!
-//! Role macros are syntax consumed by an enclosing attribute macro. They are
-//! never emitted as standalone macro invocations.
+//! 角色宏是由外层属性宏消费的语法，绝不会作为独立宏调用发出。
 
 use proc_macro2::Span;
 use quote::ToTokens;
@@ -17,27 +16,30 @@ mod keyword {
     syn::custom_keyword!(without);
 }
 
+/// 单个 `query!` 可接受的最大返回项数与过滤条件数量。
 const MAX_QUERY_ARITY: usize = 8;
+/// `#[system]` 可接受的最大资源/查询参数数量。
 pub(crate) const MAX_FETCH_ARITY: usize = 8;
+/// 单个 `#[animate]` 可接受的最大组件参数数量。
 const MAX_ANIMATE_COMPONENTS: usize = MAX_QUERY_ARITY - 2;
 
-/// One authored parameter after its role syntax has been normalized.
+/// 角色语法归一化后的一个编写侧参数。
 #[derive(Clone)]
 pub(crate) struct BindingSpec {
     pub(crate) name: Ident,
-    /// The complete authored role syntax and its diagnostic span.
+    /// 编写时完整的角色语法及其诊断位置。
     pub(crate) syntax: BindingSyntax,
     pub(crate) logical_type: LogicalType,
     pub(crate) source: BindingSource,
     pub(crate) access: BindingAccess,
     pub(crate) cardinality: BindingCardinality,
-    /// Named Model getters observed by a View binding.
+    /// View 绑定所观察的具名 Model getter。
     pub(crate) watch_selectors: Vec<Ident>,
-    /// Dirty policy applied when an observed value changes.
+    /// 被观察值变化时应用的脏标记策略。
     pub(crate) invalidation: Option<BindingInvalidation>,
 }
 
-/// Original syntax retained separately from normalized binding semantics.
+/// 与归一化绑定语义分开保留的原始语法。
 #[derive(Clone)]
 pub(crate) enum BindingSyntax {
     TypeRole(syn::TypeMacro),
@@ -50,6 +52,10 @@ pub(crate) enum ComposeResourceExpression {
 }
 
 impl BindingSyntax {
+    /// 返回绑定语法在源码中的诊断位置。
+    ///
+    /// # 返回值
+    /// 类型角色宏或表达式角色宏的整体位置。
     pub(crate) fn span(&self) -> Span {
         match self {
             Self::TypeRole(role) => role.span(),
@@ -58,18 +64,17 @@ impl BindingSyntax {
     }
 }
 
-/// The value type exposed to authored code.
+/// 暴露给编写侧代码的值类型。
 ///
-/// Queries and intrinsic capabilities describe their value shape in
-/// `BindingSource`, so they use `SourceDefined` instead of inventing a scalar
-/// type here.
+/// 查询与内建能力在 `BindingSource` 中描述其值形状，因此这里使用
+/// `SourceDefined`，而不是凭空发明一个标量类型。
 #[derive(Clone)]
 pub(crate) enum LogicalType {
     Explicit(Box<Type>),
     SourceDefined,
 }
 
-/// Runtime domain from which a binding obtains its value.
+/// 绑定获取其值的运行时域。
 #[derive(Clone)]
 pub(crate) enum BindingSource {
     Model(ModelSource),
@@ -120,6 +125,13 @@ pub(crate) enum RoleKind {
 }
 
 impl RoleKind {
+    /// 根据角色宏路径的标识符识别绑定角色。
+    ///
+    /// # 参数
+    /// - `role`: 待识别的宏调用
+    ///
+    /// # 返回值
+    /// 已知角色名时返回对应 `RoleKind`；路径不是单一已知标识符时返回 `None`。
     fn from_macro(role: &Macro) -> Option<Self> {
         let name = role.path.get_ident()?;
         Some(match name.to_string().as_str() {
@@ -137,6 +149,10 @@ impl RoleKind {
         })
     }
 
+    /// 返回角色的小写关键字名称。
+    ///
+    /// # 返回值
+    /// 与宏名一致的静态字符串。
     pub(crate) const fn name(self) -> &'static str {
         match self {
             Self::Model => "model",
@@ -158,8 +174,11 @@ pub(crate) struct RoleSet {
     roles: &'static [RoleKind],
 }
 
+/// `component!` 视图字段仅允许的绑定角色集合。
 pub(crate) const COMPONENT_FIELD_ROLES: RoleSet = RoleSet::new(&[RoleKind::Model]);
+/// `#[compose]` 参数允许的绑定角色集合。
 pub(crate) const COMPOSE_ROLES: RoleSet = RoleSet::new(&[RoleKind::Model, RoleKind::Prop]);
+/// `#[view]` 参数允许的绑定角色集合。
 pub(crate) const VIEW_ROLES: RoleSet = RoleSet::new(&[
     RoleKind::Component,
     RoleKind::Model,
@@ -168,12 +187,14 @@ pub(crate) const VIEW_ROLES: RoleSet = RoleSet::new(&[
     RoleKind::Entity,
     RoleKind::Paint,
 ]);
+/// `#[system]` 参数允许的绑定角色集合。
 pub(crate) const SYSTEM_ROLES: RoleSet = RoleSet::new(&[
     RoleKind::Model,
     RoleKind::Res,
     RoleKind::Query,
     RoleKind::Commands,
 ]);
+/// `#[event]` 参数允许的绑定角色集合。
 pub(crate) const EVENT_ROLES: RoleSet = RoleSet::new(&[
     RoleKind::Model,
     RoleKind::Event,
@@ -182,8 +203,10 @@ pub(crate) const EVENT_ROLES: RoleSet = RoleSet::new(&[
     RoleKind::Entity,
     RoleKind::Commands,
 ]);
+/// `#[timer]` 参数允许的绑定角色集合。
 pub(crate) const TIMER_ROLES: RoleSet =
     RoleSet::new(&[RoleKind::Model, RoleKind::Entity, RoleKind::Commands]);
+/// `#[animate]` 参数允许的绑定角色集合。
 pub(crate) const ANIMATE_ROLES: RoleSet = RoleSet::new(&[
     RoleKind::Model,
     RoleKind::Entity,
@@ -193,10 +216,28 @@ pub(crate) const ANIMATE_ROLES: RoleSet = RoleSet::new(&[
 ]);
 
 impl RoleSet {
+    /// 用给定角色列表构造角色集合。
+    ///
+    /// # 参数
+    /// - `roles`: 允许的角色静态切片
+    ///
+    /// # 返回值
+    /// 包装该切片的新 `RoleSet`。
     const fn new(roles: &'static [RoleKind]) -> Self {
         Self { roles }
     }
 
+    /// 若类型是已知类型角色宏则分类并校验其当前上下文可用性。
+    ///
+    /// # 参数
+    /// - `ty`: 待检查的参数类型
+    /// - `context`: 用于错误信息的上下文名称，如 `#[system]`
+    ///
+    /// # 返回值
+    /// 类型不是角色宏或角色未知时返回 `Ok(None)`；角色已知时返回 `Ok(Some((kind, 宏类型)))`。
+    ///
+    /// # 错误
+    /// 角色不在当前 `RoleSet` 中或未使用圆括号分隔符时返回 `Err`。
     pub(crate) fn classify(
         self,
         ty: &Type,
@@ -213,6 +254,18 @@ impl RoleSet {
         Ok(Some((kind, type_role.clone())))
     }
 
+    /// 解析必须使用绑定角色语法的参数类型。
+    ///
+    /// # 参数
+    /// - `ty`: 待解析的参数类型
+    /// - `context`: 错误信息中的上下文名称
+    /// - `subject`: 错误信息中的位置描述，如 `system parameters`
+    ///
+    /// # 返回值
+    /// 成功时返回角色种类与原始类型角色宏。
+    ///
+    /// # 错误
+    /// 类型不是角色宏、角色未知或不在当前 `RoleSet` 中、或未使用圆括号分隔符时返回 `Err`。
     pub(crate) fn parse_required(
         self,
         ty: &Type,
@@ -240,6 +293,18 @@ impl RoleSet {
         Ok((kind, type_role.clone()))
     }
 
+    /// 校验角色是否被当前集合允许。
+    ///
+    /// # 参数
+    /// - `kind`: 待校验的角色
+    /// - `role`: 用于定位诊断的原始宏
+    /// - `context`: 错误信息中的上下文名称
+    ///
+    /// # 返回值
+    /// 角色在集合中时返回 `Ok(())`。
+    ///
+    /// # 错误
+    /// 角色不在集合中时返回列出允许角色的错误。
     fn require(self, kind: RoleKind, role: &Macro, context: &str) -> syn::Result<()> {
         if self.roles.contains(&kind) {
             return Ok(());
@@ -254,6 +319,10 @@ impl RoleSet {
         ))
     }
 
+    /// 生成当前集合允许角色的可读列表。
+    ///
+    /// # 返回值
+    /// 形如 `` `model!`, `res!` `` 的逗号分隔字符串。
     fn expected(self) -> String {
         self.roles
             .iter()
@@ -283,12 +352,12 @@ pub(crate) enum BindingInvalidation {
     Layout,
 }
 
-/// Hierarchical query definition retained for typed-query lowering.
+/// 为类型化查询下沉保留的层级查询定义。
 #[derive(Clone)]
 pub(crate) struct QuerySpec {
     pub(crate) items: Vec<QueryItemSpec>,
     pub(crate) filters: Vec<QueryFilterSpec>,
-    /// The first required component item, otherwise the first `with` filter.
+    /// 按优先级选择的首个必需组件项，否则为第一个 `with` 过滤器。
     pub(crate) driver: QueryDriver,
 }
 
@@ -314,7 +383,7 @@ pub(crate) enum QueryFilterKind {
     Without,
 }
 
-/// Index into the matching query item or filter vector.
+/// 指向匹配的查询项或过滤器向量的下标。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum QueryDriver {
     Item(usize),
@@ -322,6 +391,16 @@ pub(crate) enum QueryDriver {
 }
 
 impl BindingSpec {
+    /// 将 Compose 资源角色表达式解析为共享资源绑定或空参数网关。
+    ///
+    /// # 参数
+    /// - `expression`: 待解析的宏表达式
+    ///
+    /// # 返回值
+    /// 不是 `res!` 时返回 `Ok(None)`；`res!()` 返回 `Gateway`；其余返回带类型、访问与基数的 `Resource` 绑定。
+    ///
+    /// # 错误
+    /// 分隔符不是圆括号或资源角色语法非法时返回 `Err`。
     pub(crate) fn parse_compose_resource_expression(
         expression: ExprMacro,
     ) -> syn::Result<Option<ComposeResourceExpression>> {
@@ -346,6 +425,16 @@ impl BindingSpec {
         ))))
     }
 
+    /// 若表达式是空参数 `commands!()` 事件角色则解析为命令能力绑定。
+    ///
+    /// # 参数
+    /// - `expression`: 事件参数中的宏表达式
+    ///
+    /// # 返回值
+    /// 路径不是 `commands` 时返回 `Ok(None)`；是则返回命令能力绑定。
+    ///
+    /// # 错误
+    /// 分隔符不是圆括号或 `commands!` 带参数时返回 `Err`。
     pub(crate) fn parse_event_expression(expression: ExprMacro) -> syn::Result<Option<Self>> {
         if !is_event_commands(&expression.mac.path) {
             return Ok(None);
@@ -373,12 +462,11 @@ impl BindingSpec {
         }))
     }
 
-    /// Parse a direct `model!(...)` type role for authoring frontends that
-    /// also accept ordinary Rust types.
+    /// 解析直接的 `model!(...)` 类型角色，供也接受普通 Rust 类型的
+    /// 编写侧前端使用。
     ///
-    /// `Ok(None)` means the type is not a Model role. Context-specific
-    /// frontends still decide whether registered and projected Model sources
-    /// are legal in that position.
+    /// `Ok(None)` 表示该类型不是 Model 角色。具体上下文的前端仍会
+    /// 判断注册型与投影型 Model 来源在该位置是否合法。
     pub(crate) fn parse_model_type_role(name: Ident, ty: &Type) -> syn::Result<Option<Self>> {
         let Type::Macro(type_role) = ty else {
             return Ok(None);
@@ -390,7 +478,7 @@ impl BindingSpec {
         parse_model_binding(name, type_role.clone()).map(Some)
     }
 
-    /// Parse and validate the complete parameter list for one `#[animate]`.
+    /// 解析并校验一个 `#[animate]` 的完整参数列表。
     pub(crate) fn parse_animate_parameters(
         inputs: &Punctuated<FnArg, syn::Token![,]>,
     ) -> syn::Result<Vec<Self>> {
@@ -458,6 +546,16 @@ impl BindingSpec {
         Ok(bindings)
     }
 
+    /// 解析并校验单个 `#[animate]` 函数参数。
+    ///
+    /// # 参数
+    /// - `input`: 函数形式参数
+    ///
+    /// # 返回值
+    /// 归一化后的绑定描述。
+    ///
+    /// # 错误
+    /// 接收者、参数属性、非普通标识符、角色不可用或 Model 绑定不合法时返回 `Err`。
     fn parse_animate_parameter(input: &FnArg) -> syn::Result<Self> {
         let FnArg::Typed(parameter) = input else {
             return Err(syn::Error::new_spanned(
@@ -515,12 +613,11 @@ impl BindingSpec {
         }
     }
 
-    /// Parse and validate the complete parameter list for one `#[system]`.
+    /// 解析并校验一个 `#[system]` 的完整参数列表。
     ///
-    /// Syntax and context validation happen here. Rust type checking validates
-    /// component/model traits, scheduler registration validates aliases after
-    /// type normalization, and callback preparation handles missing required
-    /// resources.
+    /// 语法与上下文校验在此完成；Rust 类型检查负责验证组件/模型
+    /// trait，调度器注册在类型归一化后校验别名，回调准备阶段处理
+    /// 缺失的必需资源。
     pub(crate) fn parse_system_parameters(
         inputs: &Punctuated<FnArg, syn::Token![,]>,
     ) -> syn::Result<Vec<Self>> {
@@ -568,7 +665,7 @@ impl BindingSpec {
         Ok(bindings)
     }
 
-    /// Parse one parameter from the frozen `#[system]` role grammar.
+    /// 按冻结的 `#[system]` 角色语法解析单个参数。
     pub(crate) fn parse_system_parameter(input: &FnArg) -> syn::Result<Self> {
         let FnArg::Typed(parameter) = input else {
             return Err(syn::Error::new_spanned(
@@ -608,6 +705,17 @@ impl BindingSpec {
         }
     }
 
+    /// 按 `#[event]` 角色集合解析单个参数。
+    ///
+    /// # 参数
+    /// - `name`: 参数标识符
+    /// - `ty`: 参数类型
+    ///
+    /// # 返回值
+    /// 类型不是事件角色宏时返回 `Ok(None)`；否则返回对应绑定描述。
+    ///
+    /// # 错误
+    /// 角色宏语法非法、Model 绑定不是必需注册实例或角色在当前上下文不可用时返回 `Err`。
     pub(crate) fn parse_event_parameter(name: Ident, ty: &Type) -> syn::Result<Option<Self>> {
         let Some((role, type_role)) = EVENT_ROLES.classify(ty, "#[event]")? else {
             return Ok(None);
@@ -652,6 +760,13 @@ impl BindingSpec {
     }
 }
 
+/// 判断路径是否指向裸 `commands` 或 `ecsui::commands`/`crate::commands` 事件命令宏。
+///
+/// # 参数
+/// - `path`: 宏调用路径
+///
+/// # 返回值
+/// 路径段数与名称匹配事件命令形式时返回 `true`。
 fn is_event_commands(path: &syn::Path) -> bool {
     let segments = path.segments.iter().collect::<Vec<_>>();
     let name = match segments.as_slice() {
@@ -662,6 +777,17 @@ fn is_event_commands(path: &syn::Path) -> bool {
     name == "commands"
 }
 
+/// 解析 `#[system]` 的 Model 参数，要求为必需的注册实例。
+///
+/// # 参数
+/// - `name`: 参数标识符
+/// - `type_role`: `model!(...)` 类型角色宏
+///
+/// # 返回值
+/// 归一化后的 Model 绑定。
+///
+/// # 错误
+/// 宏体语法非法，或绑定不是必需的注册型 Model 时返回 `Err`。
 fn parse_system_model(name: Ident, type_role: syn::TypeMacro) -> syn::Result<BindingSpec> {
     let binding = parse_model_binding(name, type_role)?;
     if !matches!(
@@ -677,6 +803,17 @@ fn parse_system_model(name: Ident, type_role: syn::TypeMacro) -> syn::Result<Bin
     Ok(binding)
 }
 
+/// 解析 `model!(...)` 角色为注册模型或视图组件字段投影绑定。
+///
+/// # 参数
+/// - `name`: 参数标识符
+/// - `type_role`: 原始类型角色宏
+///
+/// # 返回值
+/// 对应的 `BindingSpec`，读取权限，基数与观察选择器来自角色内容。
+///
+/// # 错误
+/// `model!` 角色内容语法非法时返回 `Err`。
 fn parse_model_binding(name: Ident, type_role: syn::TypeMacro) -> syn::Result<BindingSpec> {
     let parsed = type_role.mac.parse_body::<ModelRole>()?;
     let syntax = BindingSyntax::TypeRole(type_role);
@@ -714,6 +851,16 @@ struct AnimateComponentRole {
 }
 
 impl Parse for AnimateComponentRole {
+    /// 解析 `component!(T)` 或 `component!(mut T)` 组件角色。
+    ///
+    /// # 参数
+    /// - `input`: 角色宏圆括号内的词法流
+    ///
+    /// # 返回值
+    /// 包含组件类型与读写访问权限的 `AnimateComponentRole`。
+    ///
+    /// # 错误
+    /// 内容为空、带 `optional`、类型非法、为原始类型或尾部有多余词法单元时返回 `Err`。
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
         if input.is_empty() {
             return Err(input.error("`component!` expects a component type"));
@@ -740,6 +887,16 @@ impl Parse for AnimateComponentRole {
     }
 }
 
+/// 拒绝把 Rust 原始标量类型用作动画组件。
+///
+/// # 参数
+/// - `ty`: 待检查的组件类型
+///
+/// # 返回值
+/// 类型不是原始标量时返回 `Ok(())`。
+///
+/// # 错误
+/// 类型为无路径限定、无泛型参数的原始标量时返回 `Err`。
 fn reject_primitive_component_type(ty: &Type) -> syn::Result<()> {
     let Type::Path(path) = ty else {
         return Ok(());
@@ -780,6 +937,17 @@ fn reject_primitive_component_type(ty: &Type) -> syn::Result<()> {
     Ok(())
 }
 
+/// 解析动画组件绑定为必需的组件访问。
+///
+/// # 参数
+/// - `name`: 参数标识符
+/// - `type_role`: `component!(...)` 类型角色宏
+///
+/// # 返回值
+/// 带组件类型与读写访问权限的必需绑定。
+///
+/// # 错误
+/// 角色宏内容不符合组件语法时返回 `Err`。
 fn parse_animate_component(name: Ident, type_role: syn::TypeMacro) -> syn::Result<BindingSpec> {
     let parsed = type_role.mac.parse_body::<AnimateComponentRole>()?;
     Ok(BindingSpec {
@@ -794,6 +962,18 @@ fn parse_animate_component(name: Ident, type_role: syn::TypeMacro) -> syn::Resul
     })
 }
 
+/// 解析动画能力参数为内建能力绑定。
+///
+/// # 参数
+/// - `name`: 参数标识符
+/// - `type_role`: 能力角色宏
+/// - `capability`: 目标内建能力
+///
+/// # 返回值
+/// 必需的 `BindingSpec`；`Commands` 使用命令访问，其余使用读取访问。
+///
+/// # 错误
+/// 角色宏圆括号内非空时返回 `Err`。
 fn parse_animate_capability(
     name: Ident,
     type_role: syn::TypeMacro,
@@ -825,6 +1005,13 @@ fn parse_animate_capability(
     })
 }
 
+/// 返回内建能力对应的宏名。
+///
+/// # 参数
+/// - `capability`: 待命名能力
+///
+/// # 返回值
+/// 小写静态字符串，如 `commands`。
 fn capability_name(capability: BindingCapability) -> &'static str {
     match capability {
         BindingCapability::Commands => "commands",
@@ -834,6 +1021,17 @@ fn capability_name(capability: BindingCapability) -> &'static str {
     }
 }
 
+/// 解析 `res!(...)` 资源角色为资源绑定。
+///
+/// # 参数
+/// - `name`: 参数标识符
+/// - `type_role`: 资源类型角色宏
+///
+/// # 返回值
+/// 包含资源类型、访问权限与基数的 `BindingSpec`。
+///
+/// # 错误
+/// 资源角色语法非法时返回 `Err`。
 pub(crate) fn parse_resource_role(
     name: Ident,
     type_role: syn::TypeMacro,
@@ -846,6 +1044,15 @@ pub(crate) fn parse_resource_role(
     ))
 }
 
+/// 用已解析的资源角色内容组装资源绑定。
+///
+/// # 参数
+/// - `name`: 参数标识符
+/// - `syntax`: 保留的原始角色语法
+/// - `parsed`: 资源角色的类型、访问与基数
+///
+/// # 返回值
+/// 对应的资源 `BindingSpec`。
 fn resource_binding(name: Ident, syntax: BindingSyntax, parsed: ResourceRole) -> BindingSpec {
     BindingSpec {
         name,
@@ -859,6 +1066,17 @@ fn resource_binding(name: Ident, syntax: BindingSyntax, parsed: ResourceRole) ->
     }
 }
 
+/// 解析 `query!(...)` 角色为查询绑定。
+///
+/// # 参数
+/// - `name`: 参数标识符
+/// - `type_role`: 查询类型角色宏
+///
+/// # 返回值
+/// 基数固定为多值、任何组件项含写访问时整体为写访问的查询绑定。
+///
+/// # 错误
+/// 查询角色内容语法非法时返回 `Err`。
 pub(crate) fn parse_query_role(name: Ident, type_role: syn::TypeMacro) -> syn::Result<BindingSpec> {
     let query = type_role.mac.parse_body::<QuerySpec>()?;
     let access = if query.items.iter().any(|item| {
@@ -886,6 +1104,17 @@ pub(crate) fn parse_query_role(name: Ident, type_role: syn::TypeMacro) -> syn::R
     })
 }
 
+/// 解析系统命令参数，要求 `commands!()` 不带参数。
+///
+/// # 参数
+/// - `name`: 参数标识符
+/// - `type_role`: `commands!()` 角色宏
+///
+/// # 返回值
+/// 使用命令访问的命令能力必需绑定。
+///
+/// # 错误
+/// 角色宏带参数时返回 `Err`。
 fn parse_system_commands(name: Ident, type_role: syn::TypeMacro) -> syn::Result<BindingSpec> {
     type_role.mac.parse_body::<EmptyCommandsRole>()?;
     Ok(BindingSpec {
@@ -900,6 +1129,16 @@ fn parse_system_commands(name: Ident, type_role: syn::TypeMacro) -> syn::Result<
     })
 }
 
+/// 校验绑定角色宏使用圆括号分隔符。
+///
+/// # 参数
+/// - `role`: 待检查的角色宏
+///
+/// # 返回值
+/// 使用圆括号时返回 `Ok(())`。
+///
+/// # 错误
+/// 使用方括号或花括号时返回 `Err`。
 fn require_parentheses(role: &Macro) -> syn::Result<()> {
     if matches!(role.delimiter, syn::MacroDelimiter::Paren(_)) {
         return Ok(());
@@ -923,6 +1162,16 @@ enum ModelRole {
 }
 
 impl Parse for ModelRole {
+    /// 解析 `model!` 角色内容为注册模型声明或组件字段投影。
+    ///
+    /// # 参数
+    /// - `input`: 角色宏圆括号内的词法流
+    ///
+    /// # 返回值
+    /// 含类型、基数及可选观察选择器的 `ModelRole`。
+    ///
+    /// # 错误
+    /// 内容为空、`optional mut` 组合不合法、尾部多余或投影语法非法时返回 `Err`。
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
         if input.is_empty() {
             return Err(input.error("`model!` expects a model type or component field projection"));
@@ -964,11 +1213,29 @@ impl Parse for ModelRole {
     }
 }
 
+/// 判断输入是否以 `标识符.` 形式开始，即组件字段投影。
+///
+/// # 参数
+/// - `input`: 待查看的解析流
+///
+/// # 返回值
+/// 能解析一个标识符且其后紧跟 `.` 时返回 `true`。
 fn is_projection(input: ParseStream<'_>) -> bool {
     let projection = input.fork();
     projection.parse::<Ident>().is_ok() && projection.peek(syn::Token![.])
 }
 
+/// 解析 `model!(component.field[, watch(...)])` 形式的字段投影。
+///
+/// # 参数
+/// - `input`: 投影角色内容的解析流
+/// - `cardinality`: 投影绑定的基数
+///
+/// # 返回值
+/// 包含字段、基数与去重后观察选择器的 `ModelRole::ViewComponentField`。
+///
+/// # 错误
+/// 来源不是 `component`、`watch` 语法非法、选择器为空或重复、或尾部有多余词法单元时返回 `Err`。
 fn parse_model_projection(
     input: ParseStream<'_>,
     cardinality: BindingCardinality,
@@ -1018,6 +1285,16 @@ fn parse_model_projection(
 struct EmptyCommandsRole;
 
 impl Parse for EmptyCommandsRole {
+    /// 解析空参数 `commands!()` 角色。
+    ///
+    /// # 参数
+    /// - `input`: 角色宏圆括号内的词法流
+    ///
+    /// # 返回值
+    /// 输入为空时返回 `EmptyCommandsRole`。
+    ///
+    /// # 错误
+    /// 输入含任意词法单元时返回 `Err`。
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
         if input.is_empty() {
             Ok(Self)
@@ -1034,6 +1311,16 @@ struct ResourceRole {
 }
 
 impl Parse for ResourceRole {
+    /// 解析 `res!` 资源角色内容，支持 `optional` 与 `mut`。
+    ///
+    /// # 参数
+    /// - `input`: 角色宏圆括号内的词法流
+    ///
+    /// # 返回值
+    /// 含资源类型、访问权限与基数的 `ResourceRole`。
+    ///
+    /// # 错误
+    /// 内容为空、同时使用 `optional` 与 `mut`、或尾部有多余词法单元时返回 `Err`。
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
         if input.is_empty() {
             return Err(input.error("`res!` expects a resource type"));
@@ -1073,6 +1360,16 @@ impl Parse for ResourceRole {
 }
 
 impl Parse for QuerySpec {
+    /// 解析 `query!` 的返回项与 `with`/`without` 过滤条件，并推导迭代驱动项。
+    ///
+    /// # 参数
+    /// - `input`: `query!` 宏圆括号内的词法流
+    ///
+    /// # 返回值
+    /// 含查询项、过滤器及驱动项的 `QuerySpec`。
+    ///
+    /// # 错误
+    /// 没有返回项、超过最大项数或过滤数、`Entity` 重复、过滤器语法非法或重复/冲突、或缺少必需组件项与 `with` 过滤器作为驱动时返回 `Err`。
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
         let mut items = Vec::new();
         let mut entity_seen = false;
@@ -1175,6 +1472,16 @@ impl Parse for QuerySpec {
     }
 }
 
+/// 解析单个查询返回项，识别 `Entity` 与组件项及其访问权限和基数。
+///
+/// # 参数
+/// - `input`: 查询项位置的解析流
+///
+/// # 返回值
+/// `Entity` 查询项或带类型、访问权限与基数的组件项。
+///
+/// # 错误
+/// 同时使用 `optional` 与 `mut`、`Entity` 被标记为 `mut`/`optional`、或类型语法非法时返回 `Err`。
 fn parse_query_item(input: ParseStream<'_>) -> syn::Result<QueryItemSpec> {
     let (access, cardinality) = if input.peek(keyword::optional) {
         input.parse::<keyword::optional>()?;
@@ -1216,6 +1523,13 @@ fn parse_query_item(input: ParseStream<'_>) -> syn::Result<QueryItemSpec> {
     }
 }
 
+/// 若类型是无限定、无泛型参数的 `Entity` 路径则返回其标识符。
+///
+/// # 参数
+/// - `ty`: 待识别的类型
+///
+/// # 返回值
+/// 匹配 `Entity` 时返回 `Some`，否则返回 `None`。
 fn entity_ident(ty: &Type) -> Option<&Ident> {
     let Type::Path(path) = ty else {
         return None;
@@ -1229,6 +1543,18 @@ fn entity_ident(ty: &Type) -> Option<&Ident> {
         .filter(|ident| *ident == "Entity")
 }
 
+/// 拒绝查询中重复或同时 `with`/`without` 同一组件的过滤条件。
+///
+/// # 参数
+/// - `filters`: 已解析的过滤器列表
+/// - `kind`: 新过滤器的种类
+/// - `ty`: 新过滤器的组件类型
+///
+/// # 返回值
+/// 未发现相同组件类型的已有过滤器时返回 `Ok(())`。
+///
+/// # 错误
+/// 存在重复同类过滤器或同一组件同时出现在 `with` 与 `without` 中时返回 `Err`。
 fn reject_duplicate_filter(
     filters: &[QueryFilterSpec],
     kind: QueryFilterKind,
@@ -1254,6 +1580,13 @@ fn reject_duplicate_filter(
     Err(syn::Error::new_spanned(ty, message))
 }
 
+/// 返回查询项在源码中的诊断位置。
+///
+/// # 参数
+/// - `item`: 查询项
+///
+/// # 返回值
+/// `Entity` 标识符或组件类型的位置。
 fn query_item_span(item: &QueryItemSpec) -> Span {
     match item {
         QueryItemSpec::Entity(entity) => entity.span(),
@@ -1261,6 +1594,13 @@ fn query_item_span(item: &QueryItemSpec) -> Span {
     }
 }
 
+/// 返回首个查询项的位置；列表为空时回退到调用点位置。
+///
+/// # 参数
+/// - `items`: 查询项切片
+///
+/// # 返回值
+/// 首个查询项的 `Span` 或 `Span::call_site()`。
 fn query_items_span(items: &[QueryItemSpec]) -> Span {
     items
         .first()
@@ -1272,6 +1612,16 @@ fn query_items_span(items: &[QueryItemSpec]) -> Span {
 mod tests {
     use super::*;
 
+    /// 把参数列表源码包装成 `fn system(...)` 并解析为函数形参列表。
+    ///
+    /// # 参数
+    /// - `source`: 逗号分隔的参数源码
+    ///
+    /// # 返回值
+    /// 解析得到的标点分隔 `FnArg` 列表。
+    ///
+    /// # Panic
+    /// 生成的函数签名不是合法 Rust 语法时 panic。
     fn parameters(source: &str) -> Punctuated<FnArg, syn::Token![,]> {
         syn::parse_str::<syn::ItemFn>(&format!("fn system({source}) {{}}"))
             .unwrap_or_else(|error| panic!("invalid test parameters `{source}`: {error}"))
@@ -1279,20 +1629,60 @@ mod tests {
             .inputs
     }
 
+    /// 解析单个参数源码并返回首个 `FnArg`。
+    ///
+    /// # 参数
+    /// - `source`: 单个参数的源码
+    ///
+    /// # 返回值
+    /// 解析出的第一个参数。
+    ///
+    /// # Panic
+    /// 参数源码非法时 panic。
     fn parameter(source: &str) -> FnArg {
         parameters(source).into_iter().next().unwrap()
     }
 
+    /// 用 `#[system]` 参数解析器解析单个参数源码。
+    ///
+    /// # 参数
+    /// - `source`: 单个参数源码
+    ///
+    /// # 返回值
+    /// 解析得到的 `BindingSpec`。
+    ///
+    /// # Panic
+    /// 参数源码解析失败时 panic。
     fn parse(source: &str) -> BindingSpec {
         BindingSpec::parse_system_parameter(&parameter(source))
             .unwrap_or_else(|error| panic!("failed to parse `{source}`: {error}"))
     }
 
+    /// 用 `#[animate]` 参数解析器解析完整参数列表源码。
+    ///
+    /// # 参数
+    /// - `source`: 逗号分隔的参数列表源码
+    ///
+    /// # 返回值
+    /// 归一化后的绑定列表。
+    ///
+    /// # Panic
+    /// 解析失败时 panic。
     fn animate(source: &str) -> Vec<BindingSpec> {
         BindingSpec::parse_animate_parameters(&parameters(source))
             .unwrap_or_else(|error| panic!("failed to parse animate bindings `{source}`: {error}"))
     }
 
+    /// 解析动画参数并返回其失败诊断文本。
+    ///
+    /// # 参数
+    /// - `source`: 参数列表源码
+    ///
+    /// # 返回值
+    /// 解析错误格式化后的字符串。
+    ///
+    /// # Panic
+    /// 解析意外成功时 panic。
     fn animate_error(source: &str) -> String {
         match BindingSpec::parse_animate_parameters(&parameters(source)) {
             Ok(_) => panic!("expected animate bindings `{source}` to fail"),
@@ -1300,6 +1690,16 @@ mod tests {
         }
     }
 
+    /// 解析系统参数并返回其 `syn::Error`。
+    ///
+    /// # 参数
+    /// - `source`: 单个参数源码
+    ///
+    /// # 返回值
+    /// 解析失败产生的错误。
+    ///
+    /// # Panic
+    /// 解析意外成功时 panic。
     fn diagnostic(source: &str) -> syn::Error {
         match BindingSpec::parse_system_parameter(&parameter(source)) {
             Ok(_) => panic!("expected `{source}` to fail"),
@@ -1307,14 +1707,41 @@ mod tests {
         }
     }
 
+    /// 解析系统参数并返回其失败诊断文本。
+    ///
+    /// # 参数
+    /// - `source`: 单个参数源码
+    ///
+    /// # 返回值
+    /// 错误格式化后的字符串。
+    ///
+    /// # Panic
+    /// 解析意外成功时 panic。
     fn error(source: &str) -> String {
         diagnostic(source).to_string()
     }
 
+    /// 将实现了 `ToTokens` 的值序列化为去空白 Token 文本。
+    ///
+    /// # 类型参数
+    /// - `T`: 可转换为词法流的值类型
+    ///
+    /// # 参数
+    /// - `value`: 待序列化的值
+    ///
+    /// # 返回值
+    /// `value` 的 `TokenStream` 字符串表示。
     fn tokens<T: ToTokens>(value: &T) -> String {
         value.to_token_stream().to_string()
     }
 
+    /// 返回该绑定语法在源码中的词法文本表示。
+    ///
+    /// # 参数
+    /// - `syntax`: 类型角色或表达式角色语法
+    ///
+    /// # 返回值
+    /// 原始宏语法序列化后的字符串。
     fn syntax_tokens(syntax: &BindingSyntax) -> String {
         match syntax {
             BindingSyntax::TypeRole(role) => tokens(role),
@@ -1322,6 +1749,16 @@ mod tests {
         }
     }
 
+    /// 将源码解析为表达式并交给 Compose 资源表达式解析器处理。
+    ///
+    /// # 参数
+    /// - `source`: 单个表达式源码
+    ///
+    /// # 返回值
+    /// 表达式解析或角色解析产生的 `Result`。
+    ///
+    /// # Panic
+    /// 源码解析出的不是宏表达式时 panic。
     fn compose_resource(source: &str) -> syn::Result<Option<ComposeResourceExpression>> {
         let syn::Expr::Macro(expression) = syn::parse_str::<syn::Expr>(source)? else {
             panic!("expected resource role expression");
@@ -1329,6 +1766,7 @@ mod tests {
         BindingSpec::parse_compose_resource_expression(expression)
     }
 
+    /// 断言带类型的 Compose 资源表达式与参数资源角色生成相同的类型、访问权限和基数 IR。
     #[test]
     fn compose_resource_expressions_share_parameter_resource_ir() {
         for role in ["res!(Time)", "res!(optional Time)", "res!(mut Time)"] {
@@ -1355,6 +1793,7 @@ mod tests {
         }
     }
 
+    /// 断言空 `res!()` 被视为 Compose 资源网关，并仍会被参数角色解析器拒绝。
     #[test]
     fn empty_compose_resource_is_a_gateway_not_a_parameter_role() {
         let Some(ComposeResourceExpression::Gateway(expression)) =
@@ -1366,6 +1805,7 @@ mod tests {
         assert!(error("value: res!()").contains("expects a resource type"));
     }
 
+    /// 断言 Compose 资源表达式校验复用既有资源语法，并对非法分隔符与外来路径错误保持一致。
     #[test]
     fn compose_resource_expression_validation_uses_existing_resource_grammar() {
         for role in [
@@ -1384,6 +1824,7 @@ mod tests {
         assert!(compose_resource("foreign::res!(Time)").unwrap().is_none());
     }
 
+    /// 断言所有 `#[system]` 角色都能解析到共享绑定 IR，并保留各自的访问权限与基数。
     #[test]
     fn parses_all_system_roles_into_shared_ir() {
         let model = parse("game: model!(GameModel)");
@@ -1427,6 +1868,7 @@ mod tests {
         assert_eq!(commands.access, BindingAccess::Command);
     }
 
+    /// 断言所有 `#[animate]` 角色都能解析到共享绑定 IR，且组件访问权限按 `mut` 区分。
     #[test]
     fn parses_all_animate_roles_into_shared_ir() {
         let bindings = animate(
@@ -1454,6 +1896,7 @@ mod tests {
         ));
     }
 
+    /// 断言 `#[animate]` 会拒绝重复的能力参数、重复组件以及不支持或不完整的绑定。
     #[test]
     fn animate_roles_reject_ambiguous_or_unsupported_access() {
         assert!(
@@ -1472,6 +1915,7 @@ mod tests {
         assert!(animate_error("time: res!(Time)").contains("not available in `#[animate]`"));
     }
 
+    /// 断言 Model 投影会分别保留组件字段来源、观察选择器与脏标记策略。
     #[test]
     fn model_ir_preserves_projection_watches_and_invalidation_separately() {
         let ty =
@@ -1501,6 +1945,7 @@ mod tests {
         assert_eq!(binding.invalidation, Some(BindingInvalidation::Layout));
     }
 
+    /// 断言 `query!` 能解析必需的 `Entity`、组件项、可选/可写项及过滤条件，并选出首个驱动项。
     #[test]
     fn parses_query_items_filters_and_driver() {
         let binding = parse(
@@ -1545,6 +1990,7 @@ mod tests {
         assert_eq!(tokens(&query.filters[1].ty), "Hidden");
     }
 
+    /// 断言仅带 `Entity`、可选项与 `with` 过滤器的查询由该 `with` 过滤器驱动迭代。
     #[test]
     fn with_filter_can_drive_entity_and_optional_items() {
         let binding = parse("rows: query!(Entity, optional Label; with Active;)");
@@ -1555,6 +2001,7 @@ mod tests {
         assert_eq!(query.items.len(), 2);
     }
 
+    /// 断言只有一个返回项的查询也保留正确的项类型、访问权限与基数。
     #[test]
     fn preserves_a_single_query_item() {
         let binding = parse("positions: query!(Position)");
@@ -1572,12 +2019,14 @@ mod tests {
         ));
     }
 
+    /// 断言缺少必需组件项或 `with` 过滤器的查询会返回驱动项错误。
     #[test]
     fn rejects_query_without_positive_driver() {
         let message = error("rows: query!(optional Label)");
         assert!(message.contains("needs a required component item or `with` filter"));
     }
 
+    /// 断言重复的同类过滤器与同一组件同时出现在 `with`/`without` 中都会被拒绝。
     #[test]
     fn rejects_duplicate_and_conflicting_filters() {
         let duplicate = error("rows: query!(Entity; with Active; with Active;)");
@@ -1587,6 +2036,7 @@ mod tests {
         assert!(conflict.contains("cannot appear in both `with` and `without`"));
     }
 
+    /// 断言 `optional` 与 `mut` 组合在资源、查询和参数模式中都会被拒绝。
     #[test]
     fn rejects_optional_mut_access() {
         let resource = error("value: res!(optional mut Value)");
@@ -1603,6 +2053,7 @@ mod tests {
         assert!(pattern.contains("binding parameters must use a plain identifier"));
     }
 
+    /// 断言查询项数或过滤条件数超过 8 个时返回基数上限错误。
     #[test]
     fn rejects_query_item_and_filter_arity_above_eight() {
         let items = error("rows: query!(A, B, C, D, E, F, G, H, I)");
@@ -1614,6 +2065,7 @@ mod tests {
         assert!(filters.contains("supports at most 8 filters"));
     }
 
+    /// 断言空查询与重复 `Entity` 查询项会被拒绝。
     #[test]
     fn rejects_empty_or_duplicate_entity_query_items() {
         assert!(error("rows: query!()").contains("requires at least one returned item"));
@@ -1622,6 +2074,7 @@ mod tests {
         );
     }
 
+    /// 断言未知角色、当前上下文不可用角色、带路径限定角色及被普通类型包装的角色都会被拒绝。
     #[test]
     fn rejects_unknown_or_context_invalid_roles() {
         let unknown = error("value: mystery!(Value)");
@@ -1637,6 +2090,7 @@ mod tests {
         assert!(wrapped.contains("system parameters must use"));
     }
 
+    /// 断言嵌套的 `Option` 模型类型保持原始编写形态，不会被归一化。
     #[test]
     fn preserves_nested_authored_types_without_normalizing_option() {
         let binding = parse("game: model!(Option<Option<GameModel>>)");
@@ -1650,6 +2104,7 @@ mod tests {
         ));
     }
 
+    /// 断言 `commands!` 拒绝参数且绑定角色必须使用圆括号分隔符。
     #[test]
     fn commands_rejects_arguments_and_roles_require_parentheses() {
         let arguments = error("commands: commands!(World)");
@@ -1659,6 +2114,7 @@ mod tests {
         assert!(delimiters.contains("binding roles use parentheses"));
     }
 
+    /// 断言系统参数集合限制资源/查询参数总数与命令绑定唯一性，并保留模型参数。
     #[test]
     fn system_parameter_set_enforces_runtime_tuple_boundaries() {
         let too_many = parameters(
@@ -1690,6 +2146,7 @@ mod tests {
         );
     }
 
+    /// 断言诊断位置指向触发错误的解析器词法单元；无源码位置时仍保留编译错误输出。
     #[test]
     fn diagnostics_point_at_the_offending_parser_token() {
         let cases = [
@@ -1703,9 +2160,8 @@ mod tests {
             if let Some(actual) = error.span().source_text() {
                 assert_eq!(actual, expected, "wrong diagnostic span for `{source}`");
             } else {
-                // proc-macro2 omits source locations unless its optional
-                // span-locations feature is enabled. The emitted diagnostic
-                // must still retain the parser-selected span.
+                // proc-macro2 除非启用可选的 span-locations 特性，否则会省略源码位置。
+                // 生成的诊断仍必须保留解析器选定的 Span。
                 assert!(
                     error
                         .to_compile_error()

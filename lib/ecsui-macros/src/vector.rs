@@ -1,8 +1,7 @@
-//! `path!` and `scene!` — compile-time vector geometry.
+//! `path!` 与 `scene!` —— 编译期矢量几何。
 //!
-//! Numeric literals are folded to exact Q24.8 ratios at expansion time, so
-//! both macros emit `&'static` slices usable in `const` / `static` with no
-//! runtime floating-point work.
+//! 数值字面量在展开期折叠为精确的 Q24.8 比率，因此两个宏都生成
+//! `&'static` 切片，可直接用于 `const` / `static`，运行时无需浮点运算。
 
 use proc_macro2::TokenStream;
 use quote::quote;
@@ -10,11 +9,22 @@ use syn::parse::{Parse, ParseStream};
 use syn::punctuated::Punctuated;
 use syn::{Ident, Lit, Token, parse2};
 
+/// 定点数 `Fixed` 的小数位数。
 const FRAC_BITS: i32 = 8;
 
 struct Num(i32);
 
 impl Parse for Num {
+    /// 解析数值字面量并量化为 Q24.8 的原始整数。
+    ///
+    /// # 参数
+    /// - `input`: 待解析的 token 流，可带一个前导负号，后跟整型或浮点字面量。
+    ///
+    /// # 返回值
+    /// 返回量化后的 `Num`（数值乘以 256 后四舍五入）。
+    ///
+    /// # 错误
+    /// 字面量不是整数或浮点数，或无法解析为 `f64` 时返回错误。
     fn parse(input: ParseStream) -> syn::Result<Self> {
         let neg = input.parse::<Token![-]>().is_ok();
         let lit: Lit = input.parse()?;
@@ -34,6 +44,13 @@ impl Parse for Num {
     }
 }
 
+/// 返回字面量在源码中的位置；不支持的变体回退到 `Span::call_site()`。
+///
+/// # 参数
+/// - `lit`: 需要取位置的数值字面量。
+///
+/// # 返回值
+/// 字符串、整数或浮点字面量的源码位置；其它变体返回 `Span::call_site()`。
 fn spanned(lit: &Lit) -> proc_macro2::Span {
     match lit {
         Lit::Str(l) => l.span(),
@@ -43,19 +60,53 @@ fn spanned(lit: &Lit) -> proc_macro2::Span {
     }
 }
 
+/// 解析一个整数字面量为 `u8`。
+///
+/// # 参数
+/// - `input`: 待解析的 token 流。
+///
+/// # 返回值
+/// 解析得到的 `u8` 值。
+///
+/// # 错误
+/// token 不是整数或超出 `u8` 范围时返回错误。
 fn raw_byte(input: ParseStream) -> syn::Result<u8> {
     let lit: syn::LitInt = input.parse()?;
     lit.base10_parse::<u8>()
 }
 
+/// 生成 `ecsui::types::Fixed::from_ratio` 调用，把 Q24.8 原始值转为 `Fixed`。
+///
+/// # 参数
+/// - `raw`: 放大 256 倍后的定点原始值。
+///
+/// # 返回值
+/// 构造 `Fixed` 表达式的 token 流。
 fn fixed(raw: i32) -> TokenStream {
     quote! { ::ecsui::types::Fixed::from_ratio(#raw, 256) }
 }
 
+/// 生成 `ecsx::types::Fixed::from_ratio` 调用，把 Q24.8 原始值转为 `Fixed`。
+///
+/// # 参数
+/// - `raw`: 放大 256 倍后的定点原始值。
+///
+/// # 返回值
+/// 构造 `Fixed` 表达式的 token 流。
 fn ecsx_fixed(raw: i32) -> TokenStream {
     quote! { ::ecsx::types::Fixed::from_ratio(#raw, 256) }
 }
 
+/// 解析带可选负号的整型或浮点字面量为 `f64`。
+///
+/// # 参数
+/// - `input`: 待解析的 token 流。
+///
+/// # 返回值
+/// 解析出的 `f64` 值（负号会应用到数值上）。
+///
+/// # 错误
+/// 字面量不是整数或浮点数，或无法解析为 `f64` 时返回错误。
 fn parse_signed_f64(input: ParseStream) -> syn::Result<f64> {
     let neg = input.parse::<Token![-]>().is_ok();
     let lit: Lit = input.parse()?;
@@ -73,8 +124,17 @@ fn parse_signed_f64(input: ParseStream) -> syn::Result<f64> {
 }
 
 type Mat = [f64; 6];
+/// 2D 仿射矩阵的单位阵，布局为 `[m00, m01, tx, m10, m11, ty]`。
 const MAT_ID: Mat = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0];
 
+/// 组合两个 2D 仿射矩阵，结果为 `a * b`（先应用 `b` 再应用 `a`）。
+///
+/// # 参数
+/// - `a`: 外层矩阵，布局为 `[m00, m01, tx, m10, m11, ty]`。
+/// - `b`: 内层矩阵，布局同 `a`。
+///
+/// # 返回值
+/// 组合后的新矩阵。
 fn mat_compose(a: Mat, b: Mat) -> Mat {
     [
         a[0] * b[0] + a[1] * b[3],
@@ -86,6 +146,16 @@ fn mat_compose(a: Mat, b: Mat) -> Mat {
     ]
 }
 
+/// 解析 `group` 语句后的选项（平移、缩放、旋转、透明度、滤镜、`disjoint`），并把变换累积为 Q24.8 仿射矩阵。
+///
+/// # 参数
+/// - `input`: 待解析的 token 流，直到分号或流结束。
+///
+/// # 返回值
+/// 包含累计矩阵、透明度、滤镜与 `disjoint` 标志的 `GroupOptions`。
+///
+/// # 错误
+/// 选项名未知或数值无法解析时返回错误。
 fn parse_group_options(input: ParseStream) -> syn::Result<GroupOptions> {
     let mut acc = MAT_ID;
     let mut opacity: Option<u8> = None;
@@ -180,6 +250,13 @@ enum BlitComposite {
 }
 
 impl BlitComposite {
+    /// 把标识符解析为混合模式，支持 `source_over` / `add` / `screen` / `multiply` / `darken` / `lighten` / `difference` 及其别名。
+    ///
+    /// # 参数
+    /// - `name`: 混合模式标识符文本。
+    ///
+    /// # 返回值
+    /// 匹配的 `BlitComposite`；未知名称返回 `None`。
     fn from_ident(name: &str) -> Option<Self> {
         Some(match name {
             "source_over" | "source-over" | "sourceover" => Self::SourceOver,
@@ -193,6 +270,10 @@ impl BlitComposite {
         })
     }
 
+    /// 生成对应 `CompositeMode` 变体的路径 token 流。
+    ///
+    /// # 返回值
+    /// `::ecsui::render::command::CompositeMode` 对应变体的 token 流。
     fn tokens(self) -> TokenStream {
         match self {
             Self::SourceOver => quote!(::ecsui::render::command::CompositeMode::SourceOver),
@@ -206,6 +287,16 @@ impl BlitComposite {
     }
 }
 
+/// 解析 `blit` 语句的 `radius` 与 `composite` 选项。
+///
+/// # 参数
+/// - `input`: 待解析的 token 流，直到分号或流结束。
+///
+/// # 返回值
+/// `(radius, composite)`，未指定时 `radius` 为 `0`、`composite` 为 `SourceOver`。
+///
+/// # 错误
+/// 选项名未知或混合模式名称无法识别时返回错误。
 fn parse_blit_options(input: ParseStream) -> syn::Result<(i32, BlitComposite)> {
     let mut radius = 0;
     let mut composite = BlitComposite::SourceOver;
@@ -236,6 +327,14 @@ fn parse_blit_options(input: ParseStream) -> syn::Result<(i32, BlitComposite)> {
     Ok((radius, composite))
 }
 
+/// 生成构造 `ecsui::types::Point` 的 token 流。
+///
+/// # 参数
+/// - `x`: Q24.8 横坐标原始值。
+/// - `y`: Q24.8 纵坐标原始值。
+///
+/// # 返回值
+/// 构造定点 `Point` 的 token 流。
 fn point(x: i32, y: i32) -> TokenStream {
     let (x, y) = (fixed(x), fixed(y));
     quote! { ::ecsui::types::Point { x: #x, y: #y } }
@@ -252,6 +351,16 @@ enum PathStep {
 }
 
 impl Parse for PathStep {
+    /// 解析单条路径命令（`M`/`L`/`Q`/`C`/`Z` 及对应数值参数）。
+    ///
+    /// # 参数
+    /// - `input`: 待解析的 token 流。
+    ///
+    /// # 返回值
+    /// 对应的 `PathStep`，坐标已按 Q24.8 量化。
+    ///
+    /// # 错误
+    /// 命令名未知或数值无法解析时返回错误。
     fn parse(input: ParseStream) -> syn::Result<Self> {
         let cmd: Ident = input.parse()?;
         let step = match cmd.to_string().as_str() {
@@ -283,6 +392,13 @@ impl Parse for PathStep {
     }
 }
 
+/// 把 `PathStep` 转为构造 `PathCmd` 的 token 流。
+///
+/// # 参数
+/// - `step`: 要转换的路径步骤。
+///
+/// # 返回值
+/// `::ecsui::render::path::PathCmd` 对应变体的 token 流。
 fn path_step_tokens(step: &PathStep) -> TokenStream {
     match step {
         PathStep::MoveTo(x, y) => {
@@ -313,12 +429,21 @@ struct PathMacroInput {
 }
 
 impl Parse for PathMacroInput {
+    /// 解析 `path!` 的输入，支持 token 形式与字符串字面量形式两种写法。
+    ///
+    /// # 参数
+    /// - `input`: 待解析的 token 流。
+    ///
+    /// # 返回值
+    /// 解析得到的步骤列表。
+    ///
+    /// # 错误
+    /// 路径语法无效，或字符串字面量后仍有额外 token 时返回错误。
     fn parse(input: ParseStream) -> syn::Result<Self> {
-        // Two equivalent entries: a token form `M 4 12 L 12 4 Z` for
-        // hand-authored constants, and a string-literal form
-        // `"M 4 12 L 12 4 Z"` for paths copy-pasted from SVG. Both
-        // share the same SvgLexer state machine by funneling the
-        // token form through `to_string()` first.
+        // 两种等价入口：token 形式 `M 4 12 L 12 4 Z` 用于手写常量，
+        // 字符串字面量形式 `"M 4 12 L 12 4 Z"` 用于从 SVG 复制粘贴的路径。
+        // 两者共用同一个 SvgLexer 状态机：token 形式先经 `to_string()`
+        // 转成字符串再走同一路径。
         let span = input.span();
         let src = if input.peek(syn::LitStr) {
             let lit: syn::LitStr = input.parse()?;
@@ -338,9 +463,8 @@ impl Parse for PathMacroInput {
     }
 }
 
-/// State machine per SVG 1.1 §8.3: current point + subpath start (for
-/// Z restoring current point). S/T smooth-shorthand state slots are
-/// not tracked — D2=B scope skips that shorthand.
+/// 按 SVG 1.1 §8.3 的状态机解析路径字符串：跟踪当前点与子路径起点
+/// （供 Z 恢复当前点）。不跟踪 S/T 平滑简写状态——D2=B 范围跳过该简写。
 fn parse_svg_path_string(svg: &str, span: proc_macro2::Span) -> syn::Result<Vec<PathStep>> {
     let mut lex = SvgLexer { src: svg, pos: 0 };
     let mut steps = Vec::new();
@@ -372,8 +496,8 @@ fn parse_svg_path_string(svg: &str, span: proc_macro2::Span) -> syn::Result<Vec<
                         "number after Z is not allowed; start a new subpath with M/m",
                     ));
                 }
-                // SVG §8.3.2 implicit repeat: after M/m the next coord
-                // pairs are treated as L/l, others repeat themselves.
+                // SVG §8.3.2 隐式重复：M/m 之后的下一组坐标按 L/l 处理，
+                // 其它命令则重复自身。
                 match prev {
                     'M' => 'L',
                     'm' => 'l',
@@ -532,6 +656,7 @@ struct SvgLexer<'a> {
 }
 
 impl<'a> SvgLexer<'a> {
+    /// 跳过空白字符与逗号。
     fn skip_ws(&mut self) {
         let bytes = self.src.as_bytes();
         while self.pos < bytes.len() {
@@ -544,6 +669,10 @@ impl<'a> SvgLexer<'a> {
         }
     }
 
+    /// 读取下一个路径命令字符（ASCII 字母）。
+    ///
+    /// # 返回值
+    /// 命令字符；当前位置不是字母时返回 `None`。
     fn try_cmd(&mut self) -> Option<char> {
         self.skip_ws();
         let bytes = self.src.as_bytes();
@@ -556,6 +685,16 @@ impl<'a> SvgLexer<'a> {
         }
     }
 
+    /// 从当前位置读取一个数值。
+    ///
+    /// # 参数
+    /// - `span`: 出错时附带的源码位置。
+    ///
+    /// # 返回值
+    /// 解析出的 `f64` 数值。
+    ///
+    /// # 错误
+    /// 当前位置不是数字字面量或无法解析为 `f64` 时返回错误。
     fn num(&mut self, span: proc_macro2::Span) -> syn::Result<f64> {
         self.skip_ws();
         let bytes = self.src.as_bytes();
@@ -563,8 +702,8 @@ impl<'a> SvgLexer<'a> {
         let mut i = start;
         if i < bytes.len() && (bytes[i] == b'-' || bytes[i] == b'+') {
             i += 1;
-            // bare-token form stringifies a unary minus as "- 2"; skip
-            // the whitespace so we still see a number after the sign.
+            // 裸 token 形式会把一元负号字符串化为 "- 2"；跳过
+            // 符号后的空白，确保仍能读到数字。
             while i < bytes.len() && bytes[i].is_ascii_whitespace() {
                 i += 1;
             }
@@ -602,6 +741,16 @@ impl<'a> SvgLexer<'a> {
             .map_err(|_| svg_err_with_offset(span, self, start, &format!("bad number `{slice}`")))
     }
 
+    /// 读取一个 SVG 弧线标志位（`0` 或 `1`）。
+    ///
+    /// # 参数
+    /// - `span`: 出错时附带的源码位置。
+    ///
+    /// # 返回值
+    /// 标志为 `1` 时返回 `true`，为 `0` 时返回 `false`。
+    ///
+    /// # 错误
+    /// 当前位置不是 `0`/`1` 时返回错误。
     fn flag(&mut self, span: proc_macro2::Span) -> syn::Result<bool> {
         self.skip_ws();
         let bytes = self.src.as_bytes();
@@ -616,9 +765,9 @@ impl<'a> SvgLexer<'a> {
     }
 }
 
-/// SVG 1.1 Appendix B.2.4 endpoint → center conversion + cubic-Bezier
-/// approximation, ≤90° per segment with handle = (4/3)·tan(θ/4).
-/// Path::arc proves the math at 0.027% / segment.
+/// SVG 1.1 附录 B.2.4 的端点→圆心换算与三次贝塞尔近似，
+/// 每段不超过 90°，控制柄 = (4/3)·tan(θ/4)。
+/// `Path::arc` 以每段 0.027% 的误差验证了该数学推导。
 #[allow(clippy::too_many_arguments)]
 fn emit_arc(
     steps: &mut Vec<PathStep>,
@@ -714,7 +863,7 @@ fn emit_arc(
             let py = uy * ry;
             (cos_p * px - sin_p * py + cx, sin_p * px + cos_p * py + cy)
         };
-        let (_, _) = map(p0x_unit, p0y_unit); // p0 already emitted via previous cur/MoveTo
+        let (_, _) = map(p0x_unit, p0y_unit); // p0 已由前一条 cur/MoveTo 发出
         let (c1x, c1y) = map(p1x_unit, p1y_unit);
         let (c2x, c2y) = map(p2x_unit, p2y_unit);
         let (ex, ey) = map(p3x_unit, p3y_unit);
@@ -730,10 +879,29 @@ fn emit_arc(
     }
 }
 
+/// 构造带当前偏移量的 SVG 路径解析错误。
+///
+/// # 参数
+/// - `span`: 错误附着的源码位置。
+/// - `lex`: 当前词法分析器状态。
+/// - `msg`: 错误描述。
+///
+/// # 返回值
+/// 带位置与上下文的 `syn::Error`。
 fn svg_err(span: proc_macro2::Span, lex: &SvgLexer, msg: &str) -> syn::Error {
     svg_err_with_offset(span, lex, lex.pos, msg)
 }
 
+/// 构造带指定偏移量与邻近片段上下文的 SVG 路径解析错误。
+///
+/// # 参数
+/// - `span`: 错误附着的源码位置。
+/// - `lex`: 当前词法分析器状态，用于截取邻近文本。
+/// - `at`: 出错处的字节偏移。
+/// - `msg`: 错误描述。
+///
+/// # 返回值
+/// 带偏移量与上下文的 `syn::Error`。
 fn svg_err_with_offset(
     span: proc_macro2::Span,
     lex: &SvgLexer,
@@ -746,6 +914,13 @@ fn svg_err_with_offset(
     syn::Error::new(span, format!("svg path: {msg} at offset {at} near `{ctx}`"))
 }
 
+/// 展开 `path!` 宏，生成 `Path::from_static` 表达式。
+///
+/// # 参数
+/// - `input`: `path!` 的 token 流输入。
+///
+/// # 返回值
+/// 生成路径常量的 token 流；解析失败时返回编译错误 token。
 pub fn expand_path(input: TokenStream) -> TokenStream {
     let parsed = match parse2::<PathMacroInput>(input) {
         Ok(p) => p,
@@ -850,6 +1025,16 @@ enum SceneStmt {
 }
 
 impl Parse for SceneStmt {
+    /// 解析单条场景语句（`rect`/`border`/`line`/`arc`/`fill_path`/`stroke_path`/`push_clip`/`pop_clip`/`blit`/`group`/`endgroup`）。
+    ///
+    /// # 参数
+    /// - `input`: 待解析的 token 流。
+    ///
+    /// # 返回值
+    /// 对应的 `SceneStmt`，几何数值按 Q24.8、颜色与透明度按 `u8` 存储。
+    ///
+    /// # 错误
+    /// 语句名未知、选项未知或数值解析失败时返回错误。
     fn parse(input: ParseStream) -> syn::Result<Self> {
         let kind: Ident = input.parse()?;
         let stmt = match kind.to_string().as_str() {
@@ -1025,6 +1210,16 @@ struct SceneInput {
 }
 
 impl Parse for SceneInput {
+    /// 解析以分号分隔的场景语句列表。
+    ///
+    /// # 参数
+    /// - `input`: 待解析的 token 流。
+    ///
+    /// # 返回值
+    /// 解析得到的 `SceneInput`。
+    ///
+    /// # 错误
+    /// 语句语法无效时返回错误。
     fn parse(input: ParseStream) -> syn::Result<Self> {
         Ok(Self {
             stmts: Punctuated::parse_terminated(input)?,
@@ -1032,15 +1227,35 @@ impl Parse for SceneInput {
     }
 }
 
+/// 生成构造 `ecsui::types::Color` 的 token 流。
+///
+/// # 参数
+/// - `r`: 红色通道。
+/// - `g`: 绿色通道。
+/// - `b`: 蓝色通道。
+/// - `a`: alpha 通道。
+///
+/// # 返回值
+/// 构造 `Color` 的 token 流。
 fn color_tokens(r: u8, g: u8, b: u8, a: u8) -> TokenStream {
     quote! { ::ecsui::types::Color { r: #r, g: #g, b: #b, a: #a } }
 }
 
+/// 生成构造 `ecsui::render::scene::EcsxColor` 的 token 流。
+///
+/// # 参数
+/// - `r`: 红色通道。
+/// - `g`: 绿色通道。
+/// - `b`: 蓝色通道。
+/// - `a`: alpha 通道。
+///
+/// # 返回值
+/// 构造 `EcsxColor` 的 token 流。
 fn ecsx_color_tokens(r: u8, g: u8, b: u8, a: u8) -> TokenStream {
     quote! { ::ecsui::render::scene::EcsxColor { r: #r, g: #g, b: #b, a: #a } }
 }
 
-// ---- Paint expression (solid color or gradient) ----
+// ---- Paint 表达式（纯色或渐变） ----
 
 enum PaintExpr {
     Solid(u8, u8, u8, u8),
@@ -1079,10 +1294,30 @@ enum GradientUnitsNode {
     ObjectBoundingBox,
 }
 
+/// 解析带可选负号的浮点或整数字面量。
+///
+/// # 参数
+/// - `input`: 待解析的 token 流。
+///
+/// # 返回值
+/// 解析出的 `f64` 值。
+///
+/// # 错误
+/// 字面量非法时返回错误。
 fn parse_f64(input: ParseStream) -> syn::Result<f64> {
     parse_signed_f64(input)
 }
 
+/// 解析四个 `u8` 组成的 RGBA 颜色。
+///
+/// # 参数
+/// - `input`: 待解析的 token 流。
+///
+/// # 返回值
+/// `(r, g, b, a)` 四元组。
+///
+/// # 错误
+/// 任一通道不是合法 `u8` 时返回错误。
 fn parse_rgba(input: ParseStream) -> syn::Result<(u8, u8, u8, u8)> {
     Ok((
         raw_byte(input)?,
@@ -1092,6 +1327,16 @@ fn parse_rgba(input: ParseStream) -> syn::Result<(u8, u8, u8, u8)> {
     ))
 }
 
+/// 解析方括号内的渐变停靠点列表，每项为偏移量加 RGBA 颜色。
+///
+/// # 参数
+/// - `input`: 停靠点 token 流，直到右方括号或流结束。
+///
+/// # 返回值
+/// 每个元素为 `(offset, r, g, b, a)` 的停靠点列表。
+///
+/// # 错误
+/// 偏移量或颜色通道无法解析时返回错误。
 #[allow(clippy::type_complexity)]
 fn parse_gradient_stops(input: ParseStream) -> syn::Result<Vec<(f64, u8, u8, u8, u8)>> {
     let mut stops = Vec::new();
@@ -1103,6 +1348,16 @@ fn parse_gradient_stops(input: ParseStream) -> syn::Result<Vec<(f64, u8, u8, u8,
     Ok(stops)
 }
 
+/// 解析渐变扩展模式关键字（`pad` / `reflect` / `repeat`）。
+///
+/// # 参数
+/// - `input`: 待解析的 token 流。
+///
+/// # 返回值
+/// 对应的 `SpreadModeNode`。
+///
+/// # 错误
+/// 关键字未知时返回错误。
 fn parse_spread_mode(input: ParseStream) -> syn::Result<SpreadModeNode> {
     let kw: Ident = input.parse()?;
     match kw.to_string().as_str() {
@@ -1116,6 +1371,16 @@ fn parse_spread_mode(input: ParseStream) -> syn::Result<SpreadModeNode> {
     }
 }
 
+/// 解析渐变坐标单位关键字（`user_space` / `object_bbox`）。
+///
+/// # 参数
+/// - `input`: 待解析的 token 流。
+///
+/// # 返回值
+/// 对应的 `GradientUnitsNode`。
+///
+/// # 错误
+/// 关键字未知时返回错误。
 fn parse_gradient_units(input: ParseStream) -> syn::Result<GradientUnitsNode> {
     let kw: Ident = input.parse()?;
     match kw.to_string().as_str() {
@@ -1128,6 +1393,16 @@ fn parse_gradient_units(input: ParseStream) -> syn::Result<GradientUnitsNode> {
     }
 }
 
+/// 解析绘制表达式：大括号内的线性/径向渐变，或直接给出的 RGBA 纯色。
+///
+/// # 参数
+/// - `input`: 待解析的 token 流。
+///
+/// # 返回值
+/// 对应的 `PaintExpr`。
+///
+/// # 错误
+/// 渐变种类或选项未知、数值无法解析时返回错误。
 fn parse_paint_expr(input: ParseStream) -> syn::Result<PaintExpr> {
     if input.peek(syn::token::Brace) {
         let body;
@@ -1225,6 +1500,13 @@ fn parse_paint_expr(input: ParseStream) -> syn::Result<PaintExpr> {
     }
 }
 
+/// 生成对应 `SpreadMode` 变体的路径 token 流。
+///
+/// # 参数
+/// - `s`: 渐变扩展模式。
+///
+/// # 返回值
+/// `::ecsui::render::scene::SpreadMode` 对应变体的 token 流。
 fn spread_tokens(s: SpreadModeNode) -> TokenStream {
     match s {
         SpreadModeNode::Pad => quote! { ::ecsui::render::scene::SpreadMode::Pad },
@@ -1233,6 +1515,13 @@ fn spread_tokens(s: SpreadModeNode) -> TokenStream {
     }
 }
 
+/// 生成对应 `GradientUnits` 变体的路径 token 流。
+///
+/// # 参数
+/// - `u`: 渐变坐标单位。
+///
+/// # 返回值
+/// `::ecsui::render::scene::GradientUnits` 对应变体的 token 流。
 fn units_tokens(u: GradientUnitsNode) -> TokenStream {
     match u {
         GradientUnitsNode::UserSpaceOnUse => {
@@ -1244,6 +1533,13 @@ fn units_tokens(u: GradientUnitsNode) -> TokenStream {
     }
 }
 
+/// 把渐变停靠点列表转为构造 `GradientStop` 的 token 列表。
+///
+/// # 参数
+/// - `stops`: 每个元素为 `(offset, r, g, b, a)` 的停靠点列表，偏移量在 `0.0..=1.0`。
+///
+/// # 返回值
+/// 每个停靠点对应的 `GradientStop` token 流列表，偏移量按 Q24.8 量化。
 fn stop_tokens(stops: &[(f64, u8, u8, u8, u8)]) -> Vec<TokenStream> {
     stops
         .iter()
@@ -1259,6 +1555,13 @@ fn stop_tokens(stops: &[(f64, u8, u8, u8, u8)]) -> Vec<TokenStream> {
         .collect()
 }
 
+/// 把 `PaintExpr` 转为构造 `Paint` 的 token 流，渐变坐标按 Q24.8 量化。
+///
+/// # 参数
+/// - `p`: 要转换的绘制表达式。
+///
+/// # 返回值
+/// 构造 `::ecsui::render::scene::Paint` 的 token 流。
 fn paint_expr_tokens(p: &PaintExpr) -> TokenStream {
     match p {
         PaintExpr::Solid(r, g, b, a) => {
@@ -1352,6 +1655,16 @@ enum LineJoinNode {
     Bevel,
 }
 
+/// 解析填充规则关键字（`evenodd` / `nonzero`）。
+///
+/// # 参数
+/// - `input`: 待解析的 token 流。
+///
+/// # 返回值
+/// 对应的 `FillRuleNode`。
+///
+/// # 错误
+/// 关键字未知时返回错误。
 fn parse_fill_rule(input: ParseStream) -> syn::Result<FillRuleNode> {
     let kw: Ident = input.parse()?;
     match kw.to_string().as_str() {
@@ -1364,6 +1677,16 @@ fn parse_fill_rule(input: ParseStream) -> syn::Result<FillRuleNode> {
     }
 }
 
+/// 解析线帽关键字（`butt` / `round` / `square`）。
+///
+/// # 参数
+/// - `input`: 待解析的 token 流。
+///
+/// # 返回值
+/// 对应的 `LineCapNode`。
+///
+/// # 错误
+/// 关键字未知时返回错误。
 fn parse_line_cap(input: ParseStream) -> syn::Result<LineCapNode> {
     let kw: Ident = input.parse()?;
     match kw.to_string().as_str() {
@@ -1377,6 +1700,16 @@ fn parse_line_cap(input: ParseStream) -> syn::Result<LineCapNode> {
     }
 }
 
+/// 解析线段连接关键字（`miter` / `round` / `bevel`）。
+///
+/// # 参数
+/// - `input`: 待解析的 token 流。
+///
+/// # 返回值
+/// 对应的 `LineJoinNode`。
+///
+/// # 错误
+/// 关键字未知时返回错误。
 fn parse_line_join(input: ParseStream) -> syn::Result<LineJoinNode> {
     let kw: Ident = input.parse()?;
     match kw.to_string().as_str() {
@@ -1390,6 +1723,13 @@ fn parse_line_join(input: ParseStream) -> syn::Result<LineJoinNode> {
     }
 }
 
+/// 生成对应 `FillRule` 变体的路径 token 流。
+///
+/// # 参数
+/// - `f`: 填充规则节点。
+///
+/// # 返回值
+/// `::ecsui::render::raster::FillRule` 对应变体的 token 流。
 fn fill_rule_tokens(f: FillRuleNode) -> TokenStream {
     match f {
         FillRuleNode::EvenOdd => {
@@ -1401,6 +1741,13 @@ fn fill_rule_tokens(f: FillRuleNode) -> TokenStream {
     }
 }
 
+/// 生成对应 `LineCap` 变体的路径 token 流。
+///
+/// # 参数
+/// - `c`: 线帽节点。
+///
+/// # 返回值
+/// `::ecsui::render::scene::LineCap` 对应变体的 token 流。
 fn line_cap_tokens(c: LineCapNode) -> TokenStream {
     match c {
         LineCapNode::Butt => quote! { ::ecsui::render::scene::LineCap::Butt },
@@ -1409,6 +1756,13 @@ fn line_cap_tokens(c: LineCapNode) -> TokenStream {
     }
 }
 
+/// 生成对应 `LineJoin` 变体的路径 token 流。
+///
+/// # 参数
+/// - `j`: 线段连接节点。
+///
+/// # 返回值
+/// `::ecsui::render::scene::LineJoin` 对应变体的 token 流。
 fn line_join_tokens(j: LineJoinNode) -> TokenStream {
     match j {
         LineJoinNode::Miter => quote! { ::ecsui::render::scene::LineJoin::Miter },
@@ -1417,6 +1771,16 @@ fn line_join_tokens(j: LineJoinNode) -> TokenStream {
     }
 }
 
+/// 解析大括号包裹、以分号分隔的路径步骤列表。
+///
+/// # 参数
+/// - `input`: 待解析的 token 流，首个 token 应为 `{`。
+///
+/// # 返回值
+/// 解析得到的路径步骤列表。
+///
+/// # 错误
+/// 大括号缺失或某条路径命令非法时返回错误。
 fn parse_path_steps_block(input: ParseStream) -> syn::Result<Vec<PathStep>> {
     let body;
     syn::braced!(body in input);
@@ -1424,6 +1788,13 @@ fn parse_path_steps_block(input: ParseStream) -> syn::Result<Vec<PathStep>> {
     Ok(punct.into_iter().collect())
 }
 
+/// 把 `SceneStmt` 转为构造 `SceneOp` 的 token 流，所有几何数值按 Q24.8 量化。
+///
+/// # 参数
+/// - `stmt`: 要转换的场景语句。
+///
+/// # 返回值
+/// 构造 `::ecsui::render::scene::SceneOp` 的 token 流。
 fn scene_stmt_tokens(stmt: &SceneStmt) -> TokenStream {
     match stmt {
         SceneStmt::Rect {
@@ -1679,6 +2050,13 @@ fn scene_stmt_tokens(stmt: &SceneStmt) -> TokenStream {
     }
 }
 
+/// 展开 `scene!` 宏，生成 `SceneOp` 静态切片表达式。
+///
+/// # 参数
+/// - `input`: `scene!` 的 token 流输入。
+///
+/// # 返回值
+/// 生成 `&[SceneOp]` 的 token 流；解析失败时返回编译错误 token。
 pub fn expand_scene(input: TokenStream) -> TokenStream {
     let parsed = match parse2::<SceneInput>(input) {
         Ok(p) => p,

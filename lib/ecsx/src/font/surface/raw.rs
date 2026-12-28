@@ -6,6 +6,15 @@ use crate::{
 };
 
 impl GlyphSurfaceRecord {
+    /// 将记录绑定到原始（未编码）字形存储，要求记录不引用 `CODINGS` 区段。
+    ///
+    /// # 参数
+    /// - `media`: 已验证的媒体负载
+    /// - `map`: 待绑定的字形映射
+    ///
+    /// # 返回值
+    /// 绑定成功的 `RawGlyphs`；若记录带编码区段、区段无效、映射不匹配、
+    /// 布局非 alpha 或存储数据无效则返回对应错误。
     pub(crate) fn raw_glyphs<'map, 'data>(
         self,
         media: MediaPayload<'data>,
@@ -48,6 +57,13 @@ impl GlyphSurfaceRecord {
             .map_err(GlyphSurfaceRecordError::Storage)
     }
 
+    /// 校验记录的打包方式与尺寸是否和给定字形映射一致。
+    ///
+    /// # 参数
+    /// - `map`: 待校验的字形映射
+    ///
+    /// # 返回值
+    /// 一致时返回 `Ok(())`，否则返回 `GlyphSurfaceRecordError::RasterMapMismatch`。
     pub(super) fn validate_map(self, map: GlyphMap<'_>) -> Result<(), GlyphSurfaceRecordError> {
         let extent = match map.packing() {
             GlyphPacking::GlyphMajor => map.cell_extent().expect("fixed cell map"),

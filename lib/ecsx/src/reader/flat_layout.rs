@@ -5,7 +5,7 @@ use crate::ColorFormat;
 use crate::header::{FLAT_HEADER_LEN, FlatHeader};
 use crate::payload::image::ImageMeta;
 
-/// Checked FLAT geometry and file-relative plane ranges, without pixel storage.
+/// 经过校验的 FLAT 几何信息与文件相对平面范围，不含像素存储。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FlatImageLayout {
     pub(crate) meta: ImageMeta,
@@ -14,6 +14,16 @@ pub struct FlatImageLayout {
 }
 
 impl FlatImageLayout {
+    /// 从 FLAT 头部推导并校验布局与各平面范围。
+    ///
+    /// # 参数
+    /// - `header`: 已解析的 FLAT 文件头部
+    ///
+    /// # 返回值
+    /// 校验通过的 FLAT 图像布局。
+    ///
+    /// # 错误
+    /// 颜色格式未知、尺寸或步长溢出、步长小于最小值时返回对应错误。
     pub(super) fn from_header(header: FlatHeader) -> Result<Self, ReadError> {
         let format = ColorFormat::from_u8(header.color_format)
             .ok_or(ReadError::UnknownColorFormat(header.color_format))?;
@@ -53,24 +63,31 @@ impl FlatImageLayout {
         })
     }
 
+    /// 返回图像宽度（像素）。
     pub const fn width(self) -> u32 {
         self.meta.width
     }
+    /// 返回图像高度（像素）。
     pub const fn height(self) -> u32 {
         self.meta.height
     }
+    /// 返回每行字节数（步长）。
     pub const fn stride(self) -> u32 {
         self.meta.stride
     }
+    /// 返回像素颜色格式。
     pub const fn format(self) -> ColorFormat {
         self.meta.format
     }
+    /// 返回主平面在文件中的字节范围。
     pub fn main_range(self) -> Range<usize> {
         FLAT_HEADER_LEN..self.main_end
     }
+    /// 返回附加平面在文件中的字节范围；没有附加平面时返回 `None`。
     pub fn extra_range(self) -> Option<Range<usize>> {
         (self.main_end != self.logical_len).then_some(self.main_end..self.logical_len)
     }
+    /// 返回文件逻辑长度（头部加主平面与附加平面）。
     pub const fn logical_len(self) -> usize {
         self.logical_len
     }

@@ -14,9 +14,10 @@ enum Phase {
     Done,
 }
 
-/// Validates table association and exact DATA partition coverage without reading DATA bytes.
+/// 在不读取 DATA 字节的情况下校验表关联与精确的 DATA 分区覆盖。
 ///
-/// Read nonempty prefixes of `read_range()` and pass them to `accept`. Ranges are payload-relative and revisit directory records. The source must provide one immutable version. Successful completion does not establish metadata or DATA checksum validity; those checks remain separate.
+/// 读取 `read_range()` 的非空前缀并传给 `accept`。范围相对负载，且会重访目录记录。
+/// 源必须提供同一个不可变版本。成功完成并不确立元数据或 DATA 校验和有效；这些检查保持独立。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MediaIntegrityScan {
     sections: SectionScan,
@@ -31,6 +32,7 @@ pub struct MediaIntegrityScan {
 }
 
 impl MediaIntegrityScan {
+    /// 为给定布局创建完整性扫描器。
     pub(crate) fn new(layout: MediaLayout) -> Result<Self, MediaPayloadError> {
         let mut scan = Self {
             sections: layout.sections(),
@@ -49,6 +51,7 @@ impl MediaIntegrityScan {
         Ok(scan)
     }
 
+    /// 返回下一段待提供的负载相对字节范围；完成时返回 `None`。
     pub fn read_range(&self) -> Option<Range<usize>> {
         let mut range = match self.phase {
             Phase::Discover | Phase::Sections => self.sections.record_range()?,
@@ -63,7 +66,7 @@ impl MediaIntegrityScan {
         Some(range)
     }
 
-    /// Invalid windows and rejected records do not change scan state. An incomplete record is retained in fixed storage until its remaining bytes arrive.
+    /// 无效窗口与被拒绝的记录不改变扫描状态。未完成的记录保留在固定存储中，直到剩余字节到达。
     pub fn accept(&mut self, bytes: &[u8]) -> Result<(), MediaPayloadError> {
         let range = self
             .read_range()
@@ -82,7 +85,7 @@ impl MediaIntegrityScan {
         Ok(())
     }
 
-    /// Return the validated INTEGRITY descriptor, or `None` for whole-DATA integrity. Reject incomplete scans.
+    /// 返回已校验的 INTEGRITY 描述符；整段 DATA 完整性返回 `None`。拒绝未完成的扫描。
     pub fn finish(self) -> Result<Option<MediaSectionDescriptor>, MediaPayloadError> {
         if self.phase != Phase::Done {
             return Err(MediaPayloadError::InvalidDataRange);
@@ -90,6 +93,7 @@ impl MediaIntegrityScan {
         Ok(self.table)
     }
 
+    /// 完成累积记录并按当前阶段推进状态机。
     fn complete_record(&mut self) -> Result<(), MediaPayloadError> {
         match self.phase {
             Phase::Discover | Phase::Sections => {
@@ -134,6 +138,7 @@ impl MediaIntegrityScan {
         Ok(())
     }
 
+    /// 目录读取结束后校验完整性表关联并进入记录扫描阶段。
     fn discovered(&mut self) -> Result<(), MediaPayloadError> {
         let layout = self.sections.layout();
         check_table(
@@ -153,6 +158,7 @@ impl MediaIntegrityScan {
         Ok(())
     }
 
+    /// 进入下一个完整性分区记录，缺少记录时报告覆盖不完整。
     fn next_partition(&mut self) -> Result<(), MediaPayloadError> {
         if self.records.as_ref().unwrap().record_range().is_none() {
             return Err(MediaPayloadError::Integrity(
@@ -165,11 +171,12 @@ impl MediaIntegrityScan {
         Ok(())
     }
 
+    /// 查找下一个非空 DATA 区段，否则结束或报告多余记录。
     fn next_section(&mut self) {
         if self.sections.record_range().is_some() {
             self.phase = Phase::Sections;
         } else if self.records.as_ref().unwrap().record_range().is_some() {
-            // Any remaining nonempty range lies outside the declared DATA coverage.
+            // 任何剩余的非空范围都位于声明的 DATA 覆盖之外。
             self.cursor = self.end;
             self.phase = Phase::Records;
         } else {

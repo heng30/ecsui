@@ -5,6 +5,7 @@ use crate::{
 };
 use alloc::{vec, vec::Vec};
 
+/// 验证所有选择编码形式与空间相交结果一致，且探测次数不超过工作上界。
 #[test]
 fn all_selection_forms_match_spatial_intersections_and_stay_within_probe_bounds() {
     let grid = TileGrid::new(97, 51, 3, 2).unwrap();
@@ -51,6 +52,7 @@ fn all_selection_forms_match_spatial_intersections_and_stay_within_probe_bounds(
     }
 }
 
+/// 验证极端全量网格与稀疏网格通过跳过而不展开单元或空行。
 #[test]
 fn extreme_full_and_sparse_grids_jump_without_expanding_cells_or_empty_rows() {
     let grid = TileGrid::new(u32::MAX, 1, 1, 1).unwrap();
@@ -82,6 +84,7 @@ fn extreme_full_and_sparse_grids_jump_without_expanding_cells_or_empty_rows() {
     assert_eq!(cursor.probes, 0);
 }
 
+/// 验证平面单元保留各自的坐标与精确数据范围，并检查越界与空区域查询。
 #[test]
 fn planar_units_keep_their_own_coordinates_and_exact_data_ranges() {
     let surface = SurfaceDescriptor::new(

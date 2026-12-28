@@ -6,7 +6,11 @@ use crate::module::{ModuleReadError, ModuleRef};
 use crate::{ChunkFlags, ChunkId, ChunkType};
 
 impl<'a> DocumentChunkRef<'a> {
-    /// Returns this chunk as a zero-copy `MODULE` view.
+    /// 将该分块作为零拷贝的 `MODULE` 视图返回。
+    ///
+    /// # 返回值
+    /// 非 `MODULE` 分块返回 `Ok(None)`；`MODULE` 分块在负载可解析为合法
+    /// 模块时返回 `Ok(Some)`，负载缺失或模块头部损坏时返回 `Err`。
     pub fn module(&self) -> Result<Option<ModuleRef<'a>>, ModuleReadError> {
         if self.chunk_type() != ChunkType::MODULE {
             return Ok(None);
@@ -28,12 +32,19 @@ impl<'a> DocumentChunkRef<'a> {
 }
 
 impl Document<'_> {
-    /// Appends one checked `MODULE` (`MRVM`) payload with no chunk flags.
+    /// 追加一个已校验的 `MODULE`（`MRVM`）负载，不设置分块标志。
     pub fn push_module(&mut self, bytes: Vec<u8>) -> Result<ChunkId, EditError> {
         self.push_module_with_flags(bytes, ChunkFlags::NONE)
     }
 
-    /// Appends one checked `MODULE` (`MRVM`) payload with explicit chunk flags.
+    /// 追加一个已校验的 `MODULE`（`MRVM`）负载，并指定分块标志。
+    ///
+    /// # 参数
+    /// - `bytes`: 完整的模块负载字节，需通过 `ModuleRef::open` 校验
+    /// - `flags`: 分块标志
+    ///
+    /// # 错误
+    /// 结构校验失败时返回 `EditError::InvalidModule`。
     pub fn push_module_with_flags(
         &mut self,
         bytes: Vec<u8>,

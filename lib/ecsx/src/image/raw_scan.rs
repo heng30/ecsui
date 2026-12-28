@@ -14,6 +14,7 @@ pub(super) struct RawSections<T> {
 }
 
 impl<T> Default for RawSections<T> {
+    /// 返回所有区段槽位均为空的状态。
     fn default() -> Self {
         Self {
             surface: None,
@@ -25,6 +26,7 @@ impl<T> Default for RawSections<T> {
 }
 
 impl<T> RawSections<T> {
+    /// 将区段描述符登记到对应槽位；拒绝不应出现的区段、未知必选区段、重复区段以及非必选区段。
     pub fn accept(
         &mut self,
         value: T,
@@ -68,9 +70,9 @@ enum Phase {
     Done,
 }
 
-/// Bounded RAW metadata scan sharing the slice reader's typed validation.
+/// 有界的 RAW 元数据扫描器，复用切片读取器的类型化校验。
 ///
-/// Feed nonempty prefixes of `read_range()` into `accept`. Ranges are payload-relative and may move backwards. This scan does not read DATA, color entries or verify checksums; the common metadata and integrity scans remain required.
+/// 将 `read_range()` 返回范围的非空前缀依次传入 `accept`。范围相对于负载且可能向后移动。该扫描器不读取 DATA、颜色表条目，也不验证校验和；仍需要通用的元数据与完整性扫描。
 pub struct RawImageScan {
     directory: SectionScan,
     sections: RawSections<MediaSectionDescriptor>,
@@ -83,6 +85,7 @@ pub struct RawImageScan {
 }
 
 impl RawImageScan {
+    /// 根据媒体布局与负载起始偏移创建扫描器，从目录区段开始扫描。
     pub fn new(layout: MediaLayout, payload_offset: u32) -> Self {
         Self {
             directory: layout.sections(),
@@ -96,6 +99,7 @@ impl RawImageScan {
         }
     }
 
+    /// 返回当前阶段下一段待读取的负载相对字节范围，扫描完成时返回 `None`。
     pub fn read_range(&self) -> Option<Range<usize>> {
         let mut range = match self.phase {
             Phase::Directory => self.directory.record_range()?,
@@ -107,6 +111,7 @@ impl RawImageScan {
         Some(range)
     }
 
+    /// 接收当前读取范围的非空前缀并推进扫描状态，数据违反格式约束时返回错误。
     pub fn accept(&mut self, bytes: &[u8]) -> Result<(), RawImageViewError> {
         let requested = self.read_range().ok_or(RawImageViewError::Media(
             MediaPayloadError::InvalidDataRange,
@@ -173,7 +178,7 @@ impl RawImageScan {
         Ok(())
     }
 
-    /// Finish typed metadata checks. This does not establish DATA checksum validity.
+    /// 完成类型化元数据校验，但不建立 DATA 校验和的有效性。
     pub fn finish(&self) -> Result<RawImageLayout<'_>, RawImageViewError> {
         if self.phase != Phase::Done {
             return Err(RawImageViewError::Media(
@@ -195,11 +200,12 @@ impl RawImageScan {
         )
     }
 
+    /// 返回 DATA 区段在负载内的字节范围；目录尚未提供 DATA 区段时返回 `None`。
     pub fn data_range(&self) -> Option<Range<usize>> {
         self.sections.data.map(range)
     }
 
-    /// Returns the payload-relative color-table range after metadata validation. Use `finish` to validate plane storage.
+    /// 元数据校验通过后返回负载相对的颜色表范围。使用 `finish` 校验平面存储。
     pub fn color_table_range(&self) -> Option<Range<usize>> {
         if self.phase != Phase::Done {
             return None;
@@ -208,10 +214,12 @@ impl RawImageScan {
     }
 }
 
+/// 将区段描述符的偏移与大小转换为负载内字节范围。
 fn range(section: MediaSectionDescriptor) -> Range<usize> {
     section.offset() as usize..(section.offset() as usize + section.size() as usize)
 }
 
+/// 校验区段大小是否等于预期字节数，不匹配时返回 `SectionSizeMismatch`。
 fn check_size(section: MediaSectionDescriptor, expected: usize) -> Result<(), RawImageViewError> {
     let actual = section.size() as usize;
     if actual == expected {
@@ -234,6 +242,7 @@ mod tests {
     };
     use alloc::{vec, vec::Vec};
 
+    /// 验证分块喂入元数据窗口的结果与静态平面及颜色表校验一致。
     #[test]
     fn metadata_windows_match_static_plane_and_color_table_validation() {
         for layout in [

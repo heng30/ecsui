@@ -12,6 +12,16 @@ struct AnimateArgs {
 }
 
 impl Parse for AnimateArgs {
+    /// 解析 `#[animate]` 的参数列表，支持 `component = Name` 与裸 `export`。
+    ///
+    /// # 参数
+    /// - `input`: 属性参数的词法流，允许以逗号分隔的键值对
+    ///
+    /// # 返回值
+    /// 成功时返回包含 `component` 名称的 `AnimateArgs`。
+    ///
+    /// # 错误
+    /// 缺少 `component`、重复 `export`/`component` 或出现未知键时返回 `Err`。
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
         let mut component = None;
         let mut exported = false;
@@ -51,6 +61,17 @@ impl Parse for AnimateArgs {
     }
 }
 
+/// 展开 `#[animate]` 属性宏：校验函数签名、解析绑定参数并生成动画组件与系统代码。
+///
+/// # 参数
+/// - `attr`: 属性参数，必须包含 `component = MotionComponentName`
+/// - `item`: 被标注的函数项，必须是普通同步函数
+///
+/// # 返回值
+/// 成功时返回生成的 `TokenStream`。
+///
+/// # 错误
+/// 参数解析失败、函数签名不合法、绑定角色非法或生成组件与组件绑定重名时返回 `Err`。
 pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
     let args = syn::parse2::<AnimateArgs>(attr)?;
     let function = syn::parse2::<ItemFn>(item)?;
@@ -60,6 +81,16 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
     lower(function, args, bindings)
 }
 
+/// 校验被 `#[animate]` 标注的函数是否满足动画函数约束。
+///
+/// # 参数
+/// - `function`: 待校验的函数项
+///
+/// # 返回值
+/// 函数为普通、非泛型、无返回值的同步函数时返回 `Ok(())`。
+///
+/// # 错误
+/// 函数带 `const`、`async`、`unsafe`、ABI、泛型、可变参数或显式返回类型时返回对应位置的错误。
 fn validate_function(function: &ItemFn) -> syn::Result<()> {
     let signature = &function.sig;
     if let Some(token) = signature.constness {
@@ -101,6 +132,17 @@ fn validate_function(function: &ItemFn) -> syn::Result<()> {
     Ok(())
 }
 
+/// 检查组件绑定中是否通过 `component!(...)` 重复请求即将生成的动画组件。
+///
+/// # 参数
+/// - `motion_component`: 将生成的动画组件标识符
+/// - `bindings`: 已解析的参数绑定列表
+///
+/// # 返回值
+/// 没有绑定引用该组件时返回 `Ok(())`。
+///
+/// # 错误
+/// 任一组件绑定的类型与 `motion_component` 相同（按词法单元文本比较）时返回错误。
 fn reject_motion_component_alias(
     motion_component: &Ident,
     bindings: &[BindingSpec],
@@ -120,6 +162,18 @@ fn reject_motion_component_alias(
     Ok(())
 }
 
+/// 将 `#[animate]` 函数降低为动画组件、辅助函数与动画系统。
+///
+/// # 参数
+/// - `function`: 已校验的用户函数项
+/// - `args`: 属性参数，含生成的动画组件名
+/// - `bindings`: 已解析并校验的参数绑定
+///
+/// # 返回值
+/// 生成组件定义、`MotionComponent` 实现、用户函数体的辅助函数、动画顺序系统及 `system()` 构造函数的 `TokenStream`。
+///
+/// # 错误
+/// 函数属性分类失败，或辅助函数参数/实参无法按绑定角色降低时返回 `Err`。
 fn lower(
     function: ItemFn,
     args: AnimateArgs,
@@ -259,6 +313,16 @@ fn lower(
     })
 }
 
+/// 为生成的动画辅助函数构造单个绑定参数的类型声明。
+///
+/// # 参数
+/// - `binding`: 参数绑定描述
+///
+/// # 返回值
+/// 对应绑定角色的形参 `TokenStream`。
+///
+/// # 错误
+/// 组件绑定使用命令访问，或绑定角色在 `#[animate]` 中不可用时返回 `Err`。
 fn lower_helper_parameter(binding: &BindingSpec) -> syn::Result<TokenStream> {
     let name = &binding.name;
     match &binding.source {
@@ -292,6 +356,19 @@ fn lower_helper_parameter(binding: &BindingSpec) -> syn::Result<TokenStream> {
     }
 }
 
+/// 为生成的动画辅助函数调用构造单个实参表达式。
+///
+/// # 参数
+/// - `binding`: 参数绑定描述
+/// - `entity`: 当前实体标识符的变量名
+/// - `frame`: 当前动画帧变量的名字
+/// - `commands`: 延迟命令变量的名字
+///
+/// # 返回值
+/// 对应绑定角色在系统循环中取值的 `TokenStream`。
+///
+/// # 错误
+/// 绑定角色在 `#[animate]` 中不可用时返回 `Err`。
 fn lower_helper_argument(
     binding: &BindingSpec,
     entity: &Ident,
@@ -313,6 +390,13 @@ fn lower_helper_argument(
     }
 }
 
+/// 生成带混合调用点位置的内部标识符 `__ecsui_<name>`。
+///
+/// # 参数
+/// - `name`: 内部变量的基础名称
+///
+/// # 返回值
+/// 添加 `__ecsui_` 前缀且使用 `Span::mixed_site()` 的标识符。
 fn internal_ident(name: &str) -> Ident {
     format_ident!("__ecsui_{name}", span = Span::mixed_site())
 }
@@ -322,12 +406,24 @@ mod tests {
     use super::*;
     use quote::quote;
 
+    /// 调用 `expand` 并将成功展开结果转成字符串，失败时 panic。
+    ///
+    /// # 参数
+    /// - `attr`: 属性参数词法流
+    /// - `item`: 待展开的函数项词法流
+    ///
+    /// # 返回值
+    /// 展开后生成的 `TokenStream` 文本。
+    ///
+    /// # Panic
+    /// `expand` 返回错误时 panic。
     fn expand_ok(attr: TokenStream, item: TokenStream) -> String {
         expand(attr, item)
             .unwrap_or_else(|error| panic!("unexpected expansion error: {error}"))
             .to_string()
     }
 
+    /// 断言带类型化能力参数与组件绑定的动画会生成组件、系统及辅助函数，且不暴露 `&mut World`。
     #[test]
     fn lowers_typed_capabilities_and_motion_system() {
         let output = expand_ok(
@@ -362,6 +458,7 @@ mod tests {
         assert!(!output.contains("& mut World"));
     }
 
+    /// 断言不含模型参数时生成的 `system()` 构造函数为 `const fn`。
     #[test]
     fn no_model_animation_exposes_const_system_constructor() {
         let output = expand_ok(
@@ -375,6 +472,7 @@ mod tests {
         assert!(output.contains("const fn system"));
     }
 
+    /// 断言缺少组件名以及直接写 `&mut World` 参数时都会返回对应诊断。
     #[test]
     fn rejects_missing_component_name_and_raw_parameters() {
         let missing = expand(
@@ -398,6 +496,7 @@ mod tests {
         assert!(raw.contains("animate parameters must use"));
     }
 
+    /// 断言通过 `component!(...)` 绑定即将生成的动画组件会被拒绝。
     #[test]
     fn rejects_binding_the_generated_motion_component() {
         let error = expand(
@@ -416,6 +515,7 @@ mod tests {
 mod export_arg_tests {
     use super::*;
 
+    /// 断言裸 `export` 可位于 `component` 之前或之后，且重复出现会被拒绝。
     #[test]
     fn accepts_bare_export_in_either_position() {
         assert!(syn::parse_str::<AnimateArgs>("export, component = Comp").is_ok());

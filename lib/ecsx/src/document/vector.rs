@@ -9,7 +9,7 @@ use crate::{ChunkFlags, ChunkId, ChunkType};
 use crate::scene::{CodecError, SceneOp, VectorChunkHeader};
 
 impl<'a> DocumentChunkRef<'a> {
-    /// Decodes this chunk into an owned VECTOR scene.
+    /// 将该分块解码为拥有所有权的 VECTOR 场景。
     pub fn decode_vector(&self) -> Result<Scene, VectorAccessError> {
         if self.chunk_type() != ChunkType::VECTOR {
             return Err(VectorAccessError::UnexpectedChunkType {
@@ -26,14 +26,12 @@ impl<'a> DocumentChunkRef<'a> {
 }
 
 impl<'a> Document<'a> {
-    /// Appends a typed borrowed [`VectorView`] without decoding or re-encoding
-    /// its payload.
+    /// 追加一个借用的类型化 [`VectorView`]，不解码也不重编码其负载。
     pub fn push_vector_view(&mut self, vector: VectorView<'a>) -> Result<ChunkId, EditError> {
         self.push_vector_view_with_flags(vector, ChunkFlags::NONE)
     }
 
-    /// Appends a typed borrowed [`VectorView`] with explicit chunk flags without
-    /// decoding or re-encoding its payload.
+    /// 带显式分块标志位追加一个借用的类型化 [`VectorView`]，不解码也不重编码其负载。
     pub fn push_vector_view_with_flags(
         &mut self,
         vector: VectorView<'a>,
@@ -49,10 +47,10 @@ impl<'a> Document<'a> {
 }
 
 impl Document<'_> {
-    /// Resolves and bounded-decodes one VECTOR node by its stable identity.
+    /// 按稳定身份解析并有界解码一个 VECTOR 节点。
     ///
-    /// The document's retained [`crate::PayloadLimits`] profile bounds every owned
-    /// scene component. Preserved trailing bytes do not block typed reads.
+    /// 文档保留的 [`crate::PayloadLimits`] 配置限制所有拥有场景组件的大小。
+    /// 保留的尾部字节不会阻断类型化读取。
     pub(super) fn decode_vector_at(&self, id: ChunkId) -> Result<Scene, VectorAccessError> {
         let DocumentState::Chunk(chunks) = &self.state else {
             return Err(VectorAccessError::ChunkLayoutRequired);
@@ -75,15 +73,14 @@ impl Document<'_> {
         Scene::decode_with_limits(bytes, &self.payload_limits).map_err(Into::into)
     }
 
-    /// Appends one checked VECTOR payload with no chunk flags.
+    /// 追加一个无分块标志位、已校验的 VECTOR 负载。
     pub fn push_vector(&mut self, scene: &Scene) -> Result<ChunkId, EditError> {
         self.push_vector_with_flags(scene, ChunkFlags::NONE)
     }
 
-    /// Appends one checked VECTOR payload with explicit chunk flags.
+    /// 带显式分块标志位追加一个已校验的 VECTOR 负载。
     ///
-    /// Structural gates and the document's retained resource profile are
-    /// checked before one canonical payload allocation is committed.
+    /// 在提交一份规范负载分配前，会先检查结构门槛与文档保留的资源限制配置。
     pub fn push_vector_with_flags(
         &mut self,
         scene: &Scene,
@@ -99,10 +96,10 @@ impl Document<'_> {
         })
     }
 
-    /// Replaces one VECTOR payload without changing its identity or descriptor.
+    /// 替换一个 VECTOR 负载，不改变其身份或描述符。
     ///
-    /// Typed replacement is an explicit canonical rewrite. The existing payload
-    /// is not decoded, so malformed or segmented VECTOR nodes can be repaired.
+    /// 类型化替换是显式的规范化重写。现有负载不会被解码，因此可修复畸形或分段存储的
+    /// VECTOR 节点。
     pub(super) fn replace_vector(&mut self, id: ChunkId, scene: &Scene) -> Result<(), EditError> {
         let limits = self.payload_limits;
         self.replace_typed_owned_with(
@@ -121,6 +118,7 @@ impl Document<'_> {
         )
     }
 
+    /// 确认文档可修改后解码指定 VECTOR 节点，供后续编辑开始。
     pub(super) fn begin_vector_edit(&mut self, id: ChunkId) -> Result<Scene, EditError> {
         self.ensure_mutable()?;
         self.decode_vector_at(id)
@@ -128,6 +126,7 @@ impl Document<'_> {
     }
 }
 
+/// 将向量读取错误转换为对应的编辑错误，保留分配失败语义。
 fn invalid_vector_read_error(error: VectorReadError) -> EditError {
     match error {
         VectorReadError::AllocationFailed => EditError::AllocationFailed,
@@ -135,6 +134,7 @@ fn invalid_vector_read_error(error: VectorReadError) -> EditError {
     }
 }
 
+/// 将向量编码错误转换为编辑错误，并将嵌套的分配失败归类为分配错误。
 fn vector_encode_error_for_edit(error: VectorEncodeError) -> EditError {
     match error {
         VectorEncodeError::AllocationFailed
@@ -145,14 +145,17 @@ fn vector_encode_error_for_edit(error: VectorEncodeError) -> EditError {
     }
 }
 
+/// 将图像负载解析错误统一映射为向量负载大小溢出。
 fn vector_access_resolution_error(_: ImagePayloadError) -> VectorAccessError {
     VectorAccessError::InvalidPayload(VectorReadError::SizeOverflow)
 }
 
+/// 将图像负载解析错误映射为向量编辑所用的编辑错误。
 fn vector_edit_resolution_error(_: ImagePayloadError) -> EditError {
     invalid_vector_read_error(VectorReadError::SizeOverflow)
 }
 
+/// 将向量访问错误转换为对应的编辑错误。
 fn vector_access_error_for_edit(error: VectorAccessError) -> EditError {
     match error {
         VectorAccessError::ChunkLayoutRequired => EditError::ChunkLayoutRequired,

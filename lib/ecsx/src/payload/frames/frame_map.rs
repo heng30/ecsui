@@ -4,7 +4,7 @@ use crate::wire::{read_u16_le, read_u32_le};
 #[cfg(test)]
 use crate::wire::{write_u16_le, write_u32_le};
 
-/// Borrowed frame-to-group ranges stored as cumulative u16 or u32 endpoints.
+/// 以累积 `u16` 或 `u32` 端点存储的借用帧到组范围映射。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FrameMap<'a> {
     bytes: &'a [u8],
@@ -28,6 +28,7 @@ enum MapWidth {
 }
 
 impl MapWidth {
+    /// 返回单个端点占用的字节数（`U16` 为 2，`U32` 为 4）。
     const fn bytes(self) -> usize {
         match self {
             Self::U16 => 2,
@@ -37,10 +38,10 @@ impl MapWidth {
 }
 
 impl<'a> FrameMap<'a> {
-    /// Opens a compact map using the frame count from the SEQUENCE record.
+    /// 使用 `SEQUENCE` 记录中的帧数打开紧凑映射。
     ///
-    /// Equal neighboring endpoints represent a no-op frame. The first frame
-    /// must select at least one group so playback always has a recoverable root.
+    /// 相邻端点相等表示该帧为空操作帧。首帧必须至少选择一个组，这样回放
+    /// 始终拥有可恢复的根。
     pub fn open(bytes: &'a [u8], frame_count: u32) -> Result<Self, FrameMapError> {
         if frame_count == 0 {
             return Err(FrameMapError::Empty);
@@ -85,14 +86,17 @@ impl<'a> FrameMap<'a> {
         })
     }
 
+    /// 返回映射覆盖的帧数量。
     pub const fn frame_count(self) -> u32 {
         self.frame_count
     }
 
+    /// 返回映射引用的组总数（即最后一帧的结束端点）。
     pub const fn group_count(self) -> u32 {
         self.group_count
     }
 
+    /// 返回指定帧引用的组范围；帧越界时返回 `None`。
     pub fn get(self, frame: u32) -> Option<Range<u32>> {
         if frame >= self.frame_count {
             return None;
@@ -106,6 +110,7 @@ impl<'a> FrameMap<'a> {
         Some(start..end)
     }
 
+    /// 按帧序创建组范围迭代器。
     pub fn iter(self) -> FrameMapIter<'a> {
         FrameMapIter {
             map: self,
@@ -119,6 +124,7 @@ impl<'a> IntoIterator for FrameMap<'a> {
     type Item = Range<u32>;
     type IntoIter = FrameMapIter<'a>;
 
+    /// 将映射转为按下标遍历帧范围的迭代器。
     fn into_iter(self) -> Self::IntoIter {
         self.iter()
     }
@@ -126,6 +132,7 @@ impl<'a> IntoIterator for FrameMap<'a> {
 
 #[cfg(test)]
 impl<'a> FrameMapAsset<'a> {
+    /// 由累积结束端点数组构造测试用映射，并校验端点单调、首帧非空。
     pub(super) fn new(ends: &'a [u32]) -> Result<Self, FrameMapError> {
         if ends.is_empty() {
             return Err(FrameMapError::Empty);
@@ -158,10 +165,15 @@ impl<'a> FrameMapAsset<'a> {
         })
     }
 
+    /// 返回编码后的字节长度（端点数乘以端点宽度）。
     pub(super) const fn encoded_len(self) -> usize {
         self.ends.len() * self.width.bytes()
     }
 
+    /// 把结束端点按小端序写入 `output`，返回写入的字节数。
+    ///
+    /// # Panic
+    /// `output` 长度不足时断言 panic。
     pub(super) fn encode_into(self, output: &mut [u8]) -> usize {
         let needed = self.encoded_len();
         assert!(output.len() >= needed);
@@ -176,9 +188,9 @@ impl<'a> FrameMapAsset<'a> {
     }
 }
 
-/// Validated per-frame group counts that can be accumulated into a map stream.
+/// 已校验的逐帧组数量，可累积成映射流。
 ///
-/// This form avoids requiring callers to build another endpoint array.
+/// 该形式避免要求调用方再构造一份端点数组。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FrameCounts<'a> {
     counts: &'a [u32],
@@ -187,6 +199,10 @@ pub struct FrameCounts<'a> {
 }
 
 impl<'a> FrameCounts<'a> {
+    /// 校验逐帧组数量并构造计数视图。
+    ///
+    /// # 错误
+    /// 数量为空、首帧计数为 0、总组数或表长溢出时返回相应错误。
     pub fn new(counts: &'a [u32]) -> Result<Self, FrameMapError> {
         if counts.is_empty() {
             return Err(FrameMapError::Empty);
@@ -214,22 +230,30 @@ impl<'a> FrameCounts<'a> {
         })
     }
 
+    /// 返回帧数量。
     pub const fn frame_count(self) -> usize {
         self.counts.len()
     }
 
+    /// 返回所有帧的组数量总和。
     pub const fn group_count(self) -> u32 {
         self.group_count
     }
 
+    /// 返回编码后的字节长度（帧数乘以端点宽度）。
     pub(super) const fn encoded_len(self) -> usize {
         self.counts.len() * self.width.bytes()
     }
 
+    /// 返回原始逐帧组计数切片。
     pub(crate) const fn counts(self) -> &'a [u32] {
         self.counts
     }
 
+    /// 累积计数并以小端序写入 `output`，返回写入的字节数。
+    ///
+    /// # Panic
+    /// `output` 长度不足时断言 panic。
     #[cfg(test)]
     pub(super) fn encode_into(self, output: &mut [u8]) -> usize {
         let needed = self.encoded_len();
@@ -257,6 +281,7 @@ pub struct FrameMapIter<'a> {
 impl Iterator for FrameMapIter<'_> {
     type Item = Range<u32>;
 
+    /// 返回下一帧对应的组范围，耗尽时返回 `None`。
     fn next(&mut self) -> Option<Self::Item> {
         let frame = self.front;
         let range = self.map.get(frame)?;
@@ -264,12 +289,14 @@ impl Iterator for FrameMapIter<'_> {
         Some(range)
     }
 
+    /// 跳过 `n` 帧后返回其后的组范围，越界时返回 `None`。
     fn nth(&mut self, n: usize) -> Option<Self::Item> {
         let skip = u32::try_from(n).ok()?;
         self.front = self.front.saturating_add(skip).min(self.back);
         self.next()
     }
 
+    /// 返回剩余未遍历帧数的精确上下界。
     fn size_hint(&self) -> (usize, Option<usize>) {
         let len = (self.back - self.front) as usize;
         (len, Some(len))
@@ -277,6 +304,7 @@ impl Iterator for FrameMapIter<'_> {
 }
 
 impl DoubleEndedIterator for FrameMapIter<'_> {
+    /// 从末尾返回最后一帧的组范围，耗尽时返回 `None`。
     fn next_back(&mut self) -> Option<Self::Item> {
         if self.front >= self.back {
             return None;
@@ -285,6 +313,7 @@ impl DoubleEndedIterator for FrameMapIter<'_> {
         self.map.get(self.back)
     }
 
+    /// 从末尾跳过 `n` 帧后返回其前的组范围，越界时返回 `None`。
     fn nth_back(&mut self, n: usize) -> Option<Self::Item> {
         let skip = u32::try_from(n).ok()?;
         self.back = self.back.saturating_sub(skip).max(self.front);
@@ -295,6 +324,7 @@ impl DoubleEndedIterator for FrameMapIter<'_> {
 impl ExactSizeIterator for FrameMapIter<'_> {}
 impl core::iter::FusedIterator for FrameMapIter<'_> {}
 
+/// 计算指定帧数与端点宽度下的表字节长度，溢出时返回错误。
 fn table_len(frame_count: u32, width: MapWidth) -> Result<usize, FrameMapError> {
     usize::try_from(frame_count)
         .ok()
@@ -302,6 +332,7 @@ fn table_len(frame_count: u32, width: MapWidth) -> Result<usize, FrameMapError> 
         .ok_or(FrameMapError::SizeOverflow)
 }
 
+/// 读取指定帧的累积结束端点；偏移越界或字节不足时返回 `None`。
 fn read_end(bytes: &[u8], frame: u32, width: MapWidth) -> Option<u32> {
     let offset = usize::try_from(frame).ok()?.checked_mul(width.bytes())?;
     match width {
@@ -310,7 +341,7 @@ fn read_end(bytes: &[u8], frame: u32, width: MapWidth) -> Option<u32> {
     }
 }
 
-/// Failure while reading or emitting a compact frame-to-group map.
+/// 读取或写出紧凑帧到组映射时的失败。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum FrameMapError {
@@ -337,6 +368,7 @@ mod tests {
 
     use super::*;
 
+    /// 验证窄映射可往返包含空操作帧的序列，且不产生额外记录。
     #[test]
     fn narrow_map_roundtrips_noop_frames_without_allocating_records() {
         let ends = [2, 3, 3, 5];
@@ -355,6 +387,7 @@ mod tests {
         assert_eq!(map.get(4), None);
     }
 
+    /// 验证计数形式无需端点存储即可写出相同的规范映射。
     #[test]
     fn counts_write_the_same_canonical_map_without_endpoint_storage() {
         let counts = [2, 1, 0, 2];
@@ -368,6 +401,7 @@ mod tests {
         );
     }
 
+    /// 验证仅当组数超过 `u16` 上限时才使用宽映射，并拒绝非规范宽编码。
     #[test]
     fn wide_map_is_used_only_above_the_u16_group_limit() {
         let ends = [1, u16::MAX as u32 + 1];
@@ -387,6 +421,7 @@ mod tests {
         );
     }
 
+    /// 验证空映射、首帧为空、端点乱序与长度非法的映射都会被拒绝。
     #[test]
     fn malformed_maps_are_rejected() {
         assert_eq!(FrameMapAsset::new(&[]), Err(FrameMapError::Empty));
@@ -411,6 +446,7 @@ mod tests {
         );
     }
 
+    /// 验证迭代器可从两端以常数时间跳过元素并准确报告长度。
     #[test]
     fn iterator_skips_in_constant_time_from_both_ends() {
         let ends = [1, 3, 3, 7, 8];

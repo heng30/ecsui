@@ -11,6 +11,7 @@ use alloc::{vec, vec::Vec};
 #[repr(align(64))]
 struct Buffer([u8; 1024]);
 
+/// 验证所有已知布局都保持精确样本、元数据与对齐裁剪几何。
 #[test]
 fn all_layouts_preserve_exact_samples_metadata_and_aligned_crop_geometry() {
     let mut layouts = 0;
@@ -114,6 +115,7 @@ fn all_layouts_preserve_exact_samples_metadata_and_aligned_crop_geometry() {
     assert_eq!(layouts, 22);
 }
 
+/// 验证裁剪后的亚字节单元复制会保留相邻样本并跳过不相交区域。
 #[test]
 fn clipped_sub_byte_units_preserve_neighbours_and_skip_nonintersections() {
     let surface = SurfaceDescriptor::new(9, 1, SampleLayout::A1, ColorDescription::NONE).unwrap();
@@ -145,6 +147,7 @@ fn clipped_sub_byte_units_preserve_neighbours_and_skip_nonintersections() {
     }
 }
 
+/// 验证区域与缓冲区错误不会改动输出内容。
 #[test]
 fn region_and_buffer_errors_never_change_output() {
     let surface = SurfaceDescriptor::new(
@@ -217,6 +220,7 @@ fn region_and_buffer_errors_never_change_output() {
     assert_eq!(output.0, [0xa5; 1024]);
 }
 
+/// 验证空范围不会访问行，也不需要底层存储。
 #[test]
 fn empty_extents_do_not_visit_rows_or_require_storage() {
     for (width, height) in [(0, u32::MAX), (u32::MAX, 0)] {

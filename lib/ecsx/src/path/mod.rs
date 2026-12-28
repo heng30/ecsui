@@ -22,10 +22,12 @@ pub struct Path {
 }
 
 impl Path {
+    /// 创建一个空路径。
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// 用给定的路径命令序列构造路径。
     pub fn from_cmds(cmds: alloc::vec::Vec<PathCmd>) -> Self {
         Self { cmds }
     }

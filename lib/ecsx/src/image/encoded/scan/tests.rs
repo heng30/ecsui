@@ -11,6 +11,10 @@ use crate::{
 };
 use alloc::vec::Vec;
 
+/// 以给定载荷、每次读取宽度与负载偏移驱动扫描器直至完成，并断言中途访问会被拒绝。
+///
+/// # 错误
+/// 媒体布局解析或区段扫描失败时返回对应 `EncodedImageError`。
 fn scan(payload: &[u8], width: usize, offset: u32) -> Result<EncodedImageScan, EncodedImageError> {
     let layout =
         MediaLayout::parse(&payload[..8], payload.len()).map_err(EncodedImageError::Media)?;
@@ -26,6 +30,10 @@ fn scan(payload: &[u8], width: usize, offset: u32) -> Result<EncodedImageScan, E
     Ok(scan)
 }
 
+/// 依据扫描得到的区段描述符从载荷中取出元数据正文，并调用 `finish` 绑定为布局。
+///
+/// # 错误
+/// 正文长度不符或偏移溢出等绑定失败时返回 `EncodedImageError`。
 fn bind<'a>(
     scan: &EncodedImageScan,
     payload: &'a [u8],
@@ -41,6 +49,7 @@ fn bind<'a>(
     )
 }
 
+/// 验证分块目录读取的扫描结果、区段描述符、布局覆盖与解码输出与常驻 `EncodedImageView` 一致。
 #[test]
 fn bounded_directory_reads_match_resident_encoded_images_and_original_decoder() {
     for sample in [SampleLayout::A8, SampleLayout::I4] {
@@ -118,6 +127,7 @@ fn bounded_directory_reads_match_resident_encoded_images_and_original_decoder() 
     }
 }
 
+/// 验证窗口扫描路径与常驻路径对区段契约违规返回相同错误。
 #[test]
 fn window_and_resident_paths_reject_the_same_section_contract_violations() {
     let surface = SurfaceDescriptor::new(4, 1, SampleLayout::A8, ColorDescription::NONE).unwrap();
@@ -175,6 +185,7 @@ fn window_and_resident_paths_reject_the_same_section_contract_violations() {
     }
 }
 
+/// 验证元数据正文必须与声明的存在性和长度一致，且负载偏移溢出会报错。
 #[test]
 fn metadata_bodies_must_match_declared_presence_and_lengths() {
     let surface = SurfaceDescriptor::new(2, 1, SampleLayout::A8, ColorDescription::NONE).unwrap();

@@ -6,6 +6,7 @@ use crate::image::{
 use crate::media::CodingRecord;
 use alloc::vec;
 
+/// 断言 RLE 解码覆盖所有已知布局的选中行，只对行尾样本填充做掩码规范化，并保持输出尾部不变。
 #[test]
 fn rle_selected_rows_cover_known_layouts_and_normalize_only_sample_padding() {
     use crate::coding::Rle;
@@ -79,6 +80,7 @@ fn rle_selected_rows_cover_known_layouts_and_normalize_only_sample_padding() {
     assert!(visited >= 22);
 }
 
+/// 断言 RLE 元素可以跨行与跨平面连续输出，不重置也不使用暂存缓冲区。
 #[test]
 fn rle_elements_cross_rows_and_planes_without_reset_or_staging() {
     use crate::coding::Rle;
@@ -127,6 +129,7 @@ fn rle_elements_cross_rows_and_planes_without_reset_or_staging() {
     assert_eq!(plane.row(2).unwrap().unwrap(), &[2, 3, 1, 2, 3]);
 }
 
+/// 断言平面分离与亚字节单元的解码结果保留源坐标与区域。
 #[test]
 fn rle_planar_and_sub_byte_units_preserve_source_coordinates() {
     use crate::coding::Rle;
@@ -139,7 +142,7 @@ fn rle_planar_and_sub_byte_units_preserve_source_coordinates() {
     )
     .unwrap();
     let data = [0x81, 128];
-    // Select a single independent chroma element from its own plane grid.
+    // 从该色度平面自身的网格中选取单个独立色度元素。
     let cells = 4u32.to_le_bytes();
     let selection = crate::media::UnitSelection::list(6, &cells).unwrap();
     let unit = UnitGroup::builder(source, codec.record(), &data)
@@ -183,10 +186,20 @@ fn rle_planar_and_sub_byte_units_preserve_source_coordinates() {
     );
 }
 
+/// 用指定宽高与采样布局构造测试用 `SurfaceDescriptor`，颜色固定为 sRGB。
+///
+/// # 参数
+/// - `width`: 表面宽度。
+/// - `height`: 表面高度。
+/// - `layout`: 采样布局。
+///
+/// # 返回值
+/// 返回构造出的表面描述符。
 fn surface(width: u32, height: u32, layout: SampleLayout) -> SurfaceDescriptor {
     SurfaceDescriptor::new(width, height, layout, ColorDescription::SRGB).unwrap()
 }
 
+/// 断言 PIXEL 运行可跨行解码，且不写入步长或分配填充区域。
 #[test]
 fn pixel_runs_cross_rows_without_touching_stride_or_allocation_padding() {
     let surface = surface(20, 3, SampleLayout::RGBA8888);
@@ -241,6 +254,7 @@ fn pixel_runs_cross_rows_without_touching_stride_or_allocation_padding() {
     assert_eq!(&output.0[512..], &[0xad; 64]);
 }
 
+/// 断言边缘单元的输出保留源原点，其生命周期独立于编码存储。
 #[test]
 fn edge_unit_output_retains_origin_and_outlives_encoded_storage() {
     let source = surface(10, 3, SampleLayout::RGB888);
@@ -270,6 +284,7 @@ fn edge_unit_output_retains_origin_and_outlives_encoded_storage() {
     assert_eq!(&output[8..], &[0xad; 4]);
 }
 
+/// 断言非法 profile、非法码流与未对齐输出地址都不会修改目标缓冲区。
 #[test]
 fn invalid_profiles_streams_and_output_addresses_cannot_modify_destinations() {
     let source = surface(1, 1, SampleLayout::RGB888);
@@ -341,6 +356,7 @@ fn invalid_profiles_streams_and_output_addresses_cannot_modify_destinations() {
     assert_eq!(output.0, [0xad; 128]);
 }
 
+/// 断言标量输入按字节读取，与输出地址对齐要求相互独立。
 #[test]
 fn bytewise_scalar_input_and_output_alignment_are_independent() {
     let source = surface(2, 1, SampleLayout::RGB888);

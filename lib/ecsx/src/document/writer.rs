@@ -25,6 +25,7 @@ use crate::ColorFormat;
 #[cfg(test)]
 use crate::image::RawImageView;
 
+/// 容器内分块与媒体数据的基础对齐字节数。
 const CONTAINER_ALIGNMENT: u32 = 4;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -34,6 +35,7 @@ pub(super) struct WirePrimary {
 }
 
 impl WirePrimary {
+    /// 不绑定具体主负载的空主载荷描述。
     const NONE: Self = Self {
         chunk_type: 0,
         hints: PrimaryHints::ZERO,
@@ -48,6 +50,7 @@ pub(super) struct SegmentedImagePlan<'a> {
 }
 
 impl<'a> SegmentedImagePlan<'a> {
+    /// 从已解析的图像平面构建分段图像载荷计划，非法或溢出时返回 `EncodeError`。
     fn new(image: ImageSegments<'a>) -> Result<Self, EncodeError> {
         let payload = ImagePayloadPlan::from_planes(image).map_err(|error| match error {
             ImagePayloadError::SizeOverflow
@@ -69,6 +72,7 @@ pub(super) enum PayloadPlan<'a> {
 }
 
 impl<'a> PayloadPlan<'a> {
+    /// 返回负载编码后的字节长度，长度无法放入 `u32` 时返回溢出错误。
     fn encoded_len(self) -> Result<u32, EncodeError> {
         match self {
             Self::Verbatim(bytes) => checked_payload_len(bytes.len()),
@@ -76,6 +80,7 @@ impl<'a> PayloadPlan<'a> {
         }
     }
 
+    /// 根据分块类型和负载内容确定负载在容器中的放置约束。
     fn placement_constraint(
         self,
         chunk_type: ChunkType,
@@ -164,6 +169,7 @@ enum PlacementConstraint<'a> {
 }
 
 impl PlacementConstraint<'_> {
+    /// 按当前放置约束计算负载在容器中的起始偏移。
     fn place(self, cursor: u32) -> Result<u32, EncodeError> {
         match self {
             Self::Chunk(alignment) => align_up(cursor, alignment),
@@ -195,6 +201,7 @@ pub(super) struct FlatLayoutPlan<'a> {
 }
 
 impl FlatLayoutPlan<'_> {
+    /// 返回 FLAT 输出的总字节数。
     pub(super) const fn output_len(&self) -> usize {
         self.output_len
     }
@@ -220,6 +227,7 @@ pub(super) struct ChunkLayoutPlan<'document, 'source> {
 }
 
 impl<'document, 'source> ChunkLayoutPlan<'document, 'source> {
+    /// 根据文档的 CHUNK 节点集构建分块布局计划，并校验主载荷与能力声明。
     fn from_nodes(
         document: &'document Document<'source>,
         chunks: &'document ChunkSet<'source>,
@@ -261,6 +269,7 @@ impl<'document, 'source> ChunkLayoutPlan<'document, 'source> {
         )
     }
 
+    /// 将单张 FLAT 记录转为只含一个 IMAGE 分块的分块布局计划。
     fn from_flat(
         document: &'document Document<'source>,
         record: &'document FlatRecord<'source>,
@@ -285,6 +294,7 @@ impl<'document, 'source> ChunkLayoutPlan<'document, 'source> {
         )
     }
 
+    /// 计算分块表边界与每个分块的放置位置，完成布局计划。
     fn finish(
         document: &'document Document<'source>,
         source: ChunkPlanSource<'document>,
@@ -320,6 +330,7 @@ impl<'document, 'source> ChunkLayoutPlan<'document, 'source> {
         Ok(plan)
     }
 
+    /// 返回给定索引分块的负载计划。
     fn payload_at<'plan>(&'plan self, index: u16) -> Result<PayloadPlan<'plan>, EncodeError> {
         match self.source {
             ChunkPlanSource::FlatImage(image) => {
@@ -349,6 +360,7 @@ impl<'document, 'source> ChunkLayoutPlan<'document, 'source> {
         }
     }
 
+    /// 返回给定索引分块的类型与标志位。
     fn descriptor_at(&self, index: u16) -> (ChunkType, ChunkFlags) {
         match self.source {
             ChunkPlanSource::FlatImage(_) => (ChunkType::IMAGE, ChunkFlags::NONE),
@@ -362,6 +374,7 @@ impl<'document, 'source> ChunkLayoutPlan<'document, 'source> {
         }
     }
 
+    /// 计算单个分块的表项位置、前置填充与输出范围。
     fn checked_placement<'plan>(
         &'plan self,
         index: u16,
@@ -402,31 +415,38 @@ impl<'document, 'source> ChunkLayoutPlan<'document, 'source> {
         })
     }
 
+    /// 返回 CHUNK 输出的总字节数。
     pub(super) fn output_len(&self) -> usize {
         usize::try_from(self.file_size)
             .expect("validated CHUNK file size must fit the output address space")
     }
 
+    /// 返回分块表中的分块数量。
     pub(super) const fn chunk_count(&self) -> u16 {
         self.chunk_count
     }
 
+    /// 返回分块表相对文件起始的偏移。
     pub(super) const fn chunk_table_offset(&self) -> u32 {
         self.chunk_table_offset
     }
 
+    /// 返回分块表结束处的文件偏移。
     pub(super) const fn table_end(&self) -> u32 {
         self.table_end
     }
 
+    /// 返回 CHUNK 文件的总字节数。
     pub(super) const fn file_size(&self) -> u32 {
         self.file_size
     }
 
+    /// 返回主载荷分块的线格式描述。
     pub(super) const fn primary(&self) -> WirePrimary {
         self.primary
     }
 
+    /// 按顺序迭代每个分块的放置信息。
     pub(super) fn placements(&self) -> PlacementCursor<'_, 'document, 'source> {
         PlacementCursor {
             plan: self,
@@ -458,6 +478,7 @@ pub(super) struct PlacementCursor<'plan, 'document, 'source> {
 impl<'plan, 'document, 'source> Iterator for PlacementCursor<'plan, 'document, 'source> {
     type Item = ChunkPlacement<'plan>;
 
+    /// 按计划顺序返回下一个分块放置信息，耗尽后返回 `None`。
     fn next(&mut self) -> Option<Self::Item> {
         if self.index == self.plan.chunk_count {
             return None;
@@ -471,6 +492,7 @@ impl<'plan, 'document, 'source> Iterator for PlacementCursor<'plan, 'document, '
         Some(placement)
     }
 
+    /// 返回剩余分块数量的精确上下界。
     fn size_hint(&self) -> (usize, Option<usize>) {
         let remaining = usize::from(self.plan.chunk_count - self.index);
         (remaining, Some(remaining))
@@ -485,6 +507,7 @@ pub(super) enum LayoutPlan<'document, 'source> {
 }
 
 impl LayoutPlan<'_, '_> {
+    /// 返回所选布局下输出的总字节数。
     pub(super) fn output_len(&self) -> usize {
         match self {
             Self::Flat(plan) => plan.output_len(),
@@ -494,11 +517,9 @@ impl LayoutPlan<'_, '_> {
 }
 
 impl<'source> Document<'source> {
-    /// Finishes the document, preserving an unchanged source byte-for-byte.
+    /// 收尾文档，逐字节保留未变更的源数据。
     ///
-    /// An unchanged borrowed source remains borrowed, and an unchanged owned
-    /// source returns its original allocation. New or modified documents are
-    /// encoded with the default options.
+    /// 未变更的借用源保持借用状态，未变更的拥有源返回其原始分配。新增或已修改的文档会按默认选项编码。
     pub fn finish(self) -> Result<Cow<'source, [u8]>, EncodeError> {
         if !self.dirty && self.origin.source().is_some() {
             return Ok(self
@@ -510,15 +531,14 @@ impl<'source> Document<'source> {
         self.encode(&EncodeOptions::new()).map(Cow::Owned)
     }
 
-    /// Returns the exact output length after checking the selected layout.
+    /// 在检查所选布局后返回确切的输出长度。
     pub fn encoded_len(&self, options: &EncodeOptions) -> Result<usize, EncodeError> {
         Ok(self.layout_plan_with(options)?.output_len())
     }
 
-    /// Encodes the document into caller-provided storage.
+    /// 将文档编码到调用方提供的存储中。
     ///
-    /// The output remains unchanged when validation fails or when `out` is too
-    /// short. On success, bytes after the returned encoded length are untouched.
+    /// 校验失败或 `out` 容量不足时输出保持不变。成功后，返回的编码长度之后的字节不会被改动。
     pub fn encode_into(
         &self,
         out: &mut [u8],
@@ -539,7 +559,7 @@ impl<'source> Document<'source> {
         Ok(needed)
     }
 
-    /// Encodes the document into one exactly sized output allocation.
+    /// 将文档编码为一块尺寸精确的输出分配。
     pub fn encode(&self, options: &EncodeOptions) -> Result<Vec<u8>, EncodeError> {
         let plan = self.layout_plan_with(options)?;
         let needed = plan.output_len();
@@ -551,6 +571,7 @@ impl<'source> Document<'source> {
         Ok(out)
     }
 
+    /// 按编码选项与当前文档状态选择并校验输出布局计划。
     pub(super) fn layout_plan_with<'document>(
         &'document self,
         options: &EncodeOptions,
@@ -590,6 +611,7 @@ impl<'source> Document<'source> {
     }
 }
 
+/// 将布局计划写入已清零的输出缓冲区。
 fn emit_layout(plan: &LayoutPlan<'_, '_>, out: &mut [u8]) {
     debug_assert_eq!(out.len(), plan.output_len());
     match plan {
@@ -598,6 +620,7 @@ fn emit_layout(plan: &LayoutPlan<'_, '_>, out: &mut [u8]) {
     }
 }
 
+/// 将 FLAT 布局计划按文件头与平面数据写入输出缓冲区。
 fn emit_flat(plan: &FlatLayoutPlan<'_>, out: &mut [u8]) {
     debug_assert_eq!(out.len(), plan.output_len());
     debug_assert_eq!(usize::try_from(plan.file_size), Ok(out.len()));
@@ -621,6 +644,7 @@ fn emit_flat(plan: &FlatLayoutPlan<'_>, out: &mut [u8]) {
     debug_assert_eq!(usize::try_from(image.extra_size), Ok(extra.len()));
 }
 
+/// 将 CHUNK 布局计划按文件头、分块表与负载写入输出缓冲区。
 fn emit_chunk(plan: &ChunkLayoutPlan<'_, '_>, out: &mut [u8]) {
     debug_assert_eq!(out.len(), plan.output_len());
     debug_assert_eq!(usize::try_from(plan.file_size()), Ok(out.len()));
@@ -660,11 +684,13 @@ fn emit_chunk(plan: &ChunkLayoutPlan<'_, '_>, out: &mut [u8]) {
     }
 }
 
+/// 将分段图像负载写入指定输出切片。
 fn emit_segmented_image(plan: SegmentedImagePlan<'_>, out: &mut [u8]) {
     debug_assert_eq!(plan.payload.encoded_len(), out.len());
     plan.payload.emit_payload(out);
 }
 
+/// 以指定布局写出当前版本的文件头。
 fn emit_file_header(layout: Layout, out: &mut [u8]) {
     let header = FileHeader {
         version_major: VERSION_MAJOR,
@@ -677,6 +703,7 @@ fn emit_file_header(layout: Layout, out: &mut [u8]) {
     out[..FILE_HEADER_LEN].copy_from_slice(&prefix);
 }
 
+/// 检查文档是否允许重写，保留尾部字节时返回错误。
 fn ensure_rewrite_allowed(document: &Document<'_>) -> Result<(), EncodeError> {
     if matches!(document.trailing, TrailingState::Preserved) {
         return Err(EncodeError::PreservedTrailingBytesReadOnly);
@@ -684,18 +711,22 @@ fn ensure_rewrite_allowed(document: &Document<'_>) -> Result<(), EncodeError> {
     Ok(())
 }
 
+/// 将分块数量转换为 `u16`，超限时返回错误。
 fn checked_chunk_count(count: usize) -> Result<u16, EncodeError> {
     u16::try_from(count).map_err(|_| EncodeError::TooManyChunks { count })
 }
 
+/// 将负载长度转换为 `u32`，溢出时返回错误。
 fn checked_payload_len(len: usize) -> Result<u32, EncodeError> {
     u32::try_from(len).map_err(|_| EncodeError::SizeOverflow)
 }
 
+/// 计算负载结束偏移，溢出时返回错误。
 fn checked_payload_end(offset: u32, size: u32) -> Result<u32, EncodeError> {
     offset.checked_add(size).ok_or(EncodeError::SizeOverflow)
 }
 
+/// 将文档主节点降级为线格式的主载荷描述。
 fn lower_primary(
     document: &Document<'_>,
     chunks: &ChunkSet<'_>,
@@ -745,6 +776,7 @@ fn lower_primary(
     })
 }
 
+/// 校验所有分块的保留位、可重定位与关键块语义假设。
 fn validate_capabilities(chunks: &ChunkSet<'_>) -> Result<(), EncodeError> {
     for (index, node) in chunks.chunks.iter().enumerate() {
         let index = u16::try_from(index).expect("chunk count checked before capability scan");
@@ -772,6 +804,7 @@ fn validate_capabilities(chunks: &ChunkSet<'_>) -> Result<(), EncodeError> {
     Ok(())
 }
 
+/// 从文档与 FLAT 记录构建 FLAT 布局计划。
 fn plan_flat<'document>(
     document: &'document Document<'_>,
     record: &'document FlatRecord<'_>,
@@ -780,6 +813,7 @@ fn plan_flat<'document>(
     plan_flat_image(image)
 }
 
+/// 根据已解析图像平面计算 FLAT 文件大小并构建布局计划。
 fn plan_flat_image(image: ResolvedImagePlanes<'_>) -> Result<FlatLayoutPlan<'_>, EncodeError> {
     let file_size = checked_flat_file_size(image.main_size, image.extra_size)?;
     let output_len = usize::try_from(file_size).map_err(|_| EncodeError::SizeOverflow)?;
@@ -790,6 +824,7 @@ fn plan_flat_image(image: ResolvedImagePlanes<'_>) -> Result<FlatLayoutPlan<'_>,
     })
 }
 
+/// 计算 FLAT 文件总大小（头部加各平面），溢出时返回错误。
 fn checked_flat_file_size(main_size: u32, extra_size: u32) -> Result<u32, EncodeError> {
     (FLAT_HEADER_LEN as u32)
         .checked_add(main_size)
@@ -797,12 +832,14 @@ fn checked_flat_file_size(main_size: u32, extra_size: u32) -> Result<u32, Encode
         .ok_or(EncodeError::SizeOverflow)
 }
 
+/// 将值向上对齐到给定（2 的幂）对齐值，溢出时返回错误。
 fn align_up(value: u32, alignment: u32) -> Result<u32, EncodeError> {
     debug_assert!(alignment.is_power_of_two());
     let padding = (alignment - value % alignment) % alignment;
     value.checked_add(padding).ok_or(EncodeError::SizeOverflow)
 }
 
+/// 将值向上对齐到满足相对偏移约束的绝对位置，溢出时返回错误。
 fn align_relative(value: u32, relative: u32, alignment: u32) -> Result<u32, EncodeError> {
     debug_assert!(alignment.is_power_of_two());
     let alignment = u64::from(alignment);

@@ -8,31 +8,46 @@ use crate::{
     media::INTEGRITY_RECORD_LEN,
 };
 
-/// Inline access for canonical emission; implementations retain metadata storage.
+/// 为规范编码输出提供内联访问；实现自身持有元数据存储。
 pub(in crate::font) trait Source: Copy {
+    /// 返回字体面描述。
     fn face(&self) -> FontFace;
+    /// 返回字符到字形的映射表条目。
     fn cmap(&self) -> &[CmapEntry];
+    /// 返回自定义字形 ID 列表。
     fn glyph_ids(&self) -> Option<&[GlyphId]>;
+    /// 返回字形前进量来源。
     fn advance_source(&self) -> FontAdvanceSource<'_>;
+    /// 返回光栅度量列表。
     fn raster_metrics(&self) -> &[RasterMetrics];
+    /// 返回表示数量。
     fn representation_count(&self) -> usize;
+    /// 返回表面数量。
     fn surface_count(&self) -> usize;
+    /// 返回 Atlas2D 映射数量。
     fn atlas_map_count(&self) -> usize;
+    /// 返回指定序号的表示资源。
     fn representation(&self, index: usize) -> Option<RepresentationAsset>;
+    /// 返回指定序号的表面资源。
     fn surface(&self, index: usize) -> Option<GlyphSurfaceAsset<'_>>;
+    /// 返回指定序号的 Atlas2D 映射。
     fn atlas_map(&self, index: usize) -> Option<AtlasMap<'_>>;
 
+    /// 按序号迭代所有表示资源。
     fn representations(&self) -> impl ExactSizeIterator<Item = RepresentationAsset> {
         (0..self.representation_count())
             .map(|index| self.representation(index).expect("representation ordinal"))
     }
+    /// 按序号迭代所有表面资源。
     fn surfaces(&self) -> impl ExactSizeIterator<Item = GlyphSurfaceAsset<'_>> {
         (0..self.surface_count()).map(|index| self.surface(index).expect("surface ordinal"))
     }
+    /// 按序号迭代所有 Atlas2D 映射。
     fn atlas_maps(&self) -> impl ExactSizeIterator<Item = AtlasMap<'_>> {
         (0..self.atlas_map_count()).map(|index| self.atlas_map(index).expect("atlas map ordinal"))
     }
 
+    /// 按负载上限预检该字体的规模、度量与图像资源开销。
     fn preflight(self, limits: &PayloadLimits) -> Result<(), FontError> {
         let glyphs = usize::from(self.face().raster_count());
         if glyphs > limits.max_font_glyphs() as usize {
@@ -105,36 +120,47 @@ pub(in crate::font) trait Source: Copy {
 }
 
 impl Source for FontAsset<'_> {
+    /// 返回字体面描述。
     fn face(&self) -> FontFace {
         self.face
     }
+    /// 返回字符到字形的映射表条目。
     fn cmap(&self) -> &[CmapEntry] {
         self.cmap
     }
+    /// 返回自定义字形 ID 列表。
     fn glyph_ids(&self) -> Option<&[GlyphId]> {
         self.glyph_ids
     }
+    /// 返回字形前进量来源。
     fn advance_source(&self) -> FontAdvanceSource<'_> {
         self.advance_source
     }
+    /// 返回光栅度量列表。
     fn raster_metrics(&self) -> &[RasterMetrics] {
         self.raster_metrics
     }
+    /// 返回表示数量。
     fn representation_count(&self) -> usize {
         self.representations.len()
     }
+    /// 返回表面数量。
     fn surface_count(&self) -> usize {
         self.surfaces.len()
     }
+    /// 返回 Atlas2D 映射数量。
     fn atlas_map_count(&self) -> usize {
         self.atlas_maps.len()
     }
+    /// 返回指定序号的表示资源。
     fn representation(&self, index: usize) -> Option<RepresentationAsset> {
         self.representations.get(index).copied()
     }
+    /// 返回指定序号的表面资源。
     fn surface(&self, index: usize) -> Option<GlyphSurfaceAsset<'_>> {
         self.surfaces.get(index).copied()
     }
+    /// 返回指定序号的 Atlas2D 映射。
     fn atlas_map(&self, index: usize) -> Option<AtlasMap<'_>> {
         self.atlas_maps.get(index).copied()
     }

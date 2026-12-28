@@ -1,8 +1,7 @@
-/// On-disk discriminants are byte-stable once shipped. Naming and byte-order
-/// match `ecsui::ColorFormat` so reader output is zero-copy on the ecsui side.
-/// Discriminants are partitioned by family: `byte >> 4` identifies the family
-/// (1 = indexed, 2 = alpha-only, 3 = luma, 4 = RGB565, 5 = RGB888, 6 = 32-bit),
-/// leaving the rest of each 16-byte run open for same-family extensions.
+/// 已发布格式的磁盘判别值保持字节稳定。命名和字节序与 `ecsui::ColorFormat` 一致，
+/// 使 ecsui 侧的读取结果为零拷贝。判别值按族划分：`byte >> 4` 标识所属族
+/// （1 = 索引色，2 = 仅 alpha，3 = 亮度，4 = RGB565，5 = RGB888，6 = 32 位），
+/// 每族 16 字节区间中剩余编码留给同族扩展。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 #[allow(non_camel_case_types)]
@@ -31,6 +30,13 @@ pub enum ColorFormat {
 }
 
 impl ColorFormat {
+    /// 将原始字节判别值解析为 `ColorFormat`。
+    ///
+    /// # 参数
+    /// - `b`: 线格式中的格式判别字节
+    ///
+    /// # 返回值
+    /// 命中已知判别值时返回对应的 `Some(ColorFormat)`，未知字节返回 `None`。
     pub const fn from_u8(b: u8) -> Option<Self> {
         Some(match b {
             0x10 => Self::I1,
@@ -53,11 +59,15 @@ impl ColorFormat {
         })
     }
 
+    /// 返回该格式的线格式判别字节。
+    ///
+    /// # 返回值
+    /// 与 `from_u8` 互逆的 `u8` 判别值。
     pub const fn to_u8(self) -> u8 {
         self as u8
     }
 
-    /// Width of an indexed pixel in bits. Other formats return `None`.
+    /// 索引色像素在比特上的位深。其他格式返回 `None`。
     pub const fn indexed_bit_depth(self) -> Option<u8> {
         if self.palette_entries().is_some() {
             Some(self.bits_per_pixel())
@@ -66,6 +76,11 @@ impl ColorFormat {
         }
     }
 
+    /// 返回该格式调色板包含的条目数。
+    ///
+    /// # 返回值
+    /// 索引格式返回对应的 `Some` 条目数（`I1` = 2、`I2` = 4、`I4` = 16、
+    /// `I8` = 256），非索引格式返回 `None`。
     pub const fn palette_entries(self) -> Option<u32> {
         match self {
             Self::I1 => Some(2),
@@ -76,9 +91,9 @@ impl ColorFormat {
         }
     }
 
-    /// Number of bits used by one pixel in the main plane.
+    /// 主平面中一个像素占用的位数。
     ///
-    /// Formats with an extra plane report only their main-plane depth.
+    /// 带额外平面的格式只报告其主平面的位深。
     pub const fn bits_per_pixel(self) -> u8 {
         match self {
             Self::I1 | Self::A1 => 1,
@@ -91,13 +106,13 @@ impl ColorFormat {
         }
     }
 
-    /// Smallest valid main-plane stride for one row of `width` pixels.
+    /// 一行 `width` 像素主平面的最小合法步长。
     pub const fn minimum_stride(self, width: u32) -> Option<u32> {
         minimum_stride_for_bits(width, self.bits_per_pixel())
     }
 
-    /// FLAT extra bytes; RGB565A8 intentionally uses the v1 no-padding alpha
-    /// plane, so `stride` is ignored.
+    /// FLAT 额外字节数；RGB565A8 有意沿用 v1 无填充的 alpha 平面，因此忽略
+    /// `stride`。
     pub const fn extra_size(self, width: u32, height: u32, _stride: u32) -> Option<u32> {
         if let Some(entries) = self.palette_entries() {
             return entries.checked_mul(4);
@@ -112,6 +127,14 @@ impl ColorFormat {
     }
 }
 
+/// 按位深计算 `width` 个像素一行的最小字节步长。
+///
+/// # 参数
+/// - `width`: 一行中的像素数
+/// - `bits_per_pixel`: 每像素位数
+///
+/// # 返回值
+/// 位深换算后的向上取整字节数；超过 `u32` 上限时返回 `None`。
 pub(crate) const fn minimum_stride_for_bits(width: u32, bits_per_pixel: u8) -> Option<u32> {
     let bits = width as u64 * bits_per_pixel as u64;
     let bytes = bits.div_ceil(8);
@@ -126,6 +149,7 @@ pub(crate) const fn minimum_stride_for_bits(width: u32, bits_per_pixel: u8) -> O
 mod tests {
     use super::*;
 
+    /// 验证已知判别字节经 `from_u8` 与 `to_u8` 往返后保持不变。
     #[test]
     fn round_trip_byte_values() {
         for byte in 0u8..=255 {
@@ -135,6 +159,7 @@ mod tests {
         }
     }
 
+    /// 验证未分配的判别字节统一解析为 `None`。
     #[test]
     fn unknown_byte_is_none() {
         assert!(ColorFormat::from_u8(0x00).is_none());
@@ -144,6 +169,7 @@ mod tests {
         assert!(ColorFormat::from_u8(0xFF).is_none());
     }
 
+    /// 验证各索引格式的调色板条目数与位深匹配。
     #[test]
     fn palette_entries_match_bpp() {
         assert_eq!(ColorFormat::I1.palette_entries(), Some(2));
@@ -153,6 +179,7 @@ mod tests {
         assert_eq!(ColorFormat::RGB565.palette_entries(), None);
     }
 
+    /// 验证索引格式的额外大小等于调色板字节数（条目数 × 4）。
     #[test]
     fn extra_size_for_indexed_formats() {
         assert_eq!(ColorFormat::I1.extra_size(64, 64, 8), Some(8));
@@ -161,11 +188,13 @@ mod tests {
         assert_eq!(ColorFormat::I8.extra_size(64, 64, 64), Some(1024));
     }
 
+    /// 验证 RGB565A8 的额外大小是独立 alpha 平面的字节数。
     #[test]
     fn extra_size_for_rgb565a8_is_alpha_plane() {
         assert_eq!(ColorFormat::RGB565A8.extra_size(16, 16, 32), Some(256));
     }
 
+    /// 验证无额外平面的格式额外大小为 0。
     #[test]
     fn extra_size_for_simple_formats_is_zero() {
         assert_eq!(ColorFormat::RGB565.extra_size(100, 50, 200), Some(0));
@@ -174,6 +203,7 @@ mod tests {
         assert_eq!(ColorFormat::A8.extra_size(8, 8, 8), Some(0));
     }
 
+    /// 验证每个格式族的最小步长计算及溢出处理。
     #[test]
     fn minimum_stride_covers_every_format_family() {
         assert_eq!(ColorFormat::I1.minimum_stride(9), Some(2));
@@ -198,6 +228,7 @@ mod tests {
         assert_eq!(ColorFormat::RGB888.minimum_stride(u32::MAX), None);
     }
 
+    /// 验证各格式主平面的每像素位数。
     #[test]
     fn bits_per_pixel_describes_the_main_plane() {
         assert_eq!(ColorFormat::I1.bits_per_pixel(), 1);

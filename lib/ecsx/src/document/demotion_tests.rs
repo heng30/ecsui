@@ -8,6 +8,7 @@ use crate::{
     encode_flat,
 };
 
+/// 测试覆盖的全部 16 种颜色格式。
 const FORMATS: [ColorFormat; 16] = [
     ColorFormat::I1,
     ColorFormat::I2,
@@ -27,6 +28,20 @@ const FORMATS: [ColorFormat; 16] = [
     ColorFormat::BGRA8888,
 ];
 
+/// 构造一份指定格式、尺寸、步长与尾部填充的合成 IMAGE 负载。
+///
+/// # 参数
+/// - `format`: 图像颜色格式。
+/// - `width`: 图像宽度（像素）。
+/// - `height`: 图像高度（像素）。
+/// - `stride`: 每行步长（字节）。
+/// - `padding`: 编码后追加的零填充字节数。
+///
+/// # 返回值
+/// 返回编码后的 IMAGE 负载字节。
+///
+/// # Panic
+/// 若额外平面长度计算或负载编码失败则 panic。
 fn image_payload(
     format: ColorFormat,
     width: u32,
@@ -45,6 +60,17 @@ fn image_payload(
     crate::image::test_support::pad_data(asset.encode_payload().unwrap(), padding as usize, 0)
 }
 
+/// 向文档追加一个以推断策略处理的原始 IMAGE 分块，并将其设为主节点。
+///
+/// # 参数
+/// - `document`: 目标文档。
+/// - `payload`: 传入的 IMAGE 负载。
+///
+/// # 返回值
+/// 返回新分块的稳定 ID。
+///
+/// # Panic
+/// 若推送或设置主节点失败则 panic。
 fn push_image<'a>(document: &mut Document<'a>, payload: PayloadInput<'a>) -> ChunkId {
     let id = document
         .push_raw(RawChunkInput {
@@ -58,6 +84,17 @@ fn push_image<'a>(document: &mut Document<'a>, payload: PayloadInput<'a>) -> Chu
     id
 }
 
+/// 向文档追加一个假定可重定位的原始 IMAGE 分块，并设为主节点（提示为零）。
+///
+/// # 参数
+/// - `document`: 目标文档。
+/// - `payload`: 传入的 IMAGE 负载。
+///
+/// # 返回值
+/// 返回新分块的稳定 ID。
+///
+/// # Panic
+/// 若推送（含负载校验）或设置主节点失败则 panic。
 fn push_opaque_image<'a>(document: &mut Document<'a>, payload: PayloadInput<'a>) -> ChunkId {
     let id = document
         .push_raw(RawChunkInput {
@@ -77,6 +114,7 @@ fn push_opaque_image<'a>(document: &mut Document<'a>, payload: PayloadInput<'a>)
     id
 }
 
+/// 返回假定负载可重定位、关键语义由推断决定且拒绝保留位标志的策略。
 const fn relocatable_policy() -> RawChunkPolicy {
     RawChunkPolicy {
         relocation: RelocationAssumption::AssumeRelocatable,
@@ -85,16 +123,37 @@ const fn relocatable_policy() -> RawChunkPolicy {
     }
 }
 
+/// 将单个 IMAGE 负载编码为默认布局策略下的完整文件字节。
+///
+/// # 参数
+/// - `payload`: IMAGE 负载字节。
+///
+/// # 返回值
+/// 返回包含该 IMAGE 分块的编码文件。
+///
+/// # Panic
+/// 若推送或编码失败则 panic。
 fn encoded_image_chunk(payload: &[u8]) -> Vec<u8> {
     let mut document = Document::new();
     push_image(&mut document, PayloadInput::Borrowed(payload));
     document.encode(&EncodeOptions::new()).unwrap()
 }
 
+/// 打开编码后的文件并返回其布局类型。
+///
+/// # 参数
+/// - `bytes`: 待打开的编码文件字节。
+///
+/// # 返回值
+/// 返回文件报告的 `Layout`。
+///
+/// # Panic
+/// 若文件无法打开则 panic。
 fn encoded_layout(bytes: &[u8]) -> Layout {
     Reader::open(bytes).unwrap().layout()
 }
 
+/// 验证已为 FLAT 的文档再次降级是精确空操作，保留清零状态与借用源。
 #[test]
 fn current_flat_is_an_exact_noop() {
     let source = encode_flat(&FlatImageInput {
@@ -118,6 +177,7 @@ fn current_flat_is_an_exact_noop() {
     assert_eq!(finished, source);
 }
 
+/// 验证提升后的图像可无拷贝降级回 FLAT，且分块 ID 不会被复用。
 #[test]
 fn promoted_image_demotes_without_copying_and_ids_are_not_reused() {
     let source = encode_flat(&FlatImageInput {
@@ -142,6 +202,7 @@ fn promoted_image_demotes_without_copying_and_ids_are_not_reused() {
     assert_eq!(second_id, ChunkId::new(1));
 }
 
+/// 验证借用与拥有的未放置负载在降级后保留原存储分配。
 #[test]
 fn borrowed_and_owned_unplaced_payloads_keep_their_storage() {
     for data_offset in 32..=35 {
@@ -190,6 +251,7 @@ fn borrowed_and_owned_unplaced_payloads_keep_their_storage() {
     );
 }
 
+/// 验证负载支撑的 FLAT 在精确替换与强制分块编码后仍保留原存储。
 #[test]
 fn payload_backed_flat_survives_exact_replacement_and_forced_chunk_encoding() {
     let format = ColorFormat::I4;
@@ -254,6 +316,7 @@ fn payload_backed_flat_survives_exact_replacement_and_forced_chunk_encoding() {
     assert_eq!(image.extra(), Some(expected_extra.as_slice()));
 }
 
+/// 验证从文件打开的源负载降级后保留原始分配与精确平面区间。
 #[test]
 fn opened_source_payloads_keep_origin_allocation_and_exact_plane_ranges() {
     let data_offset = 33;
@@ -307,6 +370,7 @@ fn opened_source_payloads_keep_origin_allocation_and_exact_plane_ranges() {
     );
 }
 
+/// 验证源支撑的 IMAGE 分块在无法满足严格绝对对齐时拒绝降级。
 #[test]
 fn source_backed_images_keep_strict_absolute_alignment() {
     let payload = image_payload(ColorFormat::A8, 2, 2, 2, 1);
@@ -339,6 +403,7 @@ fn source_backed_images_keep_strict_absolute_alignment() {
     assert_eq!(document.layout(), Layout::Chunk);
 }
 
+/// 验证所有颜色格式降级再重开后主/额外平面数据保持一致。
 #[test]
 fn every_color_format_demotes_and_reopens_with_identical_planes() {
     for format in FORMATS {
@@ -372,6 +437,7 @@ fn every_color_format_demotes_and_reopens_with_identical_planes() {
     }
 }
 
+/// 验证各写出布局策略共用同一无损候选且不改变文档状态。
 #[test]
 fn writer_policies_share_the_lossless_candidate_without_mutating_state() {
     let payload = image_payload(ColorFormat::RGB565A8, 2, 2, 4, 3);
@@ -402,6 +468,7 @@ fn writer_policies_share_the_lossless_candidate_without_mutating_state() {
     assert_eq!(document.encode(&EncodeOptions::new()).unwrap(), smallest);
 }
 
+/// 验证结构或负载不合格导致降级失败时文档状态保持原子不变。
 #[test]
 fn structural_and_payload_rejections_are_failure_atomic() {
     let valid = image_payload(ColorFormat::A8, 2, 2, 2, 0);
@@ -449,6 +516,7 @@ fn structural_and_payload_rejections_are_failure_atomic() {
     }
 }
 
+/// 验证降级不会丢弃分块数量、类型与标志信息。
 #[test]
 fn count_type_and_flags_cannot_be_discarded_by_demotion() {
     let valid = image_payload(ColorFormat::A8, 1, 1, 1, 0);
@@ -532,10 +600,17 @@ fn count_type_and_flags_cannot_be_discarded_by_demotion() {
     assert_eq!(promoted.get(id).unwrap().chunk_type(), ChunkType::META);
 }
 
+/// 基于合法负载生成截断、逐字节破坏与尾部追加三类畸形用例。
+///
+/// # 参数
+/// - `valid`: 合法的参考 IMAGE 负载字节。
+///
+/// # 返回值
+/// 返回包含全部畸形负载变体的列表。
 fn malformed_payloads(valid: &[u8]) -> Vec<Vec<u8>> {
     let mut cases = Vec::new();
     cases.push(valid[..10].to_vec());
-    // Every byte belongs to metadata or DATA checksum coverage.
+    // 每个字节都处于元数据或 DATA 校验和的覆盖范围内。
     for index in 0..valid.len() {
         let mut corrupt = valid.to_vec();
         corrupt[index] ^= 0xff;
@@ -547,6 +622,7 @@ fn malformed_payloads(valid: &[u8]) -> Vec<Vec<u8>> {
     cases
 }
 
+/// 验证不可表示为 FLAT 时最小策略回退到默认编码，而强制 FLAT 失败且不污染输出缓冲。
 #[test]
 fn nonrepresentable_smallest_falls_back_and_force_flat_is_atomic() {
     let payload = image_payload(ColorFormat::A8, 1, 1, 1, 0);
@@ -581,6 +657,7 @@ fn nonrepresentable_smallest_falls_back_and_force_flat_is_atomic() {
     assert_eq!(output, before);
 }
 
+/// 验证保留尾部字节导致的只写阻断优先于布局与可表示性检查。
 #[test]
 fn trailing_write_blocker_precedes_layout_and_representability() {
     let payload = image_payload(ColorFormat::A8, 1, 1, 1, 0);
@@ -620,6 +697,7 @@ fn trailing_write_blocker_precedes_layout_and_representability() {
     );
 }
 
+/// 验证零尺寸几何遵循现有的各格式额外平面规则。
 #[test]
 fn zero_geometry_uses_the_existing_format_rules() {
     for format in [ColorFormat::A8, ColorFormat::I4, ColorFormat::RGB565A8] {
@@ -636,6 +714,7 @@ fn zero_geometry_uses_the_existing_format_rules() {
     }
 }
 
+/// 验证 FLAT 候选使用负载元数据，而不是过时的主节点提示。
 #[test]
 fn flat_candidate_uses_payload_metadata_instead_of_stale_hints() {
     let payload = image_payload(ColorFormat::A8, 2, 3, 2, 0);
@@ -661,6 +740,7 @@ fn flat_candidate_uses_payload_metadata_instead_of_stale_hints() {
     );
 }
 
+/// 验证降级后 FLAT 头部 CRC 会被重新计算。
 #[test]
 fn flat_header_crc_is_recomputed_after_demotion() {
     let payload = image_payload(ColorFormat::A8, 1, 2, 1, 3);

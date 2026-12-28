@@ -10,10 +10,23 @@ use crate::{
     encode_flat,
 };
 
+/// 构造测试用的自定义 chunk 类型。
+///
+/// # 返回值
+/// 类型码为 `0xbeef` 的合法 `ChunkType`。
 fn custom_type() -> ChunkType {
     ChunkType::new(0xbeef).unwrap()
 }
 
+/// 按给定能力假设构造原始 chunk 策略。
+///
+/// # 参数
+/// - `relocation`: 重定位假设。
+/// - `critical_semantics`: 关键语义假设。
+/// - `reserved_flag_bits`: 保留标志位策略。
+///
+/// # 返回值
+/// 组合三项假设后的 `RawChunkPolicy`。
 const fn policy(
     relocation: RelocationAssumption,
     critical_semantics: CriticalAssumption,
@@ -26,6 +39,13 @@ const fn policy(
     }
 }
 
+/// 构造假定可重定位、语义待推断的策略。
+///
+/// # 参数
+/// - `reserved_flag_bits`: 保留标志位策略。
+///
+/// # 返回值
+/// 仅指定重定位为 `AssumeRelocatable` 的 `RawChunkPolicy`。
 const fn relocatable_policy(reserved_flag_bits: ReservedBitsPolicy) -> RawChunkPolicy {
     policy(
         RelocationAssumption::AssumeRelocatable,
@@ -34,6 +54,13 @@ const fn relocatable_policy(reserved_flag_bits: ReservedBitsPolicy) -> RawChunkP
     )
 }
 
+/// 构造重定位与关键语义均假定已知的策略。
+///
+/// # 参数
+/// - `reserved_flag_bits`: 保留标志位策略。
+///
+/// # 返回值
+/// 假定可重定位且关键语义已理解的 `RawChunkPolicy`。
 const fn complete_policy(reserved_flag_bits: ReservedBitsPolicy) -> RawChunkPolicy {
     policy(
         RelocationAssumption::AssumeRelocatable,
@@ -42,6 +69,16 @@ const fn complete_policy(reserved_flag_bits: ReservedBitsPolicy) -> RawChunkPoli
     )
 }
 
+/// 断言文档打开失败并抽取其错误。
+///
+/// # 参数
+/// - `result`: 文档打开结果，调用方预期其为 `Err`。
+///
+/// # 返回值
+/// 打开失败时的 `DocumentError`。
+///
+/// # Panic
+/// 结果为 `Ok` 时 panic，表示预期本应失败。
 fn document_error(result: Result<Document<'_>, DocumentError>) -> DocumentError {
     match result {
         Ok(_) => panic!("expected document open failure"),
@@ -49,6 +86,16 @@ fn document_error(result: Result<Document<'_>, DocumentError>) -> DocumentError 
     }
 }
 
+/// 断言读取器打开失败并抽取其错误。
+///
+/// # 参数
+/// - `result`: 读取器打开结果，调用方预期其为 `Err`。
+///
+/// # 返回值
+/// 打开失败时的 `ReadError`。
+///
+/// # Panic
+/// 结果为 `Ok` 时 panic，表示预期本应失败。
 fn reader_error(result: Result<Reader<'_>, ReadError>) -> ReadError {
     match result {
         Ok(_) => panic!("expected reader open failure"),
@@ -56,6 +103,16 @@ fn reader_error(result: Result<Reader<'_>, ReadError>) -> ReadError {
     }
 }
 
+/// 取出 CHUNK 布局文档的 chunk 集合。
+///
+/// # 参数
+/// - `document`: 待检查文档，调用方预期其处于 CHUNK 布局。
+///
+/// # 返回值
+/// 文档内部的 `ChunkSet` 引用。
+///
+/// # Panic
+/// 文档不是 CHUNK 布局时 panic。
 fn chunk_set<'document, 'source>(
     document: &'document Document<'source>,
 ) -> &'document ChunkSet<'source> {
@@ -65,6 +122,17 @@ fn chunk_set<'document, 'source>(
     }
 }
 
+/// 按表索引取出 CHUNK 文档中的节点。
+///
+/// # 参数
+/// - `document`: CHUNK 布局文档。
+/// - `index`: 节点在 chunk 表中的下标。
+///
+/// # 返回值
+/// 对应位置的 `ChunkNode` 引用。
+///
+/// # Panic
+/// 文档不是 CHUNK 布局或下标越界时 panic。
 fn node<'document, 'source>(
     document: &'document Document<'source>,
     index: usize,
@@ -72,6 +140,17 @@ fn node<'document, 'source>(
     &chunk_set(document).chunks[index]
 }
 
+/// 取出指定节点当前可访问的负载字节。
+///
+/// # 参数
+/// - `document`: CHUNK 布局文档。
+/// - `index`: 节点在 chunk 表中的下标。
+///
+/// # 返回值
+/// 源区段解析后的切片、借用/拥有字节切片；提升 FLAT 负载返回空切片。
+///
+/// # Panic
+/// 节点不存在，或源区段无法解析时 panic。
 fn payload_bytes<'document>(document: &'document Document<'_>, index: usize) -> &'document [u8] {
     match &node(document, index).payload {
         PayloadStorage::SourceRange(range) => document.origin.resolve(*range).unwrap(),
@@ -81,6 +160,13 @@ fn payload_bytes<'document>(document: &'document Document<'_>, index: usize) -> 
     }
 }
 
+/// 断言节点的三项重写能力与预期一致。
+///
+/// # 参数
+/// - `node`: 待检查的 chunk 节点。
+/// - `relocatable`: 预期的可重定位能力。
+/// - `critical_understood`: 预期的关键语义已理解能力。
+/// - `preserves_reserved_bits`: 预期的保留位保持能力。
 fn assert_capability(
     node: &ChunkNode<'_>,
     relocatable: bool,
@@ -95,10 +181,21 @@ fn assert_capability(
     );
 }
 
+/// 构造仅设置源策略的默认打开选项。
+///
+/// # 参数
+/// - `policies`: 要附加的源策略切片。
+///
+/// # 返回值
+/// 引用该策略切片的 `OpenOptions`。
 fn options_for<'p>(policies: &'p [SourcePolicy]) -> OpenOptions<'p> {
     OpenOptions::new().with_source_policies(policies)
 }
 
+/// 从编码后的 2x2 A8 IMAGE chunk 中提取其合法负载字节。
+///
+/// # 返回值
+/// 可独立作为 IMAGE 负载解析的字节向量。
 fn valid_image_payload() -> Vec<u8> {
     let file = encode_chunk_image(&ImageChunkInput {
         width: 2,
@@ -114,6 +211,10 @@ fn valid_image_payload() -> Vec<u8> {
     file[start..start + len].to_vec()
 }
 
+/// 构造对负载绝对偏移敏感的图像源文件。
+///
+/// # 返回值
+/// 将合法图像负载放置在 63 字节偏移处的 CHUNK 文件字节。
 fn offset_sensitive_image_source() -> Vec<u8> {
     let payload = crate::image::test_support::pad_data(valid_image_payload(), 1, 2);
     let template = encode_chunks(&[(chunk_type::IMAGE, 0, payload.as_slice())]);
@@ -130,6 +231,7 @@ fn offset_sensitive_image_source() -> Vec<u8> {
     source
 }
 
+/// 验证读取器保持严格策略，而文档可通过显式源策略接受关键负载。
 #[test]
 fn reader_remains_strict_while_document_accepts_explicit_critical_capability() {
     let malformed_image = [7, 9];
@@ -178,6 +280,7 @@ fn reader_remains_strict_while_document_accepts_explicit_critical_capability() {
     }
 }
 
+/// 验证同一 chunk 类型的重复策略以最后一项为准，且打开后不保留策略切片。
 #[test]
 fn duplicate_type_policy_uses_the_last_entry_without_retaining_the_slice() {
     let source = encode_chunks(&[(custom_type().raw(), ChunkFlags::CRITICAL.bits(), b"opaque")]);
@@ -216,6 +319,7 @@ fn duplicate_type_policy_uses_the_last_entry_without_retaining_the_slice() {
     assert_eq!(document.chunks().len(), 1);
 }
 
+/// 验证打开文档时会分类合法与不透明负载，而不改变读取器的严格策略。
 #[test]
 fn open_classifies_valid_and_opaque_payloads_without_changing_reader_policy() {
     let valid_image = valid_image_payload();
@@ -240,6 +344,7 @@ fn open_classifies_valid_and_opaque_payloads_without_changing_reader_policy() {
     assert!(!document.is_dirty());
 }
 
+/// 验证保留位策略按拒绝、保持或规范化授予对应能力并正确设置脏标记。
 #[test]
 fn open_reserved_policy_preserves_rejects_or_normalizes_as_a_capability_grant() {
     let reserved = ChunkFlags::from_bits_retain(0xa500);
@@ -278,6 +383,7 @@ fn open_reserved_policy_preserves_rejects_or_normalizes_as_a_capability_grant() 
     assert!(normalized.is_dirty());
 }
 
+/// 验证宿主配置与自定义 chunk 数量上限都会作用于文档物化阶段。
 #[test]
 fn host_and_custom_chunk_limits_are_applied_to_document_materialization() {
     let entries = vec![(chunk_type::META, 0, &[][..]); 257];
@@ -308,6 +414,7 @@ fn host_and_custom_chunk_limits_are_applied_to_document_materialization() {
     );
 }
 
+/// 验证 `from_vec_with` 复用源内存分配，只复制求值后的能力信息。
 #[test]
 fn from_vec_with_retains_the_source_allocation_and_copies_only_capabilities() {
     let source = encode_chunks(&[(custom_type().raw(), 0, b"owned")]);
@@ -341,6 +448,7 @@ fn from_vec_with_retains_the_source_allocation_and_copies_only_capabilities() {
     assert!(!document.is_dirty());
 }
 
+/// 验证 `set_raw_policy` 严格且原子，仅在标志位被规范化时才标记文档为脏。
 #[test]
 fn set_raw_policy_is_strict_atomic_and_dirties_only_flag_normalization() {
     let reserved = ChunkFlags::from_bits_retain(0xa500);
@@ -414,6 +522,7 @@ fn set_raw_policy_is_strict_atomic_and_dirties_only_flag_normalization() {
     assert_eq!(document.next_id, before.6);
 }
 
+/// 验证 `set_raw_policy` 在应用前依次校验布局、标识与关键语义假设。
 #[test]
 fn set_raw_policy_validates_layout_id_and_critical_assumption_before_apply() {
     let flat_source = encode_flat(&FlatImageInput {
@@ -452,6 +561,7 @@ fn set_raw_policy_validates_layout_id_and_critical_assumption_before_apply() {
     assert_eq!((node(&document, 0).capability, document.is_dirty()), before);
 }
 
+/// 验证策略编辑不会移动源、借用或拥有负载的内存分配。
 #[test]
 fn policy_edits_keep_source_borrowed_and_owned_payload_allocations() {
     let source = encode_chunks(&[(custom_type().raw(), 0, b"source")]);
@@ -503,6 +613,7 @@ fn policy_edits_keep_source_borrowed_and_owned_payload_allocations() {
     }
 }
 
+/// 验证源图像策略更新后仍复用其绝对负载偏移。
 #[test]
 fn source_image_policy_reuses_the_absolute_payload_offset() {
     let source = offset_sensitive_image_source();

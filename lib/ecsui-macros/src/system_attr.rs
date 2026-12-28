@@ -16,6 +16,16 @@ struct SystemArgs {
 }
 
 impl Parse for SystemArgs {
+    /// 解析 `#[system]` 属性参数：`name`、`order`、`expect` 以及无值的 `export` 标记。
+    ///
+    /// # 参数
+    /// - `input`: 属性参数词法流
+    ///
+    /// # 返回值
+    /// 返回填充后的 `SystemArgs`，未给出 `order` 时默认为 `Normal`。
+    ///
+    /// # 错误
+    /// 参数重复、未知参数、`order` 不是裸 `SystemSlot` 名或 `expect` 列表为空时报错。
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
         let mut name = None;
         let mut order = None;
@@ -95,6 +105,13 @@ impl Parse for SystemArgs {
     }
 }
 
+/// 校验 `order` 给出的标识符是否为已知的 `SystemSlot` 名。
+///
+/// # 参数
+/// - `slot`: 待校验的槽位标识符
+///
+/// # 错误
+/// 槽位名不在允许列表内时报错。
 fn validate_slot(slot: &Ident) -> syn::Result<()> {
     match slot.to_string().as_str() {
         "SimInput" | "DeltaTime" | "InteractionState" | "Animation" | "Timer" | "ScrollInertia"
@@ -106,6 +123,14 @@ fn validate_slot(slot: &Ident) -> syn::Result<()> {
     }
 }
 
+/// 解析 `#[system]` 属性与函数项，校验函数签名和绑定参数后下沉为系统注册模块的代码。
+///
+/// # 参数
+/// - `attr`: 属性参数词法流
+/// - `item`: 被标注的函数项词法流
+///
+/// # 错误
+/// 属性或函数解析失败、签名非法、绑定参数不合法时返回错误。
 pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
     let args = syn::parse2::<SystemArgs>(attr)?;
     let function = syn::parse2::<ItemFn>(item)?;
@@ -114,6 +139,13 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
     lower(function, args, bindings)
 }
 
+/// 校验系统函数签名不得为 `const`、`async`、`unsafe`、带 ABI、泛型或可变参数，且必须隐式返回 `()`。
+///
+/// # 参数
+/// - `function`: 待校验的函数项
+///
+/// # 错误
+/// 签名违反上述任一约束时报错。
 fn validate_function(function: &ItemFn) -> syn::Result<()> {
     let signature = &function.sig;
     if let Some(token) = signature.constness {
@@ -152,6 +184,18 @@ fn validate_function(function: &ItemFn) -> syn::Result<()> {
     Ok(())
 }
 
+/// 把 `#[system]` 函数展开为隐藏辅助函数加注册模块的词法流，按绑定角色收集模型、获取参数、命令与访问元数据。
+///
+/// # 参数
+/// - `function`: 已校验的函数项
+/// - `args`: 解析后的系统属性参数
+/// - `bindings`: 已解析的绑定规格列表
+///
+/// # 返回值
+/// 返回展开后的词法流，模块内提供 `system()` 注册入口、访问常量与回调。
+///
+/// # 错误
+/// 属性声明或绑定不能用于系统时报错。
 fn lower(
     function: ItemFn,
     args: SystemArgs,
@@ -371,27 +415,42 @@ fn lower(
     })
 }
 
+/// 用 `unsafe` 块包裹生成的系统构造表达式。
+///
+/// # 参数
+/// - `constructor`: 构造表达式词法流
 fn unsafe_constructor(constructor: TokenStream) -> TokenStream {
     quote!({
-        // SAFETY: the callback is generated from the validated binding list and
-        // can access World only through the matching typed fetch operations.
+        // SAFETY: 回调由已校验的绑定列表生成，只能通过与绑定匹配的类型化获取操作访问 World。
         unsafe { #constructor }
     })
 }
 
+/// 为模型绑定生成混合卫生性的捕获变量标识符 `__ecsui_model_<name>`。
+///
+/// # 参数
+/// - `name`: 模型绑定的标识符
 fn capture_name(name: &Ident) -> Ident {
     format_ident!("__ecsui_model_{name}", span = Span::mixed_site())
 }
 
+/// 生成带混合卫生性的内部标识符 `__ecsui_<name>`。
+///
+/// # 参数
+/// - `name`: 标识符主体名
 fn internal_ident(name: &str) -> Ident {
     format_ident!("__ecsui_{name}", span = Span::mixed_site())
 }
 
+/// 存在访问元数据时用 `with_metadata` 包裹构造表达式并传入 `__ACCESS` 常量，否则原样返回。
+///
+/// # 参数
+/// - `constructor`: 构造表达式词法流
+/// - `has_metadata`: 是否存在访问元数据
 fn with_metadata(constructor: TokenStream, has_metadata: bool) -> TokenStream {
     if has_metadata {
         quote! {
-            // SAFETY: the generated metadata contains every typed resource and
-            // component access performed by this generated callback.
+            // SAFETY: 生成的元数据涵盖该生成回调执行的全部类型化资源与组件访问。
             unsafe { ::ecsui::__macro_support::with_metadata(#constructor, __ACCESS) }
         }
     } else {
@@ -399,6 +458,13 @@ fn with_metadata(constructor: TokenStream, has_metadata: bool) -> TokenStream {
     }
 }
 
+/// 为资源与查询绑定生成一次性解构取值的词法流；无绑定参数时返回空词法流。
+///
+/// # 参数
+/// - `names`: 绑定变量名列表
+/// - `types`: 对应的获取类型标记列表
+/// - `system_name`: 系统名称字面量，用于错误信息
+/// - `world`: 世界参数标识符
 fn lower_fetch(
     names: &[Ident],
     types: &[TokenStream],
@@ -420,12 +486,18 @@ mod tests {
     use super::*;
     use quote::quote;
 
+    /// 调用 `expand` 并在失败时 panic，返回展开结果的字符串形式用于断言。
+    ///
+    /// # 参数
+    /// - `attr`: 属性参数词法流
+    /// - `item`: 函数项词法流
     fn expand_ok(attr: TokenStream, item: TokenStream) -> String {
         expand(attr, item)
             .unwrap_or_else(|error| panic!("unexpected expansion error: {error}"))
             .to_string()
     }
 
+    /// 验证展开结果覆盖全部绑定角色与静态访问：槽位优先级、获取类型、命令与元数据均出现，且原始 `!` 宏名被消除。
     #[test]
     fn lowers_every_system_role_and_static_access() {
         let output = expand_ok(
@@ -464,6 +536,7 @@ mod tests {
         assert!(!output.contains("query !"));
     }
 
+    /// 验证无模型或无参的系统会生成 `const fn system` 门面并使用 `static_system`，默认槽位为 `Normal`。
     #[test]
     fn no_model_system_keeps_a_const_registration_facade() {
         let output = expand_ok(
@@ -479,6 +552,7 @@ mod tests {
         assert!(output.contains("SystemSlot :: Normal . priority"));
     }
 
+    /// 验证裸 `World` 参数与非法 `order` 写法（数字、带路径的槽位名）返回对应的错误信息。
     #[test]
     fn rejects_raw_world_and_non_slot_order() {
         let raw = expand(
@@ -517,6 +591,7 @@ mod tests {
 mod export_arg_tests {
     use super::*;
 
+    /// 验证无值 `export` 可出现在参数任意位置，重复出现时报错。
     #[test]
     fn accepts_bare_export_in_either_position() {
         assert!(syn::parse_str::<SystemArgs>("export, order = Animation").is_ok());

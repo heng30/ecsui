@@ -17,54 +17,53 @@ use crate::scene::{
 };
 use crate::types::Fixed;
 
-/// Failure while validating or reading a MIRX VECTOR payload.
+/// 校验或读取 MIRX `VECTOR` 负载时的失败。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum VectorReadError {
-    /// The shipped VECTOR codec rejected a wire value or structural relation.
+    /// 内置 `VECTOR` 编解码器拒绝了某个线格式取值或结构关系。
     Codec(CodecError),
-    /// The first end marker did not coincide with the end of the payload.
+    /// 第一个结束标记未与负载末尾重合。
     PayloadLengthMismatch { expected: usize, actual: usize },
-    /// VECTOR records exceeded the configured scene-operation scan budget.
+    /// `VECTOR` 记录数超过了配置的场景操作扫描预算。
     TooManySceneOps { count: u32, limit: u32 },
-    /// Path commands exceeded the aggregate per-payload budget.
+    /// 路径命令总数超过了每个负载的聚合预算。
     TooManyPathCommands { count: u32, limit: u32 },
-    /// Gradient stops exceeded the aggregate per-payload budget.
+    /// 渐变色标总数超过了每个负载的聚合预算。
     TooManyGradientStops { count: u32, limit: u32 },
-    /// Stroke dash elements exceeded the aggregate per-payload budget.
+    /// 描边虚线元素总数超过了每个负载的聚合预算。
     TooManyDashElements { count: u32, limit: u32 },
-    /// Positioned glyphs exceeded the aggregate per-payload budget.
+    /// 定位字形总数超过了每个负载的聚合预算。
     TooManyPositionedGlyphs { count: u32, limit: u32 },
-    /// Owned token and label bytes exceeded the aggregate per-payload budget.
+    /// 拥有所有权的 token 与标签字节总数超过了每个负载的聚合预算。
     StringBytesLimitExceeded { needed: usize, limit: usize },
-    /// Owned scene components exceeded the aggregate decoded-byte budget.
+    /// 拥有所有权的场景组件超过了聚合解码字节预算。
     DecodedBytesLimitExceeded { needed: usize, limit: usize },
-    /// An owned VECTOR component could not reserve its exact decoded capacity.
+    /// 某个拥有所有权的 `VECTOR` 组件无法预留其精确解码容量。
     AllocationFailed,
-    /// A count, byte length, or decoded-size calculation overflowed.
+    /// 计数、字节长度或解码大小计算发生溢出。
     SizeOverflow,
 }
 
 impl From<CodecError> for VectorReadError {
+    /// 把编解码器错误包装为 `VectorReadError::Codec`。
     fn from(value: CodecError) -> Self {
         Self::Codec(value)
     }
 }
 
 impl Scene {
-    /// Validates one complete VECTOR payload without allocating.
+    /// 不分配内存地校验一个完整的 `VECTOR` 负载。
     ///
-    /// The scan checks the existing wire contract, internal CRC, group and skip
-    /// structure, UTF-8 strings, exact payload end, and every configured
-    /// aggregate resource budget.
+    /// 扫描会检查现有线格式契约、内部 CRC、分组与跳过结构、UTF-8 字符串、
+    /// 负载精确结束位置，以及所有配置的聚合资源预算。
     pub fn preflight(payload: &[u8], limits: &PayloadLimits) -> Result<(), VectorReadError> {
         validate_payload(payload, limits)
     }
 
-    /// Validates and decodes one complete VECTOR payload with bounded allocation.
+    /// 在受限分配下校验并解码一个完整的 `VECTOR` 负载。
     ///
-    /// Complete wire and budget validation finishes before any owned scene
-    /// component reserves memory.
+    /// 完整的线格式与预算校验会在任何拥有所有权的场景组件预留内存之前结束。
     pub fn decode_with_limits(
         payload: &[u8],
         limits: &PayloadLimits,
@@ -72,14 +71,12 @@ impl Scene {
         decode_payload(payload, limits)
     }
 
-    /// Opens a complete MIRX container and decodes its primary (or first) VECTOR chunk
-    /// using the host resource profile.
+    /// 打开一个完整的 MIRX 容器，并使用宿主资源配额解码其主（或首个）`VECTOR` 分块。
     pub fn from_ecsx(bytes: &[u8]) -> Result<Self, crate::scene::VectorLoadError> {
         Self::from_ecsx_with_limits(bytes, &PayloadLimits::HOST)
     }
 
-    /// Opens a complete MIRX container and decodes its primary (or first) VECTOR chunk
-    /// under explicit resource limits.
+    /// 打开一个完整的 MIRX 容器，并在显式资源限制下解码其主（或首个）`VECTOR` 分块。
     pub fn from_ecsx_with_limits(
         bytes: &[u8],
         limits: &PayloadLimits,
@@ -101,11 +98,13 @@ impl Scene {
             .map_err(crate::scene::VectorLoadError::InvalidVector)
     }
 
+    /// 在 `limits` 预算下校验该场景的操作数量与聚合资源用量。
     pub(crate) fn validate_limits(&self, limits: &PayloadLimits) -> Result<(), VectorReadError> {
         validate_scene_limits(self, limits)
     }
 }
 
+/// 校验一个完整负载的头部、CRC 与内容预算，丢弃解码计数结果。
 pub(super) fn validate_payload(
     payload: &[u8],
     limits: &PayloadLimits,
@@ -118,6 +117,7 @@ struct ValidatedVectorPayload<'a> {
     decoded_ops: usize,
 }
 
+/// 校验负载头部与 CRC，扫描主体并返回已校验的主体切片与操作计数。
 fn validate_payload_layout<'a>(
     payload: &'a [u8],
     limits: &PayloadLimits,
@@ -156,10 +156,12 @@ fn validate_payload_layout<'a>(
     Ok(ValidatedVectorPayload { body, decoded_ops })
 }
 
+/// 使用默认的受检分配器校验并解码负载。
 fn decode_payload(payload: &[u8], limits: &PayloadLimits) -> Result<Scene, VectorReadError> {
     decode_payload_with_allocator(payload, limits, &mut CheckedDecodeAllocator)
 }
 
+/// 用指定的分配器校验并解码负载，所有分配都经过 `allocator` 接口。
 fn decode_payload_with_allocator<A>(
     payload: &[u8],
     limits: &PayloadLimits,
@@ -193,6 +195,7 @@ struct Budget {
 }
 
 impl Budget {
+    /// 用给定的资源上限初始化所有计数器为零的预算状态。
     fn new(limits: PayloadLimits) -> Self {
         Self {
             limits,
@@ -207,6 +210,7 @@ impl Budget {
         }
     }
 
+    /// 计入一条线格式操作；超出场景操作上限时返回 `TooManySceneOps`。
     fn add_wire_op(&mut self) -> Result<(), VectorReadError> {
         let count = self
             .wire_ops
@@ -220,6 +224,7 @@ impl Budget {
         Ok(())
     }
 
+    /// 计入一条解码后的操作，并累加单个 `SceneOp` 的解码字节数。
     fn add_decoded_op(&mut self) -> Result<(), VectorReadError> {
         let count = self
             .decoded_ops
@@ -230,6 +235,7 @@ impl Budget {
         Ok(())
     }
 
+    /// 按类别累加条目数量与解码字节数，超出该类上限时返回对应错误。
     fn add_items(
         &mut self,
         kind: ItemKind,
@@ -281,6 +287,7 @@ impl Budget {
         self.add_decoded_bytes(bytes)
     }
 
+    /// 累加字符串字节数并检查上限，同时计入解码字节预算。
     fn add_string_bytes(&mut self, bytes: usize) -> Result<(), VectorReadError> {
         let needed = self
             .string_bytes
@@ -294,6 +301,7 @@ impl Budget {
         self.add_decoded_bytes(bytes)
     }
 
+    /// 累加解码后的字节数；超出上限时返回 `DecodedBytesLimitExceeded`。
     fn add_decoded_bytes(&mut self, bytes: usize) -> Result<(), VectorReadError> {
         let needed = self
             .decoded_bytes
@@ -308,6 +316,7 @@ impl Budget {
     }
 }
 
+/// 按 `limits` 重算一个已构造场景的操作数、资源引用与各类聚合预算。
 fn validate_scene_limits(scene: &Scene, limits: &PayloadLimits) -> Result<(), VectorReadError> {
     let mut budget = Budget::new(*limits);
     for op in &scene.ops {
@@ -387,6 +396,7 @@ fn validate_scene_limits(scene: &Scene, limits: &PayloadLimits) -> Result<(), Ve
     Ok(())
 }
 
+/// 把资源引用的消耗计入预算：token 计字节，内联路径计命令数。
 fn add_resource_ref(budget: &mut Budget, resource: &ResourceRef) -> Result<(), VectorReadError> {
     match resource {
         ResourceRef::Token(token) => budget.add_string_bytes(token.len()),
@@ -395,6 +405,7 @@ fn add_resource_ref(budget: &mut Budget, resource: &ResourceRef) -> Result<(), V
     }
 }
 
+/// 把路径命令数量计入预算。
 fn add_path(budget: &mut Budget, path: &Path) -> Result<(), VectorReadError> {
     add_items(
         budget,
@@ -404,6 +415,7 @@ fn add_path(budget: &mut Budget, path: &Path) -> Result<(), VectorReadError> {
     )
 }
 
+/// 校验渐变颜色的色标序列，并把色标数量计入预算。
 fn add_paint(budget: &mut Budget, paint: &Paint) -> Result<(), VectorReadError> {
     let stops = match paint {
         Paint::Color(_) => return Ok(()),
@@ -421,6 +433,7 @@ fn add_paint(budget: &mut Budget, paint: &Paint) -> Result<(), VectorReadError> 
     )
 }
 
+/// 把 `usize` 计数转成 `u32` 后交给预算统计。
 fn add_items(
     budget: &mut Budget,
     kind: ItemKind,
@@ -437,10 +450,12 @@ struct Cursor<'a> {
 }
 
 impl<'a> Cursor<'a> {
+    /// 在给定字节切片上创建游标，初始位置为 0。
     const fn new(buf: &'a [u8]) -> Self {
         Self { buf, pos: 0 }
     }
 
+    /// 取出接下来的 `len` 个字节并推进游标；超出切片范围时返回 `UnexpectedEof`。
     fn take(&mut self, len: usize) -> Result<&'a [u8], VectorReadError> {
         let end = self
             .pos
@@ -454,6 +469,7 @@ impl<'a> Cursor<'a> {
         Ok(bytes)
     }
 
+    /// 检查游标后是否至少还剩 `len` 个字节，不推进游标。
     fn ensure_remaining(&self, len: usize) -> Result<(), VectorReadError> {
         let end = self
             .pos
@@ -465,20 +481,24 @@ impl<'a> Cursor<'a> {
         Ok(())
     }
 
+    /// 读取 1 个字节。
     fn u8(&mut self) -> Result<u8, VectorReadError> {
         Ok(self.take(1)?[0])
     }
 
+    /// 读取一个小端 `u16`。
     fn u16(&mut self) -> Result<u16, VectorReadError> {
         let bytes = self.take(2)?;
         Ok(u16::from_le_bytes([bytes[0], bytes[1]]))
     }
 
+    /// 读取一个小端 `u32`。
     fn u32(&mut self) -> Result<u32, VectorReadError> {
         let bytes = self.take(4)?;
         Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
     }
 
+    /// 读取一个 LEB128 变长 `u32`，并拒绝超过 32 位的高位溢出。
     fn varuint(&mut self) -> Result<u32, VectorReadError> {
         let mut value = 0u32;
         let mut shift = 0;
@@ -498,6 +518,7 @@ impl<'a> Cursor<'a> {
         }
     }
 
+    /// 读取切片中指定位置的字节，越界时返回 `None`。
     fn byte_at(&self, index: usize) -> Option<u8> {
         self.buf.get(index).copied()
     }
@@ -510,6 +531,7 @@ struct Scanner<'a> {
 }
 
 impl<'a> Scanner<'a> {
+    /// 在负载主体上创建扫描器，初始深度为 0。
     fn new(body: &'a [u8], limits: PayloadLimits) -> Self {
         Self {
             cursor: Cursor::new(body),
@@ -518,6 +540,7 @@ impl<'a> Scanner<'a> {
         }
     }
 
+    /// 逐条扫描主体直到遇到 `TAG_EOF`，校验分组配平与负载长度并返回累计预算。
     fn scan(mut self, payload_len: usize) -> Result<Budget, VectorReadError> {
         loop {
             let tag_pos = self.cursor.pos;
@@ -566,11 +589,13 @@ impl<'a> Scanner<'a> {
         }
     }
 
+    /// 同时计一条线格式操作和一条解码后操作。
     fn begin_decoded_op(&mut self) -> Result<(), VectorReadError> {
         self.budget.add_wire_op()?;
         self.budget.add_decoded_op()
     }
 
+    /// 扫描分组开始标记的跳过偏移、各可选槽位与资源引用，并加深分组嵌套。
     fn scan_group_begin(&mut self, tag_pos: usize) -> Result<(), VectorReadError> {
         let bits = self.cursor.varuint()?;
         let target =
@@ -606,6 +631,7 @@ impl<'a> Scanner<'a> {
         Ok(())
     }
 
+    /// 根据标签跳过对应操作体的各字段并校验其中的枚举取值。
     fn scan_op(&mut self, tag: u8) -> Result<(), VectorReadError> {
         match tag {
             TAG_FILL_PATH => {
@@ -720,6 +746,7 @@ impl<'a> Scanner<'a> {
         }
     }
 
+    /// 扫描一个资源引用（索引、token 字符串或内联路径）。
     fn scan_resource_ref(&mut self) -> Result<(), VectorReadError> {
         match self.cursor.u8()? {
             RES_KIND_INDEX => {
@@ -732,6 +759,7 @@ impl<'a> Scanner<'a> {
         }
     }
 
+    /// 扫描变长字符串，累计字节预算并校验 UTF-8。
     fn scan_string(&mut self) -> Result<(), VectorReadError> {
         let len = self.cursor.varuint()?;
         let len = usize::try_from(len).map_err(|_| VectorReadError::SizeOverflow)?;
@@ -742,6 +770,7 @@ impl<'a> Scanner<'a> {
             .map_err(|_| CodecError::BadUtf8.into())
     }
 
+    /// 扫描路径命令数组，按命令标签跳过对应长度并计入命令预算。
     fn scan_path(&mut self) -> Result<(), VectorReadError> {
         let count = self.cursor.varuint()?;
         let minimum = usize::try_from(count).map_err(|_| VectorReadError::SizeOverflow)?;
@@ -761,6 +790,7 @@ impl<'a> Scanner<'a> {
         Ok(())
     }
 
+    /// 扫描绘制属性，校验渐变模式、单位与变换。
     fn scan_paint(&mut self) -> Result<(), VectorReadError> {
         match self.cursor.u8()? {
             PAINT_KIND_COLOR => {
@@ -785,6 +815,7 @@ impl<'a> Scanner<'a> {
         }
     }
 
+    /// 扫描色标数组，校验非空、偏移单调不减且不超 1，并计入色标预算。
     fn scan_gradient_stops(&mut self) -> Result<(), VectorReadError> {
         let count = self.cursor.u32()?;
         let count_usize = usize::try_from(count).map_err(|_| VectorReadError::SizeOverflow)?;
@@ -807,6 +838,7 @@ impl<'a> Scanner<'a> {
             .add_items(ItemKind::GradientStop, count, size_of::<GradientStop>())
     }
 
+    /// 扫描虚线元素数组并计入预算。
     fn scan_dash_elements(&mut self) -> Result<(), VectorReadError> {
         let count = self.cursor.u32()?;
         let count_usize = usize::try_from(count).map_err(|_| VectorReadError::SizeOverflow)?;
@@ -818,6 +850,7 @@ impl<'a> Scanner<'a> {
             .add_items(ItemKind::DashElement, count, size_of::<Fixed>())
     }
 
+    /// 当 `bits` 设置了 `FIELD_TRANSFORM` 时跳过一个变换。
     fn skip_transform_if(&mut self, bits: u8) -> Result<(), VectorReadError> {
         if bits & FIELD_TRANSFORM != 0 {
             self.skip_transform()?;
@@ -825,11 +858,13 @@ impl<'a> Scanner<'a> {
         Ok(())
     }
 
+    /// 跳过 24 字节的变换数据。
     fn skip_transform(&mut self) -> Result<(), VectorReadError> {
         let _ = self.cursor.take(24)?;
         Ok(())
     }
 
+    /// 根据 `bits` 依次跳过可选变换、四边形与圆角字段。
     fn skip_optional(&mut self, bits: u8) -> Result<(), VectorReadError> {
         if bits & FIELD_TRANSFORM != 0 {
             self.skip_transform()?;
@@ -859,17 +894,25 @@ mod tests {
     };
     use crate::types::{Color, Point, Rect, Transform};
 
+    /// 代表性场景的操作总数。
     const OP_COUNT: u32 = 12;
+    /// 代表性场景的路径命令总数。
     const PATH_COUNT: u32 = 6;
+    /// 代表性场景的渐变色标总数。
     const STOP_COUNT: u32 = 3;
+    /// 代表性场景的虚线元素总数。
     const DASH_COUNT: u32 = 2;
+    /// 代表性场景的定位字形总数。
     const GLYPH_COUNT: u32 = 2;
+    /// 代表性场景的拥有所有权的字符串字节总数。
     const STRING_BYTES: usize = 1;
 
+    /// 把整数转成 Q24.8 定点数。
     fn fixed(value: i32) -> Fixed {
         Fixed::from_int(value)
     }
 
+    /// 用两个整数坐标构造定点数点。
     fn point(x: i32, y: i32) -> Point {
         Point {
             x: fixed(x),
@@ -877,6 +920,7 @@ mod tests {
         }
     }
 
+    /// 用给定种子派生一个各通道可区分的测试颜色，alpha 固定为 255。
     fn color(value: u8) -> Color {
         Color {
             r: value,
@@ -886,10 +930,12 @@ mod tests {
         }
     }
 
+    /// 构造只包含一条 `Close` 命令的路径。
     fn one_command_path() -> Path {
         Path::from_cmds(vec![PathCmd::Close])
     }
 
+    /// 构造覆盖全部已发布操作类型的代表性场景。
     fn representative_scene() -> Scene {
         let transform = Transform::translate(fixed(1), fixed(2));
         let quad = Some([point(0, 0), point(2, 0), point(2, 2), point(0, 2)]);
@@ -1029,6 +1075,7 @@ mod tests {
         ])
     }
 
+    /// 按代表性场景的各组件数量计算解码后的字节总量。
     fn decoded_bytes() -> usize {
         OP_COUNT as usize * size_of::<SceneOp>()
             + PATH_COUNT as usize * size_of::<PathCmd>()
@@ -1038,6 +1085,7 @@ mod tests {
             + STRING_BYTES
     }
 
+    /// 构造恰好等于代表性场景各项用量的预算上限。
     fn exact_limits() -> PayloadLimits {
         PayloadLimits::HOST
             .with_max_scene_ops(OP_COUNT)
@@ -1049,6 +1097,7 @@ mod tests {
             .with_max_decoded_bytes(decoded_bytes())
     }
 
+    /// 用给定主体构造带正确头部与 CRC 的 `VECTOR` 负载。
     fn payload_from_body(body: &[u8]) -> Vec<u8> {
         let mut payload = Vec::with_capacity(VectorChunkHeader::SIZE + body.len());
         payload.push(VectorChunkHeader::MAGIC);
@@ -1060,6 +1109,7 @@ mod tests {
         payload
     }
 
+    /// 重新计算并写回负载头部的 CRC32。
     fn refresh_payload_crc(payload: &mut [u8]) {
         let crc = crate::crc32::compute(&payload[VectorChunkHeader::SIZE..]);
         payload[4..8].copy_from_slice(&crc.to_le_bytes());
@@ -1074,6 +1124,7 @@ mod tests {
     }
 
     impl TrackingAllocator {
+        /// 构造一个在第 `call` 次分配时失败的分配器。
         fn failing_at(call: usize) -> Self {
             Self {
                 fail_at: Some(call),
@@ -1081,6 +1132,7 @@ mod tests {
             }
         }
 
+        /// 记录一次分配调用，若命中失败位置则返回 `AllocationFailed`。
         fn begin_call(&mut self) -> Result<(), VectorReadError> {
             let call = self.calls;
             self.calls += 1;
@@ -1095,6 +1147,7 @@ mod tests {
     impl DecodeAllocator for TrackingAllocator {
         type Error = VectorReadError;
 
+        /// 记录预留请求数，经调用计数后尝试为向量精确预留额外容量。
         fn reserve<T>(
             &mut self,
             values: &mut Vec<T>,
@@ -1107,6 +1160,7 @@ mod tests {
                 .map_err(|_| VectorReadError::AllocationFailed)
         }
 
+        /// 记录字符串长度，经调用计数后复制为拥有所有权的 `String`。
         fn copy_string(&mut self, value: &str) -> Result<String, Self::Error> {
             self.string_requests.push(value.len());
             self.begin_call()?;
@@ -1119,6 +1173,7 @@ mod tests {
         }
     }
 
+    /// 断言代表性场景在精确预算下能通过预检并成功往返解码。
     #[test]
     fn accepts_every_shipped_op_and_exact_component_budgets() {
         let scene = representative_scene();
@@ -1130,6 +1185,7 @@ mod tests {
         );
     }
 
+    /// 断言类型化场景校验与预检预算模型对每种超限情况给出一致的错误。
     #[test]
     fn typed_scene_validation_uses_the_preflight_budget_model() {
         let scene = representative_scene();
@@ -1179,6 +1235,7 @@ mod tests {
         );
     }
 
+    /// 断言每处拥有所有权的预留分配失败都被报告为 `AllocationFailed`。
     #[test]
     fn bounded_decode_reports_each_owned_reserve_failure() {
         let scene = representative_scene();
@@ -1201,6 +1258,7 @@ mod tests {
         }
     }
 
+    /// 断言预算超限时解码在首次内存预留之前就结束。
     #[test]
     fn bounded_decode_completes_preflight_before_the_first_reserve() {
         let payload = representative_scene().encode().unwrap();
@@ -1216,6 +1274,7 @@ mod tests {
         assert_eq!(allocator.calls, 0);
     }
 
+    /// 断言每一项聚合预算都能在预检阶段被拦截。
     #[test]
     fn enforces_every_aggregate_budget() {
         let payload = representative_scene().encode().unwrap();
@@ -1272,6 +1331,7 @@ mod tests {
         );
     }
 
+    /// 断言头部魔数、版本、缩放、标志、CRC 与负载精确结束位置都被校验。
     #[test]
     fn validates_fixed_header_crc_and_exact_payload_end() {
         let valid = payload_from_body(&[TAG_EOF]);
@@ -1346,6 +1406,7 @@ mod tests {
         );
     }
 
+    /// 断言未知扩展记录受操作数预算约束，但不计入解码字节。
     #[test]
     fn bounds_extension_records_without_charging_decoded_bytes() {
         let payload = payload_from_body(&[0x40, 0, 0x7f, 1, 0xaa, TAG_EOF]);
@@ -1372,6 +1433,7 @@ mod tests {
         );
     }
 
+    /// 断言声明的变长长度必须在应用调用方上限前位于负载范围内，溢出时报 `SizeOverflow`。
     #[test]
     fn declared_lengths_must_fit_before_caller_limits_are_applied() {
         let mut path = vec![TAG_PUSH_CLIP, 0];
@@ -1397,6 +1459,7 @@ mod tests {
         );
     }
 
+    /// 断言非法 UTF-8、未知标签、不配平分组与错误跳过偏移都会被拒绝。
     #[test]
     fn validates_utf8_tags_groups_and_skip_offsets() {
         let invalid_token =
@@ -1428,6 +1491,7 @@ mod tests {
         );
     }
 
+    /// 断言任意前缀截断的复杂主体都会被拒绝而不会 panic。
     #[test]
     fn every_truncated_complex_body_is_rejected_without_panicking() {
         let payload = representative_scene().encode().unwrap();
@@ -1441,6 +1505,7 @@ mod tests {
         }
     }
 
+    /// 断言带方向字形的预检会拒绝截断主体与非单位切线方向。
     #[test]
     fn posed_run_preflight_rejects_truncation_and_non_unit_direction() {
         let scene = Scene::from_ops(vec![SceneOp::PosedGlyphRun {
@@ -1472,6 +1537,7 @@ mod tests {
         );
     }
 
+    /// 断言保留字段位与非最短编码的变长整数与旧版编解码器行为一致。
     #[test]
     fn retained_field_bits_and_nonminimal_varuint_match_the_legacy_codec() {
         let scene = Scene::from_ops(vec![SceneOp::FillRect {
@@ -1518,6 +1584,7 @@ mod tests {
         assert!(Scene::decode(&nonminimal).is_ok());
     }
 
+    /// 断言非法色标序列在分配内存或写出输出之前就报错，且输出缓冲保持不变。
     #[test]
     fn gradient_stops_fail_before_allocating_or_writing_output() {
         let mut scene = representative_scene();

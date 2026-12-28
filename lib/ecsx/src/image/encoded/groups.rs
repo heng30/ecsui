@@ -19,6 +19,9 @@ pub(crate) enum CodingRecords<'a> {
 }
 
 impl<'a> CodingRecords<'a> {
+    /// 返回该编码源可提供的编码记录数量。
+    ///
+    /// `Wire` 与 `Native` 直接取表长；`Groups` 按出现顺序统计去重后的不同编码。
     pub(crate) fn len(self) -> usize {
         match self {
             Self::Wire(table) => table.len(),
@@ -34,10 +37,12 @@ impl<'a> CodingRecords<'a> {
                 .count(),
         }
     }
+    /// 按下标返回一条编码记录，越界时为 `None`。
     pub(crate) fn get(self, index: usize) -> Option<CodingRecord<'a>> {
         self.iter().nth(index)
     }
 
+    /// 构造可从两端遍历的编码记录迭代器；`Groups` 源会跳过重复编码。
     pub(crate) fn iter(self) -> CodingRecordsIter<'a> {
         CodingRecordsIter {
             source: self,
@@ -51,6 +56,10 @@ impl<'a> CodingRecords<'a> {
         }
     }
 
+    /// 计算序列化为编码表所需的字节数。
+    ///
+    /// # 错误
+    /// 编码表长度或记录不合法时返回 `CodingTableError`；`Wire` 源不会失败。
     pub(crate) fn encoded_len(self) -> Result<usize, CodingTableError> {
         match self {
             Self::Wire(table) => Ok(table.byte_len()),
@@ -59,6 +68,7 @@ impl<'a> CodingRecords<'a> {
         }
     }
 
+    /// 查找与给定编码相等的下标并转为 `u32`，找不到或超出 `u32` 范围为 `None`。
     pub(crate) fn index_of(self, coding: CodingRecord<'_>) -> Option<u32> {
         self.iter()
             .position(|candidate| candidate == coding)
@@ -75,6 +85,7 @@ pub(crate) struct CodingRecordsIter<'a> {
 }
 
 impl<'a> CodingRecordsIter<'a> {
+    /// 按下标取源中的原始编码记录（不做去重），越界时为 `None`。
     fn get(&self, index: usize) -> Option<CodingRecord<'a>> {
         match self.source {
             CodingRecords::Wire(table) => table.get(index),
@@ -83,6 +94,7 @@ impl<'a> CodingRecordsIter<'a> {
         }
     }
 
+    /// 判断 `Groups` 源中该下标处的编码是否首次出现；其他源恒为 `true`。
     fn is_unique(&self, index: usize, coding: CodingRecord<'_>) -> bool {
         match self.source {
             CodingRecords::Groups(groups) => !groups[..index]
@@ -96,6 +108,7 @@ impl<'a> CodingRecordsIter<'a> {
 impl<'a> Iterator for CodingRecordsIter<'a> {
     type Item = CodingRecord<'a>;
 
+    /// 从前往后产出下一条未产出的唯一编码记录，耗尽后返回 `None`。
     fn next(&mut self) -> Option<Self::Item> {
         while self.front < self.back {
             let index = self.front;
@@ -109,12 +122,14 @@ impl<'a> Iterator for CodingRecordsIter<'a> {
         None
     }
 
+    /// 返回精确的剩余未产出项数区间，上下界均为 `remaining`。
     fn size_hint(&self) -> (usize, Option<usize>) {
         (self.remaining, Some(self.remaining))
     }
 }
 
 impl DoubleEndedIterator for CodingRecordsIter<'_> {
+    /// 从后往前产出下一条未产出的唯一编码记录，耗尽后返回 `None`。
     fn next_back(&mut self) -> Option<Self::Item> {
         while self.front < self.back {
             self.back -= 1;
@@ -138,7 +153,7 @@ pub(crate) enum GroupRecords<'a> {
     Native(&'a [UnitGroupRecord]),
 }
 
-/// Borrowed static-image storage, independent of record serialization.
+/// 借用的静态图像存储视图，不依赖记录是否已序列化。
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct GroupSource<'a> {
     pub(crate) surface: SurfaceDescriptor,
@@ -162,6 +177,10 @@ pub(crate) struct GroupMetadata<'a> {
 }
 
 impl<'a> GroupSource<'a> {
+    /// 转为不含数据切片的元数据视图。
+    ///
+    /// # 错误
+    /// 数据长度超出 `u32` 范围时返回 `EncodedImageError::SizeOverflow`。
     pub(crate) fn metadata(self) -> Result<GroupMetadata<'a>, EncodedImageError> {
         Ok(GroupMetadata {
             surface: self.surface,
@@ -175,6 +194,10 @@ impl<'a> GroupSource<'a> {
         })
     }
 
+    /// 将指定下标的组记录解析为 `UnitGroup` 与其索引字节范围。
+    ///
+    /// # 错误
+    /// 解析失败时包装为 `EncodedImageError::Group` 并附带组下标。
     pub(crate) fn resolve_record(
         self,
         index: usize,
@@ -187,6 +210,10 @@ impl<'a> GroupSource<'a> {
             .map_err(|error| EncodedImageError::Group { index, error })
     }
 
+    /// 逐个解析并访问所有组，禁止引用型组；可选地从预算中扣减解析开销。
+    ///
+    /// # 错误
+    /// 表结构、组记录、数据/索引范围或引用模式不合法时返回对应的 `EncodedImageError`。
     pub(crate) fn visit_groups(
         self,
         budget: Option<&mut CoverageBudget>,
@@ -195,6 +222,10 @@ impl<'a> GroupSource<'a> {
         self.visit_groups_inner(false, budget, visit)
     }
 
+    /// 与 `visit_groups` 相同，但允许引用型组。
+    ///
+    /// # 错误
+    /// 表结构、组记录或数据/索引范围不合法时返回对应的 `EncodedImageError`。
     pub(crate) fn visit_groups_with_references(
         self,
         budget: Option<&mut CoverageBudget>,
@@ -203,6 +234,12 @@ impl<'a> GroupSource<'a> {
         self.visit_groups_inner(true, budget, visit)
     }
 
+    /// `visit_groups` 与 `visit_groups_with_references` 的公共实现。
+    ///
+    /// `references` 控制是否允许引用型组，回调接收组下标与绑定好输入切片后的 `UnitGroup`。
+    ///
+    /// # 错误
+    /// 元数据转换失败或内部校验失败时返回对应的 `EncodedImageError`。
     fn visit_groups_inner(
         self,
         references: bool,
@@ -222,6 +259,7 @@ impl<'a> GroupSource<'a> {
 }
 
 impl<'a> GroupMetadata<'a> {
+    /// 返回组记录数量；`Implicit` 恒为 1，`Wire` 按固定记录长度相除。
     pub(crate) fn group_count(self) -> usize {
         match self.records {
             GroupRecords::Implicit => 1,
@@ -230,6 +268,10 @@ impl<'a> GroupMetadata<'a> {
         }
     }
 
+    /// 校验编码表与组记录表的结构：拒绝空编码表、歧义隐式组、非法记录表长度与空原生表。
+    ///
+    /// # 错误
+    /// 索引数量超出 `u32` 返回 `SizeOverflow`；编码表为空返回 `Codings(EmptyTable)`；隐式组存在歧义返回 `AmbiguousImplicitGroup`；记录表长度非法返回 `InvalidGroupTableLength`。
     pub(crate) fn validate_tables(self) -> Result<(), EncodedImageError> {
         u32::try_from(self.indexes.len()).map_err(|_| EncodedImageError::SizeOverflow)?;
         if self.codings.len() == 0 {
@@ -249,6 +291,10 @@ impl<'a> GroupMetadata<'a> {
         }
     }
 
+    /// 取出指定下标的组记录并验证其字段合法性。
+    ///
+    /// # 错误
+    /// 下标越界返回 `GroupOutOfBounds`；记录校验失败或线上记录打不开时返回 `Group`。
     pub(crate) fn record(self, index: usize) -> Result<UnitGroupRecord, EncodedImageError> {
         if index >= self.group_count() {
             return Err(EncodedImageError::GroupOutOfBounds(index));
@@ -266,6 +312,10 @@ impl<'a> GroupMetadata<'a> {
         record.map_err(|error| EncodedImageError::Group { index, error })
     }
 
+    /// 校验表结构后返回所有组输入对齐要求中的最大值。
+    ///
+    /// # 错误
+    /// 表结构校验失败或任一记录非法时返回对应错误。
     pub(crate) fn input_alignment(self) -> Result<ByteAlignment, EncodedImageError> {
         self.validate_tables()?;
         let mut alignment = ByteAlignment::ONE;
@@ -275,6 +325,10 @@ impl<'a> GroupMetadata<'a> {
         Ok(alignment)
     }
 
+    /// 在预算内校验全部组记录并检查它们精确覆盖整个 surface。
+    ///
+    /// # 错误
+    /// 表结构、组记录、数据/索引范围或引用模式不合法，或覆盖不完整、预算不足时返回对应错误。
     pub(crate) fn validate_groups(
         self,
         budget: &mut CoverageBudget,
@@ -296,7 +350,10 @@ impl<'a> GroupMetadata<'a> {
             .map_err(EncodedImageError::Coverage)
     }
 
-    /// Checks exact surface coverage for one already validated group range.
+    /// 检查给定范围（须已校验）内各组是否精确覆盖整个 surface。
+    ///
+    /// # 错误
+    /// 组记录非法或覆盖不精确时返回对应错误。
     pub(crate) fn validate_group_range(
         self,
         range: Range<usize>,
@@ -320,7 +377,10 @@ impl<'a> GroupMetadata<'a> {
             .map_err(EncodedImageError::Coverage)
     }
 
-    /// Checks non-overlapping partial coverage for one validated group range.
+    /// 检查给定范围（须已校验）内各组是否互不重叠地部分覆盖 surface。
+    ///
+    /// # 错误
+    /// 组记录非法或组间存在重叠时返回对应错误。
     pub(crate) fn validate_disjoint_group_range(
         self,
         range: Range<usize>,
@@ -344,10 +404,15 @@ impl<'a> GroupMetadata<'a> {
             .map_err(EncodedImageError::Coverage)
     }
 
+    /// 按索引字节数与记录估算解析该组所需的栅格工作量。
     pub(crate) fn resolution_cost(self, record: UnitGroupRecord) -> u64 {
         record.resolution_work(self.indexes.len())
     }
 
+    /// 将组记录解析为 `GroupLayout` 与其索引字节范围。
+    ///
+    /// # 错误
+    /// 解析失败时包装为 `EncodedImageError::Group` 并附带组下标。
     pub(crate) fn resolve_record(
         self,
         index: usize,
@@ -360,6 +425,10 @@ impl<'a> GroupMetadata<'a> {
             .map_err(|error| EncodedImageError::Group { index, error })
     }
 
+    /// 逐个解析并访问所有组的布局，禁止引用型组并使用规范顺序校验。
+    ///
+    /// # 错误
+    /// 表结构、组记录、数据范围、索引范围、文件对齐、引用模式或末尾残留不合法时返回对应的 `EncodedImageError`。
     pub(crate) fn visit_groups(
         self,
         budget: Option<&mut CoverageBudget>,
@@ -368,6 +437,10 @@ impl<'a> GroupMetadata<'a> {
         self.visit_groups_inner(false, budget, |index, layout, _| visit(index, layout))
     }
 
+    /// `visit_groups` 的实现：按记录顺序校验数据范围、索引范围、文件对齐，并确认 DATA 与索引被完全引用。
+    ///
+    /// # 错误
+    /// 表结构、组记录、数据范围、索引范围、引用模式、文件对齐或末尾残留不合法时返回对应错误。
     fn visit_groups_inner(
         self,
         allow_references: bool,

@@ -1,13 +1,13 @@
 use std::{env, fs, path::PathBuf, process::Command};
 
+/// 在启用与不启用 `extra` feature 时分别对外部夹具 crate 执行 `check` 与 `test`，验证模型契约可跨 crate 编译并通过测试。
 #[test]
 fn model_contracts_compile_in_external_crates() {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let fixture_dir = manifest_dir.join("tests/fixtures/model-contract-producer");
     let manifest = fixture_dir.join("Cargo.toml");
-    // Seed the nested fixture lockfile from the workspace lockfile so `--offline`
-    // reuses the workspace's resolved registry versions (even if newer crates.io
-    // versions are later yanked).
+    // 从工作区 lockfile 复制到嵌套夹具 lockfile，使 `--offline` 复用工作区已解析的
+    // registry 版本（即使之后 crates.io 上的更新版本被撤回也仍然可用）。
     fs::copy(
         manifest_dir.join("../../Cargo.lock"),
         fixture_dir.join("Cargo.lock"),

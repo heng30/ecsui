@@ -1,3 +1,4 @@
+/// 验证模型契约的 trybuild 失败用例均按预期编译失败。
 #[test]
 fn model_contracts() {
     let t = trybuild::TestCases::new();

@@ -1,4 +1,4 @@
-//! Shared `style!(...)` parser and normalizer built on `ecsui-schema`.
+//! 基于 `ecsui-schema` 的 `style!(...)` 共享解析器与归一化器。
 
 use std::collections::BTreeSet;
 
@@ -43,6 +43,10 @@ pub struct ParagraphOverridesIr {
 }
 
 impl ParagraphOverridesIr {
+    /// 判断是否声明了任意段落样式覆盖字段。
+    ///
+    /// # 返回值
+    /// `base` 或任一文本字段存在时返回 `true`
     pub fn is_present(&self) -> bool {
         self.base.is_some()
             || self.text_align.is_some()
@@ -71,6 +75,16 @@ pub struct StyleIr {
     pub implies_absolute_position: bool,
 }
 
+/// 解析 `style!(...)` 输入并归一化为 `StyleIr`。
+///
+/// # 参数
+/// - `input`: `style!` 括号内的 token 流
+///
+/// # 返回值
+/// 归一化后的通用条目、presence 声明、过渡、变换、按钮字段、段落覆盖及是否隐式绝对定位
+///
+/// # 错误
+/// 字段未命名、静态字段写成响应式或布局占位、字段重复或未知、简写元组元数错误、变换属性重复或形态错误，以及段落字段与按钮字段混用时返回错误
 pub fn parse_style(input: TokenStream) -> syn::Result<StyleIr> {
     let input = crate::layout::preprocess(quote::quote! { (#input) })?;
     let attrs: DsAttrs = syn::parse2(input)?;
@@ -253,6 +267,7 @@ mod tests {
     use super::*;
     use quote::{ToTokens, quote};
 
+    /// 验证静态 presence 声明可解析，重复声明与响应式/布局绑定值会被拒绝。
     #[test]
     fn parses_static_presence_and_rejects_duplicate_and_bound_values() {
         let style =
@@ -282,6 +297,7 @@ mod tests {
         }
     }
 
+    /// 验证 `frame`/`gap` 简写解析以及 `left`/`top` 触发的绝对定位推断。
     #[test]
     fn parses_shorthands_and_absolute_position_inference() {
         let ir =
@@ -293,6 +309,7 @@ mod tests {
         assert!(ir.button.is_empty());
     }
 
+    /// 验证段落字段与按钮控件字段混用时被拒绝。
     #[test]
     fn rejects_mixed_text_and_button_fields() {
         let err = parse_style(quote!(line_height: 14, normal_color: ColorToken::Primary))

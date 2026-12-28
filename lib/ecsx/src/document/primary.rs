@@ -4,9 +4,17 @@ use super::{ChunkNode, ChunkSet, Document, DocumentState, EditError, PrimaryHint
 use crate::frames::FramesView;
 use crate::{ChunkId, ChunkType, PayloadLimits, PrimaryHints};
 
+/// 已知非图像主 chunk 的默认显示提示：无采样布局、零步长与零几何。
 const KNOWN_NON_IMAGE_HINTS: PrimaryHints =
     PrimaryHints::new(crate::image::SampleLayout::NONE, 0, 0, 0);
 
+/// 判断给定 chunk 类型是否属于已知的非图像类型。
+///
+/// # 参数
+/// - `chunk_type`: 要分类的 chunk 类型。
+///
+/// # 返回值
+/// 类型为 `FONT`、`MODULE`、`VECTOR`、`META` 或 `PALETTE` 时返回 `true`。
 const fn is_known_non_image(chunk_type: ChunkType) -> bool {
     matches!(
         chunk_type,
@@ -18,6 +26,17 @@ const fn is_known_non_image(chunk_type: ChunkType) -> bool {
     )
 }
 
+/// 确定刚打开文档时主 chunk 的提示状态。
+///
+/// # 参数
+/// - `chunk_type`: 主 chunk 的类型。
+/// - `known_contract`: 该负载契约是否已被显式策略确认。
+/// - `preserve_opaque`: 是否允许保留不透明负载携带的线格式提示。
+/// - `wire_hints`: 文件中携带的原始提示。
+///
+/// # 返回值
+/// 图像/frames 且契约已知时为 `Derived`；已知非图像按线格式提示分类；
+/// 否则按 `preserve_opaque` 返回 `PreservedOpaque` 或 `Missing`。
 pub(super) const fn open_primary_hint_state(
     chunk_type: ChunkType,
     known_contract: bool,
@@ -35,6 +54,13 @@ pub(super) const fn open_primary_hint_state(
     }
 }
 
+/// 校验已知非图像 chunk 的提示是否合法。
+///
+/// # 参数
+/// - `hints`: 待校验的显示提示。
+///
+/// # 返回值
+/// 采样布局为 `NONE`、步长为 0，且宽高同时为 0 或同时非 0 时返回 `true`。
 const fn valid_known_non_image_hints(hints: PrimaryHints) -> bool {
     hints.sample_layout().raw() == crate::image::SampleLayout::NONE.raw()
         && hints.stride() == 0
@@ -42,6 +68,13 @@ const fn valid_known_non_image_hints(hints: PrimaryHints) -> bool {
             || (hints.width() != 0 && hints.height() != 0))
 }
 
+/// 将已知非图像 chunk 的线格式提示收敛为提示状态。
+///
+/// # 参数
+/// - `hints`: 待分类的显示提示。
+///
+/// # 返回值
+/// 合法且宽非零时为 `Explicit`，否则为 `KnownNonImageDefault`。
 const fn known_non_image_hint_state(hints: PrimaryHints) -> PrimaryHintState {
     if valid_known_non_image_hints(hints) && hints.width() != 0 {
         PrimaryHintState::Explicit(hints)
@@ -50,6 +83,15 @@ const fn known_non_image_hint_state(hints: PrimaryHints) -> PrimaryHintState {
     }
 }
 
+/// 计算负载变更后主 chunk 应处于的提示状态。
+///
+/// # 参数
+/// - `chunk_type`: 主 chunk 的类型。
+/// - `payload`: 变更后的解析后负载。
+/// - `limits`: 推导提示时使用的负载上限。
+///
+/// # 返回值
+/// 可推导时为 `Derived`；已知非图像回退为 `KnownNonImageDefault`；其余为 `Missing`。
 pub(super) fn changed_primary_hint_state(
     chunk_type: ChunkType,
     payload: ResolvedNodePayload<'_>,
@@ -64,6 +106,18 @@ pub(super) fn changed_primary_hint_state(
     }
 }
 
+/// 要求变更后主 chunk 能自动获得有效提示状态。
+///
+/// # 参数
+/// - `chunk_type`: 主 chunk 的类型。
+/// - `payload`: 解析后的负载。
+/// - `limits`: 推导提示时使用的负载上限。
+///
+/// # 返回值
+/// 非 `Missing` 的提示状态。
+///
+/// # 错误
+/// 无法推导提示时返回 `EditError::PrimaryHintsRequired`。
 fn selected_primary_hint_state(
     chunk_type: ChunkType,
     payload: ResolvedNodePayload<'_>,
@@ -77,6 +131,20 @@ fn selected_primary_hint_state(
     }
 }
 
+/// 校验调用方显式提供的主显示提示并得出提示状态。
+///
+/// # 参数
+/// - `chunk_type`: 主 chunk 的类型。
+/// - `payload`: 解析后的负载。
+/// - `hints`: 调用方提供的显示提示。
+/// - `limits`: 推导负载实际提示时使用的负载上限。
+///
+/// # 返回值
+/// IMAGE/FRAMES 且与推导结果一致时为 `Derived`，无法推导时为 `Explicit`；
+/// 已知非图像为对应的非图像状态；其他类型为 `Explicit`。
+///
+/// # 错误
+/// 提示与推导结果矛盾，或已知非图像提示不合法时返回 `EditError::InvalidPrimaryHints`。
 fn explicit_primary_hint_state(
     chunk_type: ChunkType,
     payload: ResolvedNodePayload<'_>,
@@ -100,6 +168,18 @@ fn explicit_primary_hint_state(
     Ok(PrimaryHintState::Explicit(hints))
 }
 
+/// 从已解析负载推导主显示提示。
+///
+/// # 参数
+/// - `chunk_type`: 主 chunk 的类型。
+/// - `payload`: 已解析的负载。
+/// - `limits`: 帧序列打开与图像预检使用的负载上限。
+///
+/// # 返回值
+/// IMAGE 或 FRAMES 负载的合法提示。
+///
+/// # 错误
+/// 类型不可推导、负载无法解析或缺少主平面时返回 `()`。
 fn derived_primary_hints(
     chunk_type: ChunkType,
     payload: ResolvedNodePayload<'_>,
@@ -126,7 +206,7 @@ fn derived_primary_hints(
     ))
 }
 
-/// A structural edit projected onto table order without changing storage.
+/// 投影到表顺序上的结构性编辑描述，不改变底层存储。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum PrimaryProjection {
     Insert { index: usize, chunk_type: ChunkType },
@@ -141,6 +221,16 @@ struct ProjectedNode {
 }
 
 impl PrimaryProjection {
+    /// 计算应用该投影后的节点表长度。
+    ///
+    /// # 参数
+    /// - `input_len`: 投影前的节点数量。
+    ///
+    /// # 返回值
+    /// 插入操作加 1，移动与改类型保持不变。
+    ///
+    /// # Panic
+    /// 节点数量已为 `usize::MAX` 时 panic（活动 `Vec` 不可能达到）。
     fn output_len(self, input_len: usize) -> usize {
         match self {
             Self::Insert { .. } => input_len
@@ -150,6 +240,17 @@ impl PrimaryProjection {
         }
     }
 
+    /// 取得投影后指定输出位置对应的节点信息。
+    ///
+    /// # 参数
+    /// - `nodes`: 投影前的节点切片。
+    /// - `output`: 投影后的表下标。
+    ///
+    /// # 返回值
+    /// 映射回原节点或插入/改类型后形成的 `ProjectedNode`。
+    ///
+    /// # Panic
+    /// 下标与投影参数不匹配导致越界访问时 panic。
     fn node_at(self, nodes: &[ChunkNode<'_>], output: usize) -> ProjectedNode {
         match self {
             Self::Insert { index, chunk_type } if output == index => ProjectedNode {
@@ -185,6 +286,13 @@ impl PrimaryProjection {
     }
 }
 
+/// 将现有 chunk 节点投影为 `ProjectedNode`。
+///
+/// # 参数
+/// - `node`: 原始 chunk 节点。
+///
+/// # 返回值
+/// 保留标识与类型的投影节点。
 fn projected_node(node: &ChunkNode<'_>) -> ProjectedNode {
     ProjectedNode {
         id: Some(node.id),
@@ -192,7 +300,20 @@ fn projected_node(node: &ChunkNode<'_>) -> ProjectedNode {
     }
 }
 
-/// Rejects a projection whose first node of the primary type is not primary.
+/// 拒绝类型与主 chunk 相同但会出现在主 chunk 之前的投影。
+///
+/// # 参数
+/// - `chunks`: 当前 CHUNK 集合。
+/// - `projection`: 待应用的结构性编辑投影。
+///
+/// # 返回值
+/// 无主 chunk，或主 chunk 仍是该类型第一个出现位置时返回 `Ok(())`。
+///
+/// # 错误
+/// 投影会让另一节点先于主 chunk 出现时返回 `EditError::WouldShadowPrimary`。
+///
+/// # Panic
+/// 存在主 chunk 但其标识无法在节点表中定位时 panic。
 pub(super) fn ensure_primary_projection(
     chunks: &ChunkSet<'_>,
     projection: PrimaryProjection,
@@ -224,12 +345,11 @@ pub(super) fn ensure_primary_projection(
 }
 
 impl Document<'_> {
-    /// Returns the effective primary display hints.
+    /// 返回生效的主 chunk 显示提示。
     ///
-    /// Valid IMAGE and FRAMES hints are derived from the validated payload. Known
-    /// non-image primaries use [`crate::image::SampleLayout::NONE`], zero stride, and either
-    /// explicit suggested dimensions or zero geometry. Documents without a
-    /// primary and primaries whose hints are missing return [`PrimaryHints::ZERO`].
+    /// 合法的 IMAGE 与 FRAMES 提示由经过校验的负载推导。已知非图像主 chunk 使用
+    /// [`crate::image::SampleLayout::NONE`]、零步长，以及显式建议尺寸或零几何。
+    /// 没有主 chunk 或提示缺失时返回 [`PrimaryHints::ZERO`]。
     pub fn primary_hints(&self) -> PrimaryHints {
         let DocumentState::Chunk(chunks) = &self.state else {
             return match &self.state {
@@ -266,12 +386,11 @@ impl Document<'_> {
         }
     }
 
-    /// Selects a primary chunk by stable identity.
+    /// 按稳定标识选择主 chunk。
     ///
-    /// When an earlier same-typed node exists, the selected node is moved to
-    /// that type's first table position without allocating. Other nodes retain
-    /// their relative order. Opaque IMAGE, FRAMES, and custom payloads require
-    /// [`Document::set_primary_with_hints`].
+    /// 当同类型节点已出现在更早位置时，被选节点会在不分配内存的情况下移动到该类型的
+    /// 首个表位置，其他节点保持相对顺序。不透明的 IMAGE、FRAMES 与自定义负载必须
+    /// 使用 [`Document::set_primary_with_hints`]。
     pub fn set_primary(&mut self, id: ChunkId) -> Result<(), EditError> {
         self.ensure_mutable()?;
         let (selected, first_of_type, primary_hints) = {
@@ -312,14 +431,12 @@ impl Document<'_> {
         Ok(())
     }
 
-    /// Selects a primary chunk with caller-supplied display hints.
+    /// 使用调用方提供的显示提示选择主 chunk。
     ///
-    /// This is the explicit path for payload contracts whose hints cannot be
-    /// derived by this crate. Valid IMAGE and FRAMES payloads accept only their
-    /// derived hints. Known non-image payloads require [`crate::image::SampleLayout::NONE`],
-    /// zero stride, and either zero geometry or nonzero suggested dimensions.
-    /// The selected node is moved to the first table position of its type
-    /// without allocating.
+    /// 这是本 crate 无法推导提示的负载契约所走的显式路径。合法的 IMAGE 与 FRAMES 负载
+    /// 只接受推导出的提示。已知非图像负载要求 [`crate::image::SampleLayout::NONE`]、
+    /// 零步长，以及零几何或非零建议尺寸。被选节点会在不分配内存的情况下移动到其类型的
+    /// 首个表位置。
     pub fn set_primary_with_hints(
         &mut self,
         id: ChunkId,
@@ -369,7 +486,7 @@ impl Document<'_> {
         Ok(())
     }
 
-    /// Clears the selected primary chunk without changing table order.
+    /// 清除当前选中的主 chunk，但不改变表顺序。
     pub fn clear_primary(&mut self) -> Result<(), EditError> {
         self.ensure_mutable()?;
         let DocumentState::Chunk(chunks) = &mut self.state else {
@@ -395,22 +512,27 @@ mod tests {
     use crate::document::{CriticalAssumption, ReservedBitsPolicy};
     use crate::{ChunkFlags, FlatImageInput, crc32, encode_chunks, encode_flat};
 
+    /// 测试用类型码 `0xa001` 的合法 `ChunkType`。
     const TYPE_A: ChunkType = match ChunkType::new(0xa001) {
         Some(chunk_type) => chunk_type,
         None => panic!("nonzero chunk type"),
     };
+    /// 测试用类型码 `0xb001` 的合法 `ChunkType`。
     const TYPE_B: ChunkType = match ChunkType::new(0xb001) {
         Some(chunk_type) => chunk_type,
         None => panic!("nonzero chunk type"),
     };
+    /// 测试用类型码 `0xc001` 的合法 `ChunkType`。
     const TYPE_C: ChunkType = match ChunkType::new(0xc001) {
         Some(chunk_type) => chunk_type,
         None => panic!("nonzero chunk type"),
     };
+    /// 测试用类型码 `0xd001` 的合法 `ChunkType`。
     const TYPE_D: ChunkType = match ChunkType::new(0xd001) {
         Some(chunk_type) => chunk_type,
         None => panic!("nonzero chunk type"),
     };
+    /// 测试用的显式提示：自定义采样布局、宽 13、高 21、步长 55。
     const EXPLICIT_HINTS: PrimaryHints =
         PrimaryHints::new(crate::image::SampleLayout::new(0xa5), 13, 21, 55);
 
@@ -443,6 +565,10 @@ mod tests {
         nodes: Vec<NodeSnapshot>,
     }
 
+    /// 构造显式接受负载但不授予保留位能力的原始 chunk 策略。
+    ///
+    /// # 返回值
+    /// 可重定位、语义已知且拒绝保留位的 `RawChunkPolicy`。
     const fn explicit_policy() -> RawChunkPolicy {
         RawChunkPolicy {
             relocation: RelocationAssumption::AssumeRelocatable,
@@ -451,6 +577,15 @@ mod tests {
         }
     }
 
+    /// 构造使用借用负载且无标志的原始 chunk 输入。
+    ///
+    /// # 参数
+    /// - `chunk_type`: chunk 类型。
+    /// - `payload`: 借用的静态负载字节。
+    /// - `policy`: 该 chunk 的原始策略。
+    ///
+    /// # 返回值
+    /// 可直接传给 `push_raw` 的 `RawChunkInput`。
     fn raw(
         chunk_type: ChunkType,
         payload: &'static [u8],
@@ -464,30 +599,67 @@ mod tests {
         }
     }
 
+    /// 改写源文件头部的主 chunk 类型字段并重算校验和。
+    ///
+    /// # 参数
+    /// - `source`: 待修改的完整文件字节。
+    /// - `chunk_type`: 要写入的主 chunk 类型。
     fn set_wire_primary(source: &mut [u8], chunk_type: ChunkType) {
         source[20..22].copy_from_slice(&chunk_type.raw().to_le_bytes());
         let checksum = crc32(&source[..40]);
         source[40..44].copy_from_slice(&checksum.to_le_bytes());
     }
 
+    /// 清除源文件头部的主 chunk 类型字段并重算校验和。
+    ///
+    /// # 参数
+    /// - `source`: 待修改的完整文件字节。
     fn clear_wire_primary(source: &mut [u8]) {
         source[20..22].copy_from_slice(&0u16.to_le_bytes());
         let checksum = crc32(&source[..40]);
         source[40..44].copy_from_slice(&checksum.to_le_bytes());
     }
 
+    /// 用给定序号构造 chunk 标识。
+    ///
+    /// # 参数
+    /// - `index`: 标识序号。
+    ///
+    /// # 返回值
+    /// 序号对应的 `ChunkId`。
     fn id(index: u32) -> ChunkId {
         ChunkId::new(index)
     }
 
+    /// 按表顺序收集文档中各 chunk 的标识。
+    ///
+    /// # 参数
+    /// - `document`: 待读取的文档。
+    ///
+    /// # 返回值
+    /// 节点表顺序的标识列表。
     fn ids(document: &Document<'_>) -> Vec<ChunkId> {
         document.chunks().map(|chunk| chunk.id()).collect()
     }
 
+    /// 按表顺序收集文档中各 chunk 的类型。
+    ///
+    /// # 参数
+    /// - `document`: 待读取的文档。
+    ///
+    /// # 返回值
+    /// 节点表顺序的类型列表。
     fn types(document: &Document<'_>) -> Vec<ChunkType> {
         document.chunks().map(|chunk| chunk.chunk_type()).collect()
     }
 
+    /// 抓取文档当前全部可观察状态用于比较，包括节点、来源与主提示信息。
+    ///
+    /// # 参数
+    /// - `document`: 待快照的文档。
+    ///
+    /// # 返回值
+    /// 文档状态的完整 `DocumentSnapshot`。
     fn snapshot(document: &Document<'_>) -> DocumentSnapshot {
         let (origin_kind, origin_pointer, origin_len, origin_capacity) = match &document.origin {
             Origin::New => (0, 0, 0, None),
@@ -560,12 +732,24 @@ mod tests {
         }
     }
 
+    /// 将快照中的节点副本按标识排序。
+    ///
+    /// # 参数
+    /// - `snapshot`: 文档快照。
+    ///
+    /// # 返回值
+    /// 按 `ChunkId` 升序排列的节点快照列表。
     fn nodes_by_id(snapshot: &DocumentSnapshot) -> Vec<NodeSnapshot> {
         let mut nodes = snapshot.nodes.clone();
         nodes.sort_by_key(|node| node.id);
         nodes
     }
 
+    /// 断言快照间只有节点顺序、主选择与脏标记发生变化，分配与负载指针保持不变。
+    ///
+    /// # 参数
+    /// - `before`: 操作前快照。
+    /// - `after`: 操作后快照。
     fn assert_only_order_primary_and_dirty_changed(
         before: &DocumentSnapshot,
         after: &DocumentSnapshot,
@@ -582,6 +766,7 @@ mod tests {
         assert_eq!(nodes_by_id(after), nodes_by_id(before));
     }
 
+    /// 验证设置重复类型的主 chunk 只旋转而不重新分配，清除主 chunk 时状态精确。
     #[test]
     fn set_primary_rotates_a_duplicate_without_reallocating_and_clear_is_exact() {
         let source = encode_chunks(&[
@@ -663,6 +848,7 @@ mod tests {
         assert_eq!(by_id[2].owned_capacity, Some(selected_capacity));
     }
 
+    /// 验证从无主状态设置主 chunk 时会旋转另一种类型的后续重复节点。
     #[test]
     fn set_primary_from_none_rotates_a_later_duplicate_of_another_type() {
         let mut source = encode_chunks(&[
@@ -687,6 +873,7 @@ mod tests {
         assert_only_order_primary_and_dirty_changed(&before, &after);
     }
 
+    /// 验证选择主 chunk 时会在改变状态前校验布局与标识。
     #[test]
     fn primary_selection_validates_layout_and_id_before_changing_state() {
         let flat_source = encode_flat(&FlatImageInput {
@@ -722,6 +909,7 @@ mod tests {
         assert_eq!(snapshot(&empty), before_empty);
     }
 
+    /// 验证没有主 chunk 的文档不会对插入、移动或改类型施加遮蔽限制。
     #[test]
     fn documents_without_a_primary_do_not_apply_shadow_restrictions() {
         let mut source = encode_chunks(&[
@@ -752,6 +940,7 @@ mod tests {
         assert_eq!(document.primary(), None);
     }
 
+    /// 验证插入会在策略检查与容量预留之前拒绝两个可能的遮蔽位置。
     #[test]
     fn insert_rejects_both_shadowing_positions_before_policy_and_reserve() {
         let mut source = encode_chunks(&[
@@ -793,6 +982,7 @@ mod tests {
         assert_eq!(types(&document), [TYPE_B, TYPE_A, TYPE_A, TYPE_C, TYPE_A]);
     }
 
+    /// 验证移动会投影双向位置，并让自身或相邻空操作保持文档干净。
     #[test]
     fn moves_project_both_directions_and_keep_self_and_adjacent_noops_clean() {
         let mut source = encode_chunks(&[
@@ -856,6 +1046,7 @@ mod tests {
         assert_eq!(snapshot(&document), before_noops);
     }
 
+    /// 验证类型变更会在负载策略检查前投影主 chunk 标识并维护遮蔽约束。
     #[test]
     fn type_changes_project_primary_identity_before_payload_policy() {
         let mut source = encode_chunks(&[

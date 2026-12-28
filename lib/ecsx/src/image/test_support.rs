@@ -2,10 +2,12 @@ use alloc::vec::Vec;
 
 use crate::media::{MEDIA_HEADER_LEN, MEDIA_SECTION_LEN, MediaPayload, MediaSectionKind};
 
+/// 重新计算并写入媒体负载的校验和。
 pub(crate) fn refresh_crc(payload: &mut [u8]) {
     crate::media::refresh_checksums(payload);
 }
 
+/// 返回 DATA 区段描述符记录的偏移量（字节）。
 pub(crate) fn data_offset(payload: &[u8]) -> usize {
     MediaPayload::open(payload)
         .unwrap()
@@ -15,7 +17,7 @@ pub(crate) fn data_offset(payload: &[u8]) -> usize {
         .offset() as usize
 }
 
-/// Moves DATA without changing the logical image, and declares file alignment.
+/// 移动 DATA 但不改变逻辑图像，并声明文件对齐。
 pub(crate) fn pad_data(mut payload: Vec<u8>, padding: usize, alignment_log2: u8) -> Vec<u8> {
     if alignment_log2 != 0 {
         let image = super::RawImageView::open(&payload).unwrap();

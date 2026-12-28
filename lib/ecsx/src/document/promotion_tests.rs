@@ -10,10 +10,12 @@ use crate::{
     encode_flat,
 };
 
+/// 测试使用的非零自定义分块类型 `0xbeef`。
 const CUSTOM: ChunkType = match ChunkType::new(0xbeef) {
     Some(chunk_type) => chunk_type,
     None => panic!("nonzero chunk type"),
 };
+/// 测试使用的自定义分块主分块提示值。
 const CUSTOM_HINTS: PrimaryHints =
     PrimaryHints::new(crate::image::SampleLayout::new(0xa5), 13, 21, 55);
 
@@ -40,6 +42,7 @@ struct FlatSnapshot {
     extra: Option<PlaneSnapshot>,
 }
 
+/// 构造显式声明可重定位且理解关键负载语义的原始分块策略。
 const fn explicit_policy() -> RawChunkPolicy {
     RawChunkPolicy {
         relocation: RelocationAssumption::AssumeRelocatable,
@@ -48,6 +51,7 @@ const fn explicit_policy() -> RawChunkPolicy {
     }
 }
 
+/// 构造使用显式策略、无标志位的原始分块输入。
 fn raw<'a>(chunk_type: ChunkType, payload: PayloadInput<'a>) -> RawChunkInput<'a> {
     RawChunkInput {
         chunk_type,
@@ -57,6 +61,7 @@ fn raw<'a>(chunk_type: ChunkType, payload: PayloadInput<'a>) -> RawChunkInput<'a
     }
 }
 
+/// 生成一个 2x2 A8 FLAT 图像的编码数据。
 fn a8_source() -> Vec<u8> {
     encode_flat(&FlatImageInput {
         width: 2,
@@ -68,6 +73,7 @@ fn a8_source() -> Vec<u8> {
     })
 }
 
+/// 提取来源的指针、长度与可选容量，供快照比较。
 fn origin_snapshot(origin: &Origin<'_>) -> (usize, usize, Option<usize>) {
     match origin {
         Origin::New => (0, 0, None),
@@ -76,6 +82,7 @@ fn origin_snapshot(origin: &Origin<'_>) -> (usize, usize, Option<usize>) {
     }
 }
 
+/// 提取平面存储的存储类型、源区间、指针、长度与容量快照。
 fn plane_snapshot(document: &Document<'_>, plane: &PlaneStorage<'_>) -> PlaneSnapshot {
     let (kind, range, bytes, capacity) = match plane {
         PlaneStorage::SourceRange(range) => (
@@ -96,6 +103,7 @@ fn plane_snapshot(document: &Document<'_>, plane: &PlaneStorage<'_>) -> PlaneSna
     }
 }
 
+/// 提取 FLAT 文档的完整状态快照，供原子性检查比较。
 fn flat_snapshot(document: &Document<'_>) -> FlatSnapshot {
     let DocumentState::Flat(record) = &document.state else {
         panic!("expected FLAT document");
@@ -118,6 +126,7 @@ fn flat_snapshot(document: &Document<'_>) -> FlatSnapshot {
     }
 }
 
+/// 取出 CHUNK 文档中的分块集及其提升后的 FLAT 伴生记录，并断言恰有一个提升节点。
 fn promoted<'document, 'source>(
     document: &'document Document<'source>,
 ) -> (&'document ChunkSet<'source>, &'document FlatRecord<'source>) {
@@ -139,6 +148,7 @@ fn promoted<'document, 'source>(
     (chunks, record)
 }
 
+/// 返回文档中提升后的 FLAT 图像分块身份。
 fn promoted_id(document: &Document<'_>) -> ChunkId {
     let (chunks, _) = promoted(document);
     chunks
@@ -149,6 +159,7 @@ fn promoted_id(document: &Document<'_>) -> ChunkId {
         .id
 }
 
+/// 验证借用来源提升后保持平面指针，且无操作提升不改变内部状态。
 #[test]
 fn borrowed_source_promotion_keeps_plane_pointer_and_chunk_noop_is_exact() {
     let source = a8_source();
@@ -198,6 +209,7 @@ fn borrowed_source_promotion_keeps_plane_pointer_and_chunk_noop_is_exact() {
     assert!(!document.is_dirty());
 }
 
+/// 验证借用与拥有的图像资源在提升后保留两个平面的内存分配。
 #[test]
 fn borrowed_and_owned_assets_keep_both_plane_allocations() {
     let format = ColorFormat::RGB565A8;
@@ -286,6 +298,7 @@ fn borrowed_and_owned_assets_keep_both_plane_allocations() {
     );
 }
 
+/// 验证打开借用与拥有来源后，提升操作保留主平面、扩展平面与来源的内存分配。
 #[test]
 fn opened_borrowed_and_owned_sources_keep_main_extra_and_origin_allocations() {
     let format = ColorFormat::RGB565A8;
@@ -340,6 +353,7 @@ fn opened_borrowed_and_owned_sources_keep_main_extra_and_origin_allocations() {
     );
 }
 
+/// 验证合成负载查询原子地物化一份规范 IMAGE 负载。
 #[test]
 fn synthesized_query_materializes_one_canonical_image_payload_atomically() {
     let source = a8_source();
@@ -370,6 +384,7 @@ fn synthesized_query_materializes_one_canonical_image_payload_atomically() {
     assert_eq!(image.extra(), None);
 }
 
+/// 验证原位原始替换保留伴生记录，而不同编码会清除它。
 #[test]
 fn exact_raw_replacement_keeps_sidecar_but_other_encoding_clears_it() {
     let source = a8_source();
@@ -418,6 +433,7 @@ fn exact_raw_replacement_keeps_sidecar_but_other_encoding_clears_it() {
     );
 }
 
+/// 验证移除提升节点时先物化负载再提交，并清除伴生记录。
 #[test]
 fn promoted_removal_materializes_before_commit_and_clears_sidecar() {
     let source = a8_source();
@@ -464,6 +480,7 @@ fn promoted_removal_materializes_before_commit_and_clears_sidecar() {
     assert_eq!(chunks.promoted_flat, None);
 }
 
+/// 验证提升失败时保持 FLAT 存储不变，并优先报告全局阻断错误。
 #[test]
 fn promotion_failures_keep_flat_storage_and_global_blocker_priority() {
     let source = a8_source();
@@ -497,6 +514,7 @@ fn promotion_failures_keep_flat_storage_and_global_blocker_priority() {
     );
 }
 
+/// 验证 FLAT 追加同时规划两个 ID、只预留一次，且位置插入需显式要求。
 #[test]
 fn flat_append_pair_plans_ids_reserves_once_and_keeps_positional_edits_explicit() {
     let source = a8_source();
@@ -625,6 +643,7 @@ fn flat_append_pair_plans_ids_reserves_once_and_keeps_positional_edits_explicit(
     assert_eq!(flat_snapshot(&positional), before);
 }
 
+/// 验证主分块、描述符及重排操作保持提升标签与伴生记录的配对。
 #[test]
 fn primary_descriptor_and_reorder_operations_keep_the_tag_sidecar_pair() {
     let source = a8_source();
@@ -778,6 +797,7 @@ fn primary_descriptor_and_reorder_operations_keep_the_tag_sidecar_pair() {
     assert_eq!(reader.primary().unwrap().unwrap().index(), 1);
 }
 
+/// 验证提升后写策略共享分块输出，且 `finish` 使用默认编码选项。
 #[test]
 fn promoted_writer_policies_share_chunk_output_and_finish_uses_default() {
     let source = a8_source();

@@ -4,6 +4,17 @@ use alloc::vec::Vec;
 use super::*;
 use crate::wire::{write_u16_le, write_u32_le};
 
+/// 按指定窗口大小分段扫描媒体载荷的元数据区段并完成校验和检查。
+///
+/// # 参数
+/// - `bytes`: 完整载荷字节切片。
+/// - `window`: 每次 `accept` 提交的最大字节数，用于模拟分块读取。
+///
+/// # 返回值
+/// 扫描与校验通过时返回 `Ok(())`。
+///
+/// # 错误
+/// 解析布局、接受数据块或完成校验失败时返回对应的 `MediaPayloadError`。
 fn scan_metadata(bytes: &[u8], window: usize) -> Result<(), MediaPayloadError> {
     let layout = MediaLayout::parse(&bytes[..bytes.len().min(8)], bytes.len())?;
     let mut scan = layout.metadata();
@@ -14,6 +25,20 @@ fn scan_metadata(bytes: &[u8], window: usize) -> Result<(), MediaPayloadError> {
     scan.finish()
 }
 
+/// 按指定窗口大小分段扫描 whole-data 区段并完成校验和检查。
+///
+/// # 参数
+/// - `bytes`: 完整载荷字节切片。
+/// - `window`: 每次 `accept` 提交的最大字节数。
+///
+/// # 返回值
+/// 扫描与校验通过时返回 `Ok(())`。
+///
+/// # 错误
+/// 解析布局、接受数据块或完成校验失败时返回对应的 `MediaPayloadError`。
+///
+/// # Panic
+/// 当载荷不存在 whole-data 区段时 `unwrap` 会 panic。
 fn scan_whole_data(bytes: &[u8], window: usize) -> Result<(), MediaPayloadError> {
     let layout = MediaLayout::parse(&bytes[..bytes.len().min(8)], bytes.len())?;
     let mut scan = layout.whole_data().unwrap();
@@ -24,6 +49,8 @@ fn scan_whole_data(bytes: &[u8], window: usize) -> Result<(), MediaPayloadError>
     scan.finish()
 }
 
+/// 断言按窗口扫描 whole-data 区段时的校验和覆盖范围与整段切片扫描一致，
+/// 不覆盖填充字节，且 DATA 校验独立于元数据 CRC。
 #[test]
 fn whole_data_windows_match_slice_checksums_without_covering_padding() {
     let bytes = payload(
@@ -91,7 +118,7 @@ fn whole_data_windows_match_slice_checksums_without_covering_padding() {
                 assert_eq!(count, usize::from(covered));
             }
         }
-        // DATA checks remain independent of the metadata CRC.
+        // DATA 区段校验与元数据 CRC 相互独立。
         for offset in 8..source.len() {
             for value in [0, 1, 0x7f, 0xff] {
                 let mut changed = source.clone();
@@ -113,6 +140,8 @@ fn whole_data_windows_match_slice_checksums_without_covering_padding() {
     );
 }
 
+/// 断言 whole-data 窗口扫描在拒绝不完整记录后重试时保留部分记录进度，
+/// 并最终通过 CRC 校验。
 #[test]
 fn whole_data_window_retries_preserve_partial_records_and_crc() {
     let bytes = payload(
@@ -149,6 +178,17 @@ fn whole_data_window_retries_preserve_partial_records_and_crc() {
     scan.finish().unwrap();
 }
 
+/// 按指定窗口大小分段扫描完整性区段并返回其描述符。
+///
+/// # 参数
+/// - `bytes`: 完整载荷字节切片。
+/// - `window`: 每次 `accept` 提交的最大字节数。
+///
+/// # 返回值
+/// 扫描通过时返回 `Ok(Some(descriptor))`（存在完整性区段）或 `Ok(None)`。
+///
+/// # 错误
+/// 解析布局、接受数据块或完成校验失败时返回对应的 `MediaPayloadError`。
 fn scan_integrity(
     bytes: &[u8],
     window: usize,
@@ -166,6 +206,7 @@ fn scan_integrity(
     scan.finish()
 }
 
+/// 构造一份带索引完整性表的测试载荷字节，供完整性表分块扫描用例使用。
 fn split_indexed_data() -> Vec<u8> {
     let mut bytes = vec![0; 120];
     bytes[0] = MEDIA_VERSION;
@@ -193,6 +234,8 @@ fn split_indexed_data() -> Vec<u8> {
     bytes
 }
 
+/// 断言按窗口扫描完整性区段的结果与整段切片接受结果一致，
+/// 且扫描范围不覆盖任何 DATA 区段字节。
 #[test]
 fn integrity_coverage_windows_match_slice_acceptance_without_reading_data() {
     let empty = payload(&[], 0);
@@ -241,6 +284,7 @@ fn integrity_coverage_windows_match_slice_acceptance_without_reading_data() {
     }
 }
 
+/// 断言元数据窗口扫描保留校验和覆盖范围并忽略 DATA 区段主体字节。
 #[test]
 fn metadata_windows_keep_checksum_coverage_and_ignore_data_bodies() {
     let bytes = payload(
@@ -309,6 +353,7 @@ fn metadata_windows_keep_checksum_coverage_and_ignore_data_bodies() {
     }
 }
 
+/// 断言元数据窗口扫描遇到错误时保持部分记录的读取位置不变。
 #[test]
 fn metadata_window_errors_preserve_partial_record_position() {
     let bytes = indexed_image();
@@ -335,6 +380,8 @@ fn metadata_window_errors_preserve_partial_record_position() {
     scan.finish().unwrap();
 }
 
+/// 断言区段目录窗口扫描对非法范围的拒绝行为与切片解析器一致，
+/// 且失败时回滚扫描状态。
 #[test]
 fn section_windows_reject_ranges_atomically_with_the_slice_parser() {
     let base = payload(
@@ -400,6 +447,8 @@ fn section_windows_reject_ranges_atomically_with_the_slice_parser() {
     );
 }
 
+/// 断言按目录序号直接访问与跳读只读取被选中的描述符，
+/// 并验证大目录下的迭代读取次数。
 #[test]
 fn direct_ordinals_and_skips_read_only_the_selected_descriptor() {
     let count = usize::from(u16::MAX);
@@ -445,6 +494,7 @@ fn direct_ordinals_and_skips_read_only_the_selected_descriptor() {
     assert_eq!(reversed.len(), 0);
 }
 
+/// 断言目录序号不表示按类型的出现次序，且直接访问不会触发 DATA 区段校验。
 #[test]
 fn directory_ordinals_do_not_mean_kind_occurrences_or_data_verification() {
     let sections = [
@@ -492,6 +542,7 @@ fn directory_ordinals_do_not_mean_kind_occurrences_or_data_verification() {
     assert_eq!(media.sections().last(), None);
 }
 
+/// 构造一份带索引完整性表的测试图像载荷字节。
 fn indexed_image() -> Vec<u8> {
     use crate::image::{ColorDescription, SampleLayout, SurfaceDescriptor};
     let mut bytes = vec![0; 108];
@@ -530,6 +581,8 @@ fn indexed_image() -> Vec<u8> {
     bytes
 }
 
+/// 断言索引完整性只校验与请求相交的区间并报告对应开销，
+/// 损坏区间会使数据校验和图像打开失败。
 #[test]
 fn indexed_integrity_checks_only_intersecting_ranges_and_reports_cost() {
     let mut bytes = indexed_image();
@@ -557,6 +610,8 @@ fn indexed_integrity_checks_only_intersecting_ranges_and_reports_cost() {
     assert!(crate::image::RawImageView::open(&bytes).is_err());
 }
 
+/// 断言索引完整性表不得留下空隙、跨区段或重复覆盖，
+/// 并验证缺失、可选、重复和未标记标志等错误。
 #[test]
 fn indexed_integrity_cannot_leave_gaps_cross_data_or_duplicate_coverage() {
     for (field, value) in [(76, 99), (76, 101), (80, 3), (80, 5), (88, 103), (92, 5)] {
@@ -604,6 +659,7 @@ fn indexed_integrity_cannot_leave_gaps_cross_data_or_duplicate_coverage() {
     );
 }
 
+/// 断言 whole-data 完整性校验即使只请求部分区间，也报告完整校验开销。
 #[test]
 fn whole_data_integrity_reports_the_full_cost_of_a_partial_request() {
     let bytes = payload(
@@ -632,6 +688,8 @@ fn whole_data_integrity_reports_the_full_cost_of_a_partial_request() {
     );
 }
 
+/// 断言索引原始图像经文档封装后载荷保持不变，
+/// 且无损降级为 FLAT 后仍可读取原始字节。
 #[test]
 fn indexed_raw_images_survive_document_placement_and_lossless_demotion() {
     let bytes = indexed_image();
@@ -667,6 +725,14 @@ struct TestSection<'a> {
     bytes: &'a [u8],
 }
 
+/// 按测试区段列表和标志字节构造一份合法媒体载荷。
+///
+/// # 参数
+/// - `sections`: 测试区段列表，提供类型、标志、偏移与字节。
+/// - `flags`: 写入头部第 2 字节的载荷标志位。
+///
+/// # 返回值
+/// 刷新元数据校验和后的完整载荷字节。
 fn payload(sections: &[TestSection<'_>], flags: u8) -> Vec<u8> {
     let directory_end = MEDIA_HEADER_LEN + sections.len() * MEDIA_SECTION_LEN;
     let body_end = sections.iter().fold(directory_end, |end, section| {
@@ -691,17 +757,22 @@ fn payload(sections: &[TestSection<'_>], flags: u8) -> Vec<u8> {
     out
 }
 
+/// 对结构仍合法的载荷刷新全部校验和，用于断言畸形目录先被结构校验拒绝。
+///
+/// # 参数
+/// - `bytes`: 待刷新校验和的载荷字节切片；结构不合法时保持不变。
 fn reseal(bytes: &mut [u8]) {
-    // Malformed directory tests fail structurally before CRC validation.
+    // 畸形目录测试会先因结构错误失败，早于 CRC 校验。
     if MediaPayload::parse(bytes).is_ok() {
         refresh_checksums(bytes);
     }
 }
 
+/// 断言区段目录项只包含类型、标志与范围字段，
+/// 并验证读取器拒绝任意截断的目录项。
 #[test]
 fn section_directory_contains_only_identity_flags_and_range() {
-    // Independent wire bytes keep reader/writer agreement from masking
-    // accidental additions to the directory schema.
+    // 独立的线格式字节可防止读写器彼此一致掩盖目录结构被误增字段。
     let entry = [0x05, 0x00, 0x01, 0x80, 0x78, 0x56, 0x34, 0x12, 3, 0, 0, 0];
     assert_eq!(MEDIA_SECTION_LEN, entry.len());
     let descriptor = MediaSectionDescriptor::read(&entry).unwrap();
@@ -714,6 +785,7 @@ fn section_directory_contains_only_identity_flags_and_range() {
     }
 }
 
+/// 断言区段类型标识保留未知值：0 被拒绝，未知高位值可原样往返。
 #[test]
 fn section_ids_retain_unknown_values() {
     assert_eq!(MediaSectionKind::new(0), None);
@@ -723,6 +795,8 @@ fn section_ids_retain_unknown_values() {
     );
 }
 
+/// 断言媒体载荷无需分配即可打开并按顺序双向遍历区段，
+/// 且区段字节直接借用输入缓冲区。
 #[test]
 fn opens_and_borrows_ordered_sections_without_allocation() {
     let sections = [
@@ -763,6 +837,7 @@ fn opens_and_borrows_ordered_sections_without_allocation() {
     assert!(iter.next_back().is_none());
 }
 
+/// 断言文件偏移对齐与运行时地址对齐是两项独立检查，且非法对齐值被拒绝。
 #[test]
 fn file_and_runtime_alignment_are_independent_checks() {
     let sections = [TestSection {
@@ -791,6 +866,8 @@ fn file_and_runtime_alignment_are_independent_checks() {
     assert!(crate::ByteAlignment::new(3).is_err());
 }
 
+/// 断言元数据与 DATA 区段的完整性覆盖互不重叠：
+/// 修改 DATA 字节只影响数据 CRC，修改其他字节导致元数据解析失败。
 #[test]
 fn metadata_and_data_have_disjoint_integrity_coverage() {
     let sections = [
@@ -837,17 +914,20 @@ fn metadata_and_data_have_disjoint_integrity_coverage() {
     }
 }
 
+/// 断言空载荷头部只包含版本、标志、区段计数与元数据校验和。
 #[test]
 fn header_has_only_identity_count_and_metadata_checksum() {
     let bytes = payload(&[], 0);
     assert_eq!(bytes.len(), 12);
     assert_eq!(&bytes[..4], &[1, 0, 0, 0]);
-    assert_eq!(&bytes[8..], &[0; 4]); // CRC32 of no DATA.
+    assert_eq!(&bytes[8..], &[0; 4]); // 没有 DATA 区段时的 CRC32。
     let media = MediaPayload::open(&bytes).unwrap();
     assert_eq!(media.header().metadata_crc32(), media.metadata_crc());
     media.validate_data().unwrap();
 }
 
+/// 断言打开媒体载荷时拒绝零类型、位于主体之前的区段、
+/// 重叠区段、乱序区段以及越界区段。
 #[test]
 fn rejects_invalid_section_ranges_and_order() {
     let valid = [
@@ -921,6 +1001,7 @@ fn rejects_invalid_section_ranges_and_order() {
     );
 }
 
+/// 断言版本号未知时在检查头部长度之前就以不支持版本错误拒绝。
 #[test]
 fn unknown_version_is_rejected_before_header_length() {
     assert_eq!(
@@ -929,6 +1010,7 @@ fn unknown_version_is_rejected_before_header_length() {
     );
 }
 
+/// 断言头部及校验和区域的每一种截断前缀都会报告截断或版本不支持错误。
 #[test]
 fn every_header_prefix_truncation_is_reported() {
     let bytes = payload(&[], 0);

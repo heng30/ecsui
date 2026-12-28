@@ -1,4 +1,4 @@
-//! Built-in reactive and layout-responsive property descriptors.
+//! 内置响应式属性与布局自适应属性描述符。
 
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -34,6 +34,10 @@ pub enum PropertyEffectRole {
 }
 
 impl PropertyEffectRole {
+    /// 返回效果角色的 Rust 标识符名称。
+    ///
+    /// # 返回值
+    /// 与变体同名的静态字符串：`"Ordinary"`、`"Display"` 或 `"Maintenance"`。
     pub const fn as_rust_ident(self) -> &'static str {
         match self {
             Self::Ordinary => "Ordinary",
@@ -56,6 +60,13 @@ pub struct PropDescriptor {
 }
 
 impl PropDescriptor {
+    /// 判断该属性是否适用于指定控件。
+    ///
+    /// # 参数
+    /// - `widget`: 控件名称。
+    ///
+    /// # 返回值
+    /// `widgets` 为空（通用于所有控件）或包含该控件名称时返回 `true`，否则返回 `false`。
     pub fn applies_to(&self, widget: &str) -> bool {
         self.widgets.is_empty() || self.widgets.contains(&widget)
     }
@@ -491,26 +502,63 @@ prop_table! {
     },
 }
 
+/// 按属性 ID 查找属性描述符。
+///
+/// # 参数
+/// - `id`: 属性枚举值。
+///
+/// # 返回值
+/// 找到 ID 匹配的描述符时返回 `Some`，否则返回 `None`。
 pub fn prop_by_id(id: PropId) -> Option<&'static PropDescriptor> {
     BUILTIN_PROPS.iter().find(|desc| desc.id == id)
 }
 
+/// 按 Rust 名称查找属性描述符。
+///
+/// # 参数
+/// - `name`: 属性在 Rust 侧的标识符名称。
+///
+/// # 返回值
+/// 找到名称匹配的描述符时返回 `Some`，否则返回 `None`。
 pub fn prop_by_rust_name(name: &str) -> Option<&'static PropDescriptor> {
     BUILTIN_PROPS.iter().find(|desc| desc.rust_name == name)
 }
 
+/// 查找支持响应式绑定且适用于指定控件的属性。
+///
+/// # 参数
+/// - `widget`: 控件名称。
+/// - `attr`: 属性在线格式中的特性名称。
+///
+/// # 返回值
+/// 支持响应式、特性名匹配且适用于该控件的首个描述符，否则返回 `None`。
 pub fn reactive_prop(widget: &str, attr: &str) -> Option<&'static PropDescriptor> {
     BUILTIN_PROPS
         .iter()
         .find(|desc| desc.supports_reactive && desc.attr_name == attr && desc.applies_to(widget))
 }
 
+/// 查找支持自适应布局且适用于指定控件的属性。
+///
+/// # 参数
+/// - `widget`: 控件名称。
+/// - `attr`: 属性在线格式中的特性名称。
+///
+/// # 返回值
+/// 支持自适应、特性名匹配且适用于该控件的首个描述符，否则返回 `None`。
 pub fn responsive_prop(widget: &str, attr: &str) -> Option<&'static PropDescriptor> {
     BUILTIN_PROPS
         .iter()
         .find(|desc| desc.supports_responsive && desc.attr_name == attr && desc.applies_to(widget))
 }
 
+/// 查询属性的效果角色，未知属性按普通属性处理。
+///
+/// # 参数
+/// - `rust_name`: 属性在 Rust 侧的标识符名称。
+///
+/// # 返回值
+/// 找到属性时返回其 `effect_role`，否则返回 `PropertyEffectRole::Ordinary`。
 pub fn effect_role_for_property(rust_name: &str) -> PropertyEffectRole {
     prop_by_rust_name(rust_name).map_or(Ordinary, |desc| desc.effect_role)
 }

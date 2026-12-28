@@ -1,7 +1,21 @@
-//! Attribute routing for callback bodies, declarations, and conditional items.
+//! 回调函数体、声明与条件项的属性路由。
 use syn::{Attribute, Meta, Token};
 
+/// 从属性列表中提取决定项存在性的 `cfg` / `cfg_attr` 条件属性。
+///
+/// # 参数
+/// - `attrs`: 待筛选的属性切片
+///
+/// # 返回值
+/// 返回只保留 `cfg` 与带嵌套条件的 `cfg_attr` 的属性列表；不含嵌套条件的 `cfg_attr` 会被丢弃。
 pub(crate) fn cfg_attrs(attrs: &[Attribute]) -> Vec<Attribute> {
+    /// 递归提取元项中影响项存在性的 `cfg` / `cfg_attr` 部分。
+    ///
+    /// # 参数
+    /// - `meta`: 待检查的元项
+    ///
+    /// # 返回值
+    /// 元项为 `cfg` 时返回规范化的 `Some`；为 `cfg_attr` 且嵌套项中至少含一个条件属性时返回包裹后的 `Some`，否则返回 `None`；嵌套项无法解析时回退为保留原元项。
     fn presence_meta(meta: &Meta) -> Option<Meta> {
         if meta.path().is_ident("cfg") {
             return Some(meta.clone());
@@ -42,6 +56,17 @@ pub(crate) struct FunctionAttributes {
     pub(crate) conditional: Vec<Attribute>,
 }
 
+/// 把回调函数的属性拆分为辅助函数、声明与条件三类去向。
+///
+/// # 参数
+/// - `attributes`: 原函数的属性列表
+/// - `context`: 出错信息中使用的回调类别名称，如 `"event callbacks"`
+///
+/// # 返回值
+/// 返回 `FunctionAttributes`：`helper` 进入辅助函数，`declaration` 进入公开声明，`conditional` 进入条件属性展开。
+///
+/// # 错误
+/// `cfg_attr` 缺少条件或至少一个属性、出现嵌套 `cfg_attr`，或嵌套元项解析失败时返回 `syn::Error`。
 pub(crate) fn classify_function_attributes(
     attributes: Vec<Attribute>,
     context: &str,
@@ -123,6 +148,7 @@ mod tests {
     use super::*;
     use quote::quote;
 
+    /// 验证 `cfg`、`doc`、`inline` 以及嵌套 `cfg_attr` 会被拆分到正确的目标分类。
     #[test]
     fn separates_body_declaration_and_conditional_attributes() {
         let function: syn::ItemFn = syn::parse_quote! {
@@ -164,6 +190,7 @@ mod tests {
         );
     }
 
+    /// 验证各回调类别都会拒绝空 `cfg_attr`、缺少属性或嵌套 `cfg_attr` 的写法。
     #[test]
     fn rejects_invalid_conditional_attributes_in_every_callback_lane() {
         for context in [

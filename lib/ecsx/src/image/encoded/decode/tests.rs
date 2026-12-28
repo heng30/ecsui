@@ -12,6 +12,7 @@ use crate::{
 #[repr(align(64))]
 struct Buffer([u8; 256]);
 
+/// 验证显式内存契约会在图像预检之前检查，且不支持的请求被对应拒绝。
 #[test]
 fn explicit_memory_contract_is_checked_before_image_preflight() {
     let surface = SurfaceDescriptor::new(4, 1, SampleLayout::A8, ColorDescription::NONE).unwrap();
@@ -80,6 +81,7 @@ fn explicit_memory_contract_is_checked_before_image_preflight() {
     }
 }
 
+/// 验证空表面不包含单元，也不需要输出或工作区。
 #[test]
 fn empty_surfaces_omit_units_and_need_no_output_or_workspace() {
     for (width, height) in [(0, 0), (0, u32::MAX), (u32::MAX, 0)] {
@@ -113,6 +115,7 @@ fn empty_surfaces_omit_units_and_need_no_output_or_workspace() {
     }
 }
 
+/// 验证完整的子字节瓦片共享单字节工作区，且工作量上限是精确的。
 #[test]
 fn complete_sub_byte_tiles_share_one_byte_workspace_and_exact_work_limits() {
     let surface = SurfaceDescriptor::new(9, 2, SampleLayout::A1, ColorDescription::NONE).unwrap();
@@ -174,6 +177,7 @@ fn complete_sub_byte_tiles_share_one_byte_workspace_and_exact_work_limits() {
     assert_eq!(&workspace[1..], &[0x5a; 7]);
 }
 
+/// 验证所有输入与绑定失败都发生在最终写入之前。
 #[test]
 fn all_input_and_binding_failures_precede_final_writes() {
     let surface = SurfaceDescriptor::new(4, 1, SampleLayout::A8, ColorDescription::NONE).unwrap();

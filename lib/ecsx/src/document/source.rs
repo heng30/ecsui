@@ -1,6 +1,6 @@
 use alloc::{borrow::Cow, vec::Vec};
 
-/// A validated half-open byte range inside one contiguous byte backing.
+/// 位于单个连续字节支撑内的已校验半开区间。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct SourceRange {
     start: usize,
@@ -8,6 +8,7 @@ pub(super) struct SourceRange {
 }
 
 impl SourceRange {
+    /// 校验 `start + len <= source_len` 并构造半开区间，溢出或越界时返回 `None`。
     pub(super) const fn checked(start: usize, len: usize, source_len: usize) -> Option<Self> {
         match start.checked_add(len) {
             Some(end) if end <= source_len => Some(Self { start, end }),
@@ -15,16 +16,18 @@ impl SourceRange {
         }
     }
 
+    /// 从源字节切片中取出该区间对应的子切片，越界时返回 `None`。
     pub(super) fn get(self, source: &[u8]) -> Option<&[u8]> {
         source.get(self.start..self.end)
     }
 
+    /// 返回区间起始偏移。
     pub(super) const fn start(self) -> usize {
         self.start
     }
 }
 
-/// Ownership of the exact source supplied when a document is opened.
+/// 打开文档时提供的确切源数据的归属方式。
 pub(super) enum Origin<'a> {
     New,
     Borrowed(&'a [u8]),
@@ -32,6 +35,7 @@ pub(super) enum Origin<'a> {
 }
 
 impl<'a> Origin<'a> {
+    /// 返回原始源字节切片，新建文档时返回 `None`。
     pub(super) fn source(&self) -> Option<&[u8]> {
         match self {
             Self::New => None,
@@ -40,10 +44,12 @@ impl<'a> Origin<'a> {
         }
     }
 
+    /// 在源字节中解析指定区间，无源数据或区间越界时返回 `None`。
     pub(super) fn resolve(&self, range: SourceRange) -> Option<&[u8]> {
         range.get(self.source()?)
     }
 
+    /// 转换为写时复制的源字节，新建文档时返回 `None`。
     pub(super) fn into_cow(self) -> Option<Cow<'a, [u8]>> {
         match self {
             Self::New => None,
@@ -59,6 +65,7 @@ mod tests {
 
     use super::*;
 
+    /// 验证区间校验接受边界值并拒绝越界与溢出。
     #[test]
     fn checked_ranges_accept_boundaries_and_reject_escape() {
         let source = [10, 20, 30, 40];
@@ -80,6 +87,7 @@ mod tests {
         assert_eq!(SourceRange::checked(usize::MAX, 1, usize::MAX), None);
     }
 
+    /// 验证借用与拥有来源解析出相同的区间内容。
     #[test]
     fn borrowed_and_owned_origins_resolve_the_same_ranges() {
         let borrowed_bytes = [1, 2, 3, 4, 5];

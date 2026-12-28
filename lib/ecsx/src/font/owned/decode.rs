@@ -7,14 +7,12 @@ use crate::{
 };
 
 impl Font {
-    /// Opens a complete MIRX container and decodes its primary (or first) FONT chunk
-    /// using the host resource profile.
+    /// 打开完整的 MIRX 容器，并使用宿主资源配置解码其主（或首个）`FONT` 分块。
     pub fn from_ecsx(bytes: &[u8]) -> Result<Self, FontLoadError> {
         Self::from_ecsx_with_limits(bytes, &PayloadLimits::HOST)
     }
 
-    /// Opens a complete MIRX container and decodes its primary (or first) FONT chunk
-    /// under explicit resource limits.
+    /// 打开完整的 MIRX 容器，并在显式资源上限下解码其主（或首个）`FONT` 分块。
     pub fn from_ecsx_with_limits(
         bytes: &[u8],
         limits: &PayloadLimits,
@@ -33,16 +31,25 @@ impl Font {
             .map_err(FontLoadError::InvalidFont)
     }
 
-    /// Decodes stored components using the host resource profile.
+    /// 使用宿主资源配置解码存储的组件。
     pub fn decode(bytes: &[u8]) -> Result<Self, FontError> {
         Self::decode_with_limits(bytes, &PayloadLimits::HOST)
     }
-    /// Copies stored bytes and native metadata after complete bounded admission.
-    /// Codec samples are validated but remain encoded in the owned value.
+    /// 在完成有界准入后复制存储字节与原生元数据。
+    /// 编解码样本会被验证，但在拥有值中保持编码状态。
     pub fn decode_with_limits(bytes: &[u8], limits: &PayloadLimits) -> Result<Self, FontError> {
         Self::decode_at_with_limits(bytes, None, limits)
     }
 
+    /// 在给定文件偏移与资源上限下，从字节解码并复制为拥有所有权的字体。
+    ///
+    /// # 参数
+    /// - `bytes`: 字体负载字节
+    /// - `file_offset`: 负载在宿主文件中的偏移（供容器定位），`None` 表示独立负载
+    /// - `limits`: 资源上限配置
+    ///
+    /// # 错误
+    /// 区段不受支持、预检失败、资源超限、分配失败等时返回对应 `FontError`。
     pub(crate) fn decode_at_with_limits(
         bytes: &[u8],
         file_offset: Option<u32>,
@@ -126,8 +133,8 @@ impl Font {
                 Self::partitions(media, record.data_section()).map_or(0, |p| p.len()),
             )?;
         }
-        // Persistent-byte copies and metadata visits share the existing raster budget.
-        // Two binary searches per surface need at most64 comparisons for u32 payloads.
+        // 持久字节复制与元数据访问共享现有的栅格预算。
+        // 对 u32 负载，每个表面的两次二分查找最多需要 64 次比较。
         preflight
             .spend(
                 size.used as u64
@@ -273,6 +280,9 @@ impl Font {
         })
     }
 
+    /// 返回与指定 `DATA` 区段相交的完整性分区范围。
+    ///
+    /// 媒体负载无完整性表或 `DATA` 区段不存在时返回 `None`。
     fn partitions(media: MediaPayload<'_>, data: u16) -> Option<IntegrityRanges<'_>> {
         let data = media
             .get(usize::from(data))

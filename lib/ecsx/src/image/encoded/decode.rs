@@ -11,10 +11,10 @@ use crate::{
 mod region;
 use region::DecodeScope;
 
-/// Scalar image reconstruction using one reusable caller-owned unit buffer.
+/// 使用一个可复用的调用方拥有单元缓冲区做标量图像重建。
 ///
-/// Requested units and DATA integrity are preflighted. Prepared group slots and input
-/// remain borrowed; no per-unit plan array or decoded storage is allocated.
+/// 被请求的单元与 DATA 完整性都会预先检查。已准备的组槽位和输入保持借用；
+/// 不分配逐单元计划数组或解码存储。
 #[derive(Clone, Copy, Debug)]
 pub struct ImageDecodePlan<'a, 'g> {
     groups: ImageGroups<'a, 'g>,
@@ -31,13 +31,11 @@ pub struct ImageDecodePlan<'a, 'g> {
 }
 
 impl<'a, 'g> ImageGroups<'a, 'g> {
-    /// Preflights every scalar unit and plans complete image reconstruction.
+    /// 预检每个标量单元，并规划完整图像重建。
     ///
-    /// Group preparation has already validated exact coverage. This work budget
-    /// covers output initialization, complete DATA checksums, unit preflight,
-    /// execution-time re-preflight/replay and placement. The decoded-byte limit
-    /// applies to one tight unit; the final allocation is bounded by checked
-    /// geometry and the work budget. No decoded bytes or plan array are allocated.
+    /// 组准备阶段已经校验过精确覆盖率。该工作预算覆盖输出初始化、完整 DATA 校验和、
+    /// 单元预检、执行期重新预检/重放以及放置。已解码字节上限针对单个紧凑单元；
+    /// 最终分配受校验过的几何尺寸与工作预算约束。不分配已解码字节或计划数组。
     ///
     /// ```
     /// use ecsx::{reader::PayloadLimits, coding::Rle, image::{ColorDescription,
@@ -65,12 +63,11 @@ impl<'a, 'g> ImageGroups<'a, 'g> {
         self.decode_plan_for(DecodeRequest::new(requirements), limits)
     }
 
-    /// Preflights complete reconstruction for explicit execution and memory policy.
+    /// 针对显式执行与内存策略预检完整重建。
     ///
-    /// The built-in decoder accepts reconstruction into CPU-accessible output.
-    /// Memory-mapped Flash is admitted as input, and coherent or explicitly
-    /// synchronized shared memory is admitted for input, output, and workspace.
-    /// Compute and direct-upload requests are rejected before image preflight.
+    /// 内置解码器只接受重建到 CPU 可访问的输出。内存映射 Flash 可作为输入，
+    /// 相干或显式同步的共享内存可作为输入、输出与工作区。
+    /// 计算与直传请求会在图像预检之前被拒绝。
     pub fn decode_plan_for(
         self,
         request: DecodeRequest,
@@ -136,73 +133,74 @@ impl<'a, 'g> ImageGroups<'a, 'g> {
 }
 
 impl<'a> ImageDecodePlan<'a, '_> {
+    /// 返回本次解码计划使用的解码请求。
     pub const fn request(self) -> DecodeRequest {
         self.request
     }
 
-    /// Cache action the caller must complete before planning or replaying input.
+    /// 调用方在规划或重放输入之前必须完成的缓存操作。
     pub const fn input_sync(self) -> CacheSync {
         self.request.input_sync()
     }
 
-    /// Cache action the caller must complete before a device consumes output.
+    /// 调用方在设备消费输出之前必须完成的缓存操作。
     pub const fn output_sync(self) -> CacheSync {
         self.request.output_sync()
     }
 
+    /// 返回底层表面内存计划。
     pub const fn memory_plan(self) -> SurfaceMemoryPlan {
         self.memory.memory_plan()
     }
 
-    /// Exact original region and its independently aligned output allocation.
+    /// 精确的原始区域及其独立对齐的输出分配。
     pub const fn region_plan(self) -> RegionMemoryPlan {
         self.memory
     }
 
-    /// Selected encoded bytes, excluding alignment gaps and metadata.
+    /// 选中的已编码字节数，不含对齐间隙与元数据。
     pub const fn input_byte_len(self) -> u64 {
         self.input_bytes
     }
 
-    /// Maximum alignment promised for selected encoded unit starts.
+    /// 为选中的已编码单元起点承诺的最大对齐。
     pub const fn input_alignment(self) -> ByteAlignment {
         self.input_alignment
     }
 
-    /// Whether selected encoded unit starts satisfy their promise in this slice.
+    /// 在此切片中，选中的已编码单元起点是否满足承诺的对齐。
     ///
-    /// Scalar reconstruction does not require this property. Direct device paths
-    /// must not substitute this runtime check for file-relative alignment.
+    /// 标量重建不要求此属性。直连设备路径不得用这个运行时检查代替相对文件的对齐。
     pub const fn input_addresses_are_aligned(self) -> bool {
         self.input_addresses_aligned
     }
 
-    /// Actual DATA checksum bytes, including required partition expansion.
+    /// 实际 DATA 校验和字节数，包含必需的分区扩展。
     pub const fn checksum_byte_len(self) -> u64 {
         self.checksum_bytes
     }
 
-    /// Largest tight selected unit, reused during execution; scalar alignment is one.
-    /// A whole-image encoded stream requires whole-image staging with this path.
+    /// 执行期间复用的最大紧凑选中单元；标量对齐为 1。
+    /// 整图编码流配合此路径需要整图暂存。
     pub const fn workspace_requirements(self) -> BufferRequirements {
         self.workspace
     }
 
+    /// 返回预检通过的单元数量。
     pub const fn unit_count(self) -> u64 {
         self.units
     }
 
-    /// Charged preparation and execution work, excluding prior group preparation.
+    /// 计入的准备与执行工作量，不含此前的组准备。
     pub const fn work(self) -> u64 {
         self.work
     }
 
-    /// Reconstructs the requested samples after validating both caller buffers.
+    /// 校验两个调用方缓冲区后重建被请求的采样。
     ///
-    /// Binding errors leave output and workspace unchanged. Successful output
-    /// has zero physical padding; both buffer suffixes are preserved. Immutable
-    /// preflighted input is rechecked/replayed within the planned work bound.
-    /// Samples borrow output; an indexed palette stays borrowed from the source.
+    /// 绑定期错误不会改动输出与工作区。成功的输出没有物理填充；两个缓冲区的尾部都会保留。
+    /// 不可变的已预检输入会在计划的工作量上界内重新检查/重放。
+    /// 采样借用输出；索引调色板仍借用自源数据。
     pub fn decode_into<'output>(
         self,
         output: &'output mut [u8],
@@ -242,7 +240,7 @@ impl<'a> ImageDecodePlan<'a, '_> {
     }
 }
 
-/// Unsupported image execution, exhausted limits, or invalid caller storage.
+/// 不支持的图像执行方式、耗尽的限值或无效的调用方存储。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum DecodeError {

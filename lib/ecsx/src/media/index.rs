@@ -6,12 +6,13 @@ use crate::wire::{read_u16_le, read_u32_le, write_u16_le, write_u32_le};
 #[cfg(test)]
 mod aligned_tests;
 
+/// 用给定字节数构造对齐值，构造失败时 panic。
 #[cfg(test)]
 fn alignment(bytes: u32) -> ByteAlignment {
     ByteAlignment::new(bytes).unwrap()
 }
 
-/// Number of units between stored length-table checkpoints.
+/// 长度表检查点之间存储的单元数量。
 pub const UNIT_CHECKPOINT_INTERVAL: usize = 64;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -35,12 +36,14 @@ enum LengthWidth {
     U32,
 }
 impl LengthWidth {
+    /// 返回单个长度字段的字节宽度。
     fn bytes(self) -> usize {
         match self {
             Self::U16 => 2,
             Self::U32 => 4,
         }
     }
+    /// 从字节表读取指定序号的长度。
     fn read(self, bytes: &[u8], index: usize) -> u32 {
         match self {
             Self::U16 => u32::from(read_u16_le(bytes, index * 2).expect("complete unit length")),
@@ -49,10 +52,10 @@ impl LengthWidth {
     }
 }
 
-/// Validated DATA-relative byte ranges without per-unit geometry or allocation.
+/// 已校验的 DATA 相对字节范围，无需逐单元几何或额外分配。
 ///
-/// This index describes storage, not decoder independence. Groups and profiles
-/// validate count, total coverage, geometry, references, and empty-unit policy.
+/// 该索引描述存储，不代表解码器独立性。分组与配置负责校验数量、总覆盖、
+/// 几何、引用与空单元策略。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct UnitIndex<'a> {
     storage: Storage<'a>,
@@ -62,8 +65,8 @@ pub struct UnitIndex<'a> {
 }
 
 impl<'a> UnitIndex<'a> {
-    /// Derives equal-size ranges without storing any index bytes.
-    /// Alignment pads starts between units, never the final unit's end.
+    /// 推导等长范围，不存储任何索引字节。
+    /// 对齐只在单元之间填充起始偏移，绝不填充最后一个单元的结束位置。
     pub fn fixed(
         count: u32,
         unit_bytes: u32,
@@ -94,7 +97,7 @@ impl<'a> UnitIndex<'a> {
         })
     }
 
-    /// Borrows canonical DATA-relative ranges.
+    /// 借用规范的 DATA 相对范围。
     pub fn ranges(
         ranges: &'a [Range<u32>],
         alignment: ByteAlignment,
@@ -127,8 +130,8 @@ impl<'a> UnitIndex<'a> {
         })
     }
 
-    /// Borrows little-endian u32 offsets, including the final range end.
-    /// The first offset must be zero; subsequent offsets must be monotone.
+    /// 借用小端 `u32` 偏移表，包含最终的范围内结束位置。
+    /// 首个偏移必须为零；后续偏移必须单调递增。
     pub(crate) fn offsets(bytes: &'a [u8]) -> Result<Self, UnitIndexError> {
         u32::try_from(bytes.len()).map_err(|_| UnitIndexError::SizeOverflow)?;
         if bytes.len() < 4 || !bytes.len().is_multiple_of(4) {
@@ -159,12 +162,11 @@ impl<'a> UnitIndex<'a> {
         })
     }
 
-    /// Borrows u32 checkpoints followed by u16 lengths; count comes from the group.
+    /// 借用 `u32` 检查点及其后的 `u16` 长度；单元数量由分组提供。
     ///
-    /// One checkpoint precedes each block of 64 units. Opening validates every
-    /// checkpoint and the total byte length; random access sums at most 63
-    /// preceding lengths. Sequential iteration reads each length only once.
-    /// Checkpoints are aligned physical starts; lengths exclude all padding.
+    /// 每个包含 64 个单元的块前有一个检查点。打开时校验每个检查点与总字节长度；
+    /// 随机访问最多累加前 63 个长度。顺序迭代中每个长度只读取一次。
+    /// 检查点是已对齐的物理起始偏移；长度不包含任何填充。
     pub(crate) fn lengths16(
         count: u32,
         bytes: &'a [u8],
@@ -173,7 +175,7 @@ impl<'a> UnitIndex<'a> {
         Self::lengths(count, bytes, alignment, LengthWidth::U16)
     }
 
-    /// Borrows u32 checkpoints and u32 lengths with the same 64-unit access bound.
+    /// 借用 `u32` 检查点与 `u32` 长度，同样具有 64 单元的访问上界。
     pub(crate) fn lengths32(
         count: u32,
         bytes: &'a [u8],
@@ -182,6 +184,7 @@ impl<'a> UnitIndex<'a> {
         Self::lengths(count, bytes, alignment, LengthWidth::U32)
     }
 
+    /// 解析并校验检查点与长度编码的表。
     fn lengths(
         count: u32,
         bytes: &'a [u8],
@@ -232,17 +235,20 @@ impl<'a> UnitIndex<'a> {
         })
     }
 
+    /// 返回单元数量。
     pub const fn len(self) -> usize {
         self.count
     }
+    /// 判断单元数量是否为零。
     pub const fn is_empty(self) -> bool {
         self.count == 0
     }
+    /// 返回全部单元覆盖的 DATA 相对字节长度。
     pub const fn byte_len(self) -> u32 {
         self.byte_len
     }
 
-    /// Resolves one ordinal into a DATA-relative range with bounded work.
+    /// 在有界工作量内将单个序号解析为 DATA 相对范围。
     pub fn get(self, index: usize) -> Option<Range<u32>> {
         if index >= self.count {
             return None;
@@ -268,6 +274,7 @@ impl<'a> UnitIndex<'a> {
         Some(start..start + self.unit_len(index))
     }
 
+    /// 返回双向精确长度范围迭代器。
     pub fn iter(self) -> UnitRanges<'a> {
         UnitRanges {
             index: self,
@@ -278,6 +285,7 @@ impl<'a> UnitIndex<'a> {
         }
     }
 
+    /// 返回指定序号的单元字节长度。
     fn unit_len(self, index: usize) -> u32 {
         match self.storage {
             Storage::Fixed { size, .. } => size,
@@ -293,6 +301,7 @@ impl<'a> UnitIndex<'a> {
         }
     }
 
+    /// 将偏移向上对齐到给定位边界，溢出时返回错误。
     pub(crate) fn aligned(offset: u32, alignment: ByteAlignment) -> Result<u32, UnitIndexError> {
         let alignment = alignment.get();
         offset
@@ -301,7 +310,7 @@ impl<'a> UnitIndex<'a> {
     }
 }
 
-/// Exact-size, double-ended iteration with O(1) work per adjacent range.
+/// 精确长度、双向迭代，每步相邻范围处理为 O(1)。
 #[derive(Clone, Debug)]
 pub struct UnitRanges<'a> {
     index: UnitIndex<'a>,
@@ -314,6 +323,7 @@ pub struct UnitRanges<'a> {
 impl Iterator for UnitRanges<'_> {
     type Item = Range<u32>;
 
+    /// 返回下一个范围并按序推进。
     fn next(&mut self) -> Option<Self::Item> {
         if self.front == self.back {
             return None;
@@ -329,6 +339,7 @@ impl Iterator for UnitRanges<'_> {
         Some(start..end)
     }
 
+    /// 跳过 `n` 个范围后返回下一个；越界时耗尽迭代器。
     fn nth(&mut self, n: usize) -> Option<Self::Item> {
         if n >= self.len() {
             self.front = self.back;
@@ -339,20 +350,24 @@ impl Iterator for UnitRanges<'_> {
         self.next()
     }
 
+    /// 返回精确的剩余数量。
     fn size_hint(&self) -> (usize, Option<usize>) {
         (self.len(), Some(self.len()))
     }
 
+    /// 返回剩余范围数量。
     fn count(self) -> usize {
         self.len()
     }
 
+    /// 返回最后一个范围并耗尽迭代器。
     fn last(mut self) -> Option<Self::Item> {
         self.next_back()
     }
 }
 
 impl DoubleEndedIterator for UnitRanges<'_> {
+    /// 返回前一个范围并逆向推进。
     fn next_back(&mut self) -> Option<Self::Item> {
         if self.front == self.back {
             return None;
@@ -368,6 +383,7 @@ impl DoubleEndedIterator for UnitRanges<'_> {
         Some(self.back_offset..self.back_offset + len)
     }
 
+    /// 从尾部跳过 `n` 个范围后返回下一个；越界时耗尽迭代器。
     fn nth_back(&mut self, n: usize) -> Option<Self::Item> {
         if n >= self.len() {
             self.front = self.back;
@@ -381,24 +397,26 @@ impl DoubleEndedIterator for UnitRanges<'_> {
 }
 
 impl ExactSizeIterator for UnitRanges<'_> {
+    /// 返回剩余范围数量。
     fn len(&self) -> usize {
         self.back - self.front
     }
 }
 impl FusedIterator for UnitRanges<'_> {}
 
-/// Explicit wire representation for a variable-size unit index.
+/// 可变长单元索引的显式线格式表示。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum UnitIndexEncoding {
-    /// Adjacent u32 offsets, including the final end; no inter-unit gaps.
+    /// 相邻的 `u32` 偏移，包含最终结束位置；单元之间无间隙。
     Offsets,
-    /// A physical-start checkpoint per 64 units, followed by u16 coded lengths.
+    /// 每 64 个单元一个物理起始检查点，后接 `u16` 编码长度。
     Lengths16,
-    /// A physical-start checkpoint per 64 units, followed by u32 coded lengths.
+    /// 每 64 个单元一个物理起始检查点，后接 `u32` 编码长度。
     Lengths32,
 }
 
 impl UnitIndexEncoding {
+    /// 计算给定单元数量对应的索引表字节长度。
     pub(crate) fn table_len(self, count: usize) -> Result<usize, UnitIndexError> {
         let size = match self {
             Self::Offsets => count.checked_add(1).and_then(|count| count.checked_mul(4)),
@@ -416,6 +434,7 @@ impl UnitIndexEncoding {
         Ok(size)
     }
 
+    /// 校验长度与对齐并计算编码所需字节数。
     pub(crate) fn encoded_len(
         self,
         lengths: &[u32],
@@ -448,6 +467,7 @@ impl UnitIndexEncoding {
         Ok(needed)
     }
 
+    /// 将单元长度编码到输出缓冲区，返回写入字节数。
     pub(crate) fn encode_into(
         self,
         lengths: &[u32],
@@ -543,6 +563,7 @@ mod tests {
     use alloc::vec;
     use alloc::vec::Vec;
 
+    /// 验证独立的偏移表与检查点表解析出相同的范围。
     #[test]
     fn independent_offsets_and_checkpoints_resolve_identical_ranges() {
         let offsets = [0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 5, 0, 0, 0];
@@ -565,6 +586,7 @@ mod tests {
         }
     }
 
+    /// 验证检查点边界与混合迭代器跳过保持覆盖一致。
     #[test]
     fn checkpoint_boundaries_and_mixed_iterator_skips_preserve_coverage() {
         for count in [0, 1, 63, 64, 65, 127, 128, 129, 4097] {
@@ -621,6 +643,7 @@ mod tests {
         }
     }
 
+    /// 验证定长范围无需索引表并检查算术溢出处理。
     #[test]
     fn fixed_ranges_need_no_table_and_check_arithmetic() {
         let index = UnitIndex::fixed(3, 4, alignment(1)).unwrap();
@@ -645,6 +668,7 @@ mod tests {
         );
     }
 
+    /// 验证畸形偏移与检查点和不一致都会被拒绝。
     #[test]
     fn malformed_offsets_and_checkpoint_sums_are_rejected() {
         assert!(matches!(
@@ -696,6 +720,7 @@ mod tests {
         assert!(UnitIndex::lengths16(u32::MAX, &[], alignment(1)).is_err());
     }
 
+    /// 验证编码器在写入前拒绝扩张与溢出。
     #[test]
     fn encoder_rejects_expansion_and_overflow_before_writing() {
         let mut out = [0xa5; 32];

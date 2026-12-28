@@ -15,10 +15,10 @@ use crate::{
 mod iter;
 pub use iter::RepresentationIter;
 
-/// Borrowed representation records with checked scalar surface references.
+/// 借用的表示记录表，附带已校验的标量表面引用。
 ///
-/// Selection and ordinal access return inline values. Metrics, glyph-map ranges,
-/// storage section references and sample integrity belong to complete face binding.
+/// 选择与按序号访问都返回内联值。度量、字形映射范围、
+/// 存储区段引用与样本完整性仍归完整字体面绑定校验。
 #[derive(Clone, Copy, Debug)]
 pub struct RepresentationTable<'a> {
     records: &'a [u8],
@@ -27,10 +27,12 @@ pub struct RepresentationTable<'a> {
 }
 
 impl<'a> RepresentationTable<'a> {
+    /// 返回表示记录表的原始字节切片。
     pub(in crate::font) const fn records_bytes(self) -> &'a [u8] {
         self.records
     }
 
+    /// 用已通过校验的各区段切片直接构造表示表，不再重新校验。
     pub(in crate::font) const fn from_validated_parts(
         records: &'a [u8],
         surfaces: &'a [u8],
@@ -43,8 +45,9 @@ impl<'a> RepresentationTable<'a> {
         }
     }
 
-    /// Validates exact bodies, resource bounds and referenced representation facts.
-    /// No decoded metadata array is allocated and no sample bytes are accessed.
+    /// 校验精确区段正文、资源上限与所引用表示的事实。
+    ///
+    /// 不分配解码后的元数据数组，也不访问任何样本字节。
     pub fn open(
         records: &'a [u8],
         surfaces: &'a [u8],
@@ -105,31 +108,46 @@ impl<'a> RepresentationTable<'a> {
         Ok(table)
     }
 
+    /// 返回表示记录的数量。
     pub const fn len(self) -> usize {
         self.records.len() / REPRESENTATION_RECORD_LEN
     }
+    /// 判断表示记录表是否为空。
     pub const fn is_empty(self) -> bool {
         self.records.is_empty()
     }
+    /// 返回绑定该表时声明的字形数量。
     pub const fn glyph_count(self) -> usize {
         self.glyph_count
     }
 
+    /// 按记录中的表面序号解析并返回已校验的字形表面记录。
+    ///
+    /// # Panic
+    /// 若序号越界或表面记录无效会 panic；调用前要求记录已通过校验。
     pub(super) fn surface(self, record: RepresentationRecord) -> GlyphSurfaceRecord {
         let offset = usize::from(record.surface_index()) * GLYPH_SURFACE_RECORD_LEN;
         GlyphSurfaceRecord::from_record(&self.surfaces[offset..])
             .expect("validated referenced surface")
     }
 
-    /// Resolves one representation in constant time, independent of source alignment.
+    /// 在常数时间内解析一条表示记录，与源数据对齐无关。
     pub fn get(self, index: usize) -> Option<RepresentationRecord> {
         (index < self.len()).then(|| self.read(index).expect("validated immutable records"))
     }
 
+    /// 返回表示记录的精确长度迭代器。
     pub fn iter(self) -> RepresentationIter<'a> {
         RepresentationIter::new(self)
     }
 
+    /// 按请求的 ppem、偏好与回退策略选择一条表示。
+    ///
+    /// # 参数
+    /// - `request`: 字体表示选择请求
+    ///
+    /// # 返回值
+    /// 匹配到的表示及其索引；无匹配、重复或为空时返回 `FontSelectionError`。
     pub fn select(
         self,
         request: FontRepresentationRequest,
@@ -139,6 +157,13 @@ impl<'a> RepresentationTable<'a> {
         })
     }
 
+    /// 解析指定序号的表示记录，并校验其引用的表面记录与逻辑尺寸。
+    ///
+    /// # 参数
+    /// - `index`: 表示记录序号
+    ///
+    /// # 返回值
+    /// 解析并校验后的 `RepresentationRecord`；表面越界、布局非法或记录无效时返回错误。
     fn read(self, index: usize) -> Result<RepresentationRecord, RepresentationTableError> {
         let offset = index * REPRESENTATION_RECORD_LEN;
         let bytes = &self.records[offset..offset + REPRESENTATION_RECORD_LEN];
@@ -170,7 +195,7 @@ impl<'a> RepresentationTable<'a> {
     }
 }
 
-/// Invalid table bounds, scalar surface binding or representation identity.
+/// 表示表边界非法、标量表面绑定失败或表示身份无效。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum RepresentationTableError {

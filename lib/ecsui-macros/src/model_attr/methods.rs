@@ -10,6 +10,21 @@ pub(super) enum Facade {
     Owned,
 }
 
+/// 为单个模型方法生成转发到句柄或拥有型门面的方法代码。
+///
+/// 将签名中的 `Self` 下沉为原始类型路径，并据可变性与返回类型选择
+/// `update`、`try_update` 或 `read`。
+///
+/// # 参数
+/// - `method`: 原始 `impl` 方法
+/// - `raw`: 用于替换 `Self` 的原始类型路径
+/// - `facade`: 目标门面（注册句柄或拥有型）
+///
+/// # 返回值
+/// 生成的方法词法流
+///
+/// # 错误
+/// 方法缺少接收者，或非接收者参数不是标识符绑定时返回错误
 pub(super) fn method(
     method: &ImplItemFn,
     raw: &TypePath,
@@ -85,12 +100,28 @@ pub(super) fn method(
     })
 }
 
+/// 将类型中的 `Self` 及其关联路径替换为原始类型路径。
+///
+/// # 参数
+/// - `ty`: 原始类型
+/// - `raw`: 替换后的原始类型路径
+///
+/// # 返回值
+/// 下沉后的新类型
 pub(super) fn lower_type(ty: &Type, raw: &TypePath) -> Type {
     let mut ty = ty.clone();
     LowerSelf { raw }.visit_type_mut(&mut ty);
     ty
 }
 
+/// 将泛型参数及其约束中的 `Self` 替换为原始类型路径。
+///
+/// # 参数
+/// - `generics`: 原始泛型声明
+/// - `raw`: 替换后的原始类型路径
+///
+/// # 返回值
+/// 下沉后的新泛型声明
 pub(super) fn lower_generics(generics: &Generics, raw: &TypePath) -> Generics {
     let mut generics = generics.clone();
     LowerSelf { raw }.visit_generics_mut(&mut generics);
@@ -102,6 +133,9 @@ struct LowerSelf<'a> {
 }
 
 impl VisitMut for LowerSelf<'_> {
+    /// 访问并替换类型路径中的 `Self` 前缀。
+    ///
+    /// `Self` 替换为 `raw`，`Self::后缀` 替换为 `<raw>::后缀`。
     fn visit_type_path_mut(&mut self, ty: &mut TypePath) {
         visit_mut::visit_type_path_mut(self, ty);
         if ty.qself.is_some() || !starts_with_self(&ty.path) {
@@ -116,6 +150,9 @@ impl VisitMut for LowerSelf<'_> {
         }
     }
 
+    /// 访问并替换表达式路径中的 `Self` 前缀。
+    ///
+    /// `Self` 替换为 `raw` 并补上泛型 turbofish，`Self::后缀` 替换为 `<raw>::后缀`。
     fn visit_expr_path_mut(&mut self, expression: &mut syn::ExprPath) {
         visit_mut::visit_expr_path_mut(self, expression);
         if expression.qself.is_some() || !starts_with_self(&expression.path) {
@@ -138,6 +175,13 @@ impl VisitMut for LowerSelf<'_> {
     }
 }
 
+/// 判断路径是否以无限定前缀的 `Self` 开头。
+///
+/// # 参数
+/// - `path`: 待检查的路径
+///
+/// # 返回值
+/// 首段标识符为 `Self` 且无前导 `::` 时返回 `true`
 fn starts_with_self(path: &Path) -> bool {
     path.leading_colon.is_none()
         && path
@@ -146,6 +190,13 @@ fn starts_with_self(path: &Path) -> bool {
             .is_some_and(|segment| segment.ident == "Self")
 }
 
+/// 去掉路径的第一段，返回剩余部分。
+///
+/// # 参数
+/// - `path`: 原始路径
+///
+/// # 返回值
+/// 由第二段起组成的新路径
 fn suffix(path: &Path) -> Path {
     Path {
         leading_colon: None,
@@ -159,11 +210,19 @@ mod tests {
     use quote::quote;
     use syn::{FnArg, Generics, ImplItemFn, Pat, Type, TypePath, parse_quote};
 
+    /// 将方法签名渲染为字符串，便于断言比较。
+    ///
+    /// # 参数
+    /// - `method`: 待渲染的方法
+    ///
+    /// # 返回值
+    /// 方法签名的词法流字符串
     fn signature(method: &ImplItemFn) -> String {
         let signature = &method.sig;
         quote!(#signature).to_string()
     }
 
+    /// 验证两种门面都会把 `Self` 与泛型参数下沉为原始类型路径，且不破坏方法泛型 turbofish。
     #[test]
     fn forwards_original_self_types_and_type_generics_through_both_facades() {
         let raw: TypePath = parse_quote!(super::Value<T>);
@@ -198,6 +257,7 @@ mod tests {
         assert_eq!(signature(&authored).matches("Self").count(), 3);
     }
 
+    /// 验证拥有型门面保留可变接收者，且转发时去除参数绑定上的 `mut`、`ref` 与子模式。
     #[test]
     fn owned_mutation_keeps_a_mutable_receiver_and_normalizes_argument_bindings() {
         let raw: TypePath = parse_quote!(Value<T>);
@@ -234,6 +294,7 @@ mod tests {
         }
     }
 
+    /// 验证返回括号包裹的规范 `Result` 的可变方法转发为 `try_update`。
     #[test]
     fn fallible_mutation_uses_the_common_result_classifier() {
         let raw: TypePath = parse_quote!(Value);
@@ -248,6 +309,7 @@ mod tests {
         }
     }
 
+    /// 验证转发调用只显式传递类型与常量泛型参数，不传递生命周期。
     #[test]
     fn explicitly_forwards_type_and_const_generics_but_not_lifetimes() {
         let raw: TypePath = parse_quote!(Value);
@@ -263,6 +325,7 @@ mod tests {
         }
     }
 
+    /// 验证 `lower_type` 递归下沉元组、限定路径、函数指针与常量表达式中的 `Self`。
     #[test]
     fn recursively_lowers_qualified_paths_functions_tuples_and_const_expressions() {
         let raw: TypePath = parse_quote!(super::Value<T>);
@@ -288,6 +351,7 @@ mod tests {
         assert_eq!(quote!(#actual).to_string(), quote!(#expected).to_string());
     }
 
+    /// 验证泛型默认值与约束中的 `Self` 被下沉，且实现泛型不保留默认值。
     #[test]
     fn outer_generics_keep_defaults_and_lower_all_raw_self_constraints() {
         let raw: TypePath = parse_quote!(Value<T>);
@@ -304,6 +368,13 @@ mod tests {
             }
         };
         let actual = lower_generics(&input.generics, &raw);
+        /// 将泛型参数与其 `where` 子句渲染为字符串。
+        ///
+        /// # 参数
+        /// - `generics`: 待渲染的泛型声明
+        ///
+        /// # 返回值
+        /// 泛型声明与约束的词法流字符串
         fn render(generics: &Generics) -> String {
             let where_clause = &generics.where_clause;
             quote!(#generics #where_clause).to_string()

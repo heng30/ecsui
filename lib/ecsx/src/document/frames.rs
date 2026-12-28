@@ -8,7 +8,7 @@ use crate::payload::image::ImagePayloadError;
 use crate::{ChunkFlags, ChunkId, ChunkType, frames::FramesAccessError};
 
 impl<'a> DocumentChunkRef<'a> {
-    /// Returns this chunk as a borrowed FRAMES view.
+    /// 将此分块作为借用的 FRAMES 视图返回。
     pub fn frames(&self) -> Result<FramesView<'a>, FramesAccessError> {
         if self.chunk_type() != ChunkType::FRAMES {
             return Err(FramesAccessError::UnexpectedChunkType {
@@ -23,12 +23,12 @@ impl<'a> DocumentChunkRef<'a> {
 }
 
 impl<'a> Document<'a> {
-    /// Appends a borrowed FRAMES payload without decoding or re-encoding it.
+    /// 追加借用的 FRAMES 负载，不解码也不重新编码。
     pub fn push_frames_view(&mut self, frames: FramesView<'a>) -> Result<ChunkId, EditError> {
         self.push_frames_view_with_flags(frames, ChunkFlags::NONE)
     }
 
-    /// Appends a borrowed FRAMES payload with explicit chunk flags.
+    /// 追加带显式分块标志的借用 FRAMES 负载。
     pub fn push_frames_view_with_flags(
         &mut self,
         frames: FramesView<'a>,
@@ -44,10 +44,9 @@ impl<'a> Document<'a> {
 }
 
 impl Document<'_> {
-    /// Resolves one validated, zero-allocation FRAMES view by stable identity.
+    /// 按稳定身份解析一个经校验、零分配的 FRAMES 视图。
     ///
-    /// The view retains the source file position so declared input alignment
-    /// is checked against the actual chunk placement.
+    /// 该视图保留源文件位置，以便根据实际分块位置校验声明的输入对齐。
     #[cfg(test)]
     pub(super) fn frames(&self, id: ChunkId) -> Result<FramesView<'_>, FramesAccessError> {
         let DocumentState::Chunk(chunks) = &self.state else {
@@ -70,12 +69,12 @@ impl Document<'_> {
             .map_err(Into::into)
     }
 
-    /// Appends one finished FRAMES sequence with no chunk flags.
+    /// 追加一个已完成的 FRAMES 序列，不设置分块标志。
     pub fn push_frames(&mut self, frames: EncodedFrames) -> Result<ChunkId, EditError> {
         self.push_frames_with_flags(frames, ChunkFlags::NONE)
     }
 
-    /// Appends one finished FRAMES sequence with explicit chunk flags.
+    /// 追加一个带显式分块标志的已完成 FRAMES 序列。
     pub fn push_frames_with_flags(
         &mut self,
         frames: EncodedFrames,
@@ -89,7 +88,7 @@ impl Document<'_> {
         })
     }
 
-    /// Replaces one FRAMES sequence without changing chunk identity or flags.
+    /// 替换一个 FRAMES 序列，不改变分块身份或标志。
     pub(super) fn replace_frames(
         &mut self,
         id: ChunkId,
@@ -111,16 +110,26 @@ impl Document<'_> {
     }
 }
 
+/// 校验编码后的 FRAMES 负载，打开视图并验证其数据区。
+///
+/// # 参数
+/// - `payload`: 待校验的 FRAMES 负载字节。
+/// - `limits`: 负载解析与验证的上限配置。
+///
+/// # 返回值
+/// 校验通过返回 `Ok(())`，失败返回 `EditError::InvalidFrames`。
 fn validate_frames(payload: &[u8], limits: &crate::PayloadLimits) -> Result<(), EditError> {
     FramesView::open(payload, limits)
         .and_then(FramesView::validate_data)
         .map_err(EditError::InvalidFrames)
 }
 
+/// 将图像负载解析失败映射为 FRAMES 非连续负载错误。
 fn frames_access_resolution_error(_: ImagePayloadError) -> FramesAccessError {
     FramesAccessError::NonContiguousPayload
 }
 
+/// 将图像负载解析失败映射为 FRAMES 非连续负载编辑错误。
 fn frames_edit_resolution_error(_: ImagePayloadError) -> EditError {
     EditError::NonContiguousPayload {
         chunk_type: ChunkType::FRAMES,
@@ -136,6 +145,17 @@ mod tests {
     use crate::meta::Meta;
     use crate::{PayloadLimits, Reader};
 
+    /// 构造一个含两帧、指定载荷字节与输入对齐的测试用 FRAMES 序列。
+    ///
+    /// # 参数
+    /// - `value`: 第一帧首字节种子，后续字节逐位递增。
+    /// - `input_alignment`: 输入对齐字节数，必须为有效对齐值。
+    ///
+    /// # 返回值
+    /// 返回编码完成的 `EncodedFrames`。
+    ///
+    /// # Panic
+    /// 若序列、表面描述符、编码配置或对齐参数无效则 panic。
     fn encoded(value: u8, input_alignment: u32) -> EncodedFrames {
         let sequence = FrameSequence::new(2, 1_000, 40)
             .unwrap()
@@ -160,6 +180,7 @@ mod tests {
         encoder.finish().unwrap()
     }
 
+    /// 验证类型化插入、访问与替换共用同一分区分块契约。
     #[test]
     fn typed_insert_access_and_replacement_share_the_sectioned_contract() {
         let mut document = Document::new();
@@ -186,6 +207,7 @@ mod tests {
         assert_eq!(document.get(id).unwrap().id(), id);
     }
 
+    /// 验证写出器将按对齐要求的帧数据放在绝对地址上。
     #[test]
     fn writer_places_aligned_frame_data_at_an_absolute_address() {
         let mut document = Document::new();
@@ -210,6 +232,7 @@ mod tests {
         );
     }
 
+    /// 验证类型化访问会拒绝其它分块类型与未知 ID。
     #[test]
     fn typed_access_rejects_other_chunk_types_and_unknown_ids() {
         let mut document = Document::new();

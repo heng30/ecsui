@@ -1,7 +1,10 @@
-//! Built-in components and resources available to dynamic ECS queries.
+//! 可用于动态 ECS 查询的内置组件与资源。
 
+/// 内置组件在线格式 ID 中的高位标记位。
 pub const BUILTIN_COMP_BIT: u16 = 0x8000;
+/// 动态查询最多同时持有的游标数量。
 pub const MAX_QUERY_CURSORS: u8 = 8;
+/// 单个动态查询允许的过滤条件数量上限。
 pub const MAX_QUERY_FILTERS: usize = 16;
 
 #[repr(u8)]
@@ -32,7 +35,7 @@ pub struct BuiltinCompDesc {
 
 macro_rules! ecs_comp_table {
     ($($name:ident => [$($field:literal : $kind:ident : $writable:literal),* $(,)?]),+ $(,)?) => {
-        // Scheduler descriptors store untagged component IDs in a byte.
+        // 调度器描述符用单个字节保存未加内置标记的组件 ID。
         #[repr(u8)]
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         pub enum BuiltinCompId { $($name),+ }
@@ -183,12 +186,12 @@ ecs_res_table! {
     FocusState,
 }
 
-/// Find a built-in component by its declared name.
+/// 按声明名称查找内置组件。
 pub fn ecs_comp_by_name(name: &str) -> Option<&'static BuiltinCompDesc> {
     ecs_comp_by_id(BuiltinCompId::named(name)? as u16)
 }
 
-/// Find a built-in component by its untagged ID.
+/// 按未加内置标记的 ID 查找内置组件。
 pub const fn ecs_comp_by_id(id: u16) -> Option<&'static BuiltinCompDesc> {
     if (id as usize) < BUILTIN_ECS_COMPS.len() {
         Some(&BUILTIN_ECS_COMPS[id as usize])
@@ -197,12 +200,12 @@ pub const fn ecs_comp_by_id(id: u16) -> Option<&'static BuiltinCompDesc> {
     }
 }
 
-/// Find a built-in resource ID by its declared name.
+/// 按声明名称查找内置资源 ID。
 pub fn ecs_res_by_name(name: &str) -> Option<BuiltinResId> {
     BuiltinResId::named(name)
 }
 
-/// Find the declared name of a built-in resource by ID.
+/// 按 ID 查找内置资源的声明名称。
 pub const fn ecs_res_by_id(id: u16) -> Option<&'static str> {
     match BuiltinResId::from_u16(id) {
         Some(resource) => Some(resource.name()),

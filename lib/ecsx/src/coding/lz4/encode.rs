@@ -1,16 +1,26 @@
 use super::{Lz4, Lz4Error};
 use crate::coding::buffer::{BufferError, Emitter};
 
-/// Independent LZ4 encoder borrowing a fixed caller-owned hash table.
+/// 独立的 LZ4 编码器，借用一张由调用方持有的固定大小哈希表。
 ///
-/// Table size controls compression choices, not the block format. Every pass
-/// resets table contents; no allocation, resizing or input retention occurs.
+/// 表大小只影响压缩选择，不影响块格式。每趟编码都会重置表内容；全程不分配、
+/// 不扩容，也不保留输入。
 #[derive(Debug)]
 pub struct Lz4Encoder<'a> {
     table: &'a mut [u32],
     shift: u32,
 }
 impl<'a> Lz4Encoder<'a> {
+    /// 校验并借用哈希表创建编码器。
+    ///
+    /// # 参数
+    /// - `table`: 可变的哈希表工作区，长度须为 `16..=65536` 内的 2 的幂。
+    ///
+    /// # 返回值
+    /// 返回借用该表的 `Lz4Encoder`。
+    ///
+    /// # 错误
+    /// 表长不是 `16..=65536` 内的 2 的幂时返回 `Lz4Error::InvalidWorkspace`。
     pub(super) fn new(table: &'a mut [u32]) -> Result<Self, Lz4Error> {
         if !(16..=65536).contains(&table.len()) || !table.len().is_power_of_two() {
             return Err(Lz4Error::InvalidWorkspace {
@@ -20,20 +30,20 @@ impl<'a> Lz4Encoder<'a> {
         let shift = 32 - table.len().trailing_zeros();
         Ok(Self { table, shift })
     }
-    /// Number of borrowed u32 entries; the workspace never grows.
+    /// 返回借用的 `u32` 项数量；工作区永不增长。
     pub fn table_len(&self) -> usize {
         self.table.len()
     }
-    /// Counts exact bytes using the same parser and emitter as encoding.
+    /// 使用与编码相同的解析器与发射器统计精确字节数。
     pub fn encoded_len(&mut self, input: &[u8]) -> Result<usize, Lz4Error> {
         Lz4.validate_len(input.len())?;
         let mut emitter = Emitter::count();
         self.emit(input, &mut emitter)?;
         Ok(emitter.position)
     }
-    /// Counts before writing; errors preserve output and success preserves its suffix.
+    /// 先统计再写入；出错时保持输出不变，成功时保留输出后缀。
     ///
-    /// Workspace contents are scratch and may change even on insufficient output.
+    /// 工作区内容只是草稿，即使输出不足也可能改变。
     pub fn encode_into(&mut self, input: &[u8], output: &mut [u8]) -> Result<usize, Lz4Error> {
         let len = self.encoded_len(input)?;
         if output.len() < len {
@@ -52,6 +62,14 @@ impl<'a> Lz4Encoder<'a> {
         .expect("validated LZ4 encoding");
         Ok(len)
     }
+    /// 用 4 字节字面量计算哈希表索引。
+    ///
+    /// # 参数
+    /// - `input`: 完整输入数据。
+    /// - `position`: 当前读取位置，其后必须有至少 4 个字节。
+    ///
+    /// # 返回值
+    /// 返回落在当前哈希表范围内的索引。
     fn hash(&self, input: &[u8], position: usize) -> usize {
         let word = u32::from_le_bytes(
             input[position..position + 4]
@@ -60,6 +78,14 @@ impl<'a> Lz4Encoder<'a> {
         );
         (word.wrapping_mul(2654435761) >> self.shift) as usize
     }
+    /// 重置哈希表并扫描输入，发射由字面量与匹配组成的序列。
+    ///
+    /// # 参数
+    /// - `input`: 待编码的原始字节。
+    /// - `emitter`: 目标字节发射器。
+    ///
+    /// # 错误
+    /// 发射器写入失败时返回 `BufferError`。
     fn emit(&mut self, input: &[u8], emitter: &mut Emitter<'_>) -> Result<(), BufferError> {
         self.table.fill(0);
         let mut anchor = 0;
@@ -107,6 +133,15 @@ impl<'a> Lz4Encoder<'a> {
         }
         Self::sequence(emitter, &input[anchor..], None)
     }
+    /// 发射一个 LZ4 序列的控制字节、扩展长度、字面量与可选的匹配偏移。
+    ///
+    /// # 参数
+    /// - `emitter`: 目标字节发射器。
+    /// - `literals`: 要发射的字面量切片。
+    /// - `matched`: 可选的 `(偏移, 总匹配长度)` 匹配信息。
+    ///
+    /// # 错误
+    /// 发射器写入失败时返回 `BufferError`。
     fn sequence(
         emitter: &mut Emitter<'_>,
         literals: &[u8],
@@ -122,6 +157,14 @@ impl<'a> Lz4Encoder<'a> {
         }
         Ok(())
     }
+    /// 当长度至少为 15 时，发射溢出所需的额外长度字节。
+    ///
+    /// # 参数
+    /// - `emitter`: 目标字节发射器。
+    /// - `len`: 待编码的长度值。
+    ///
+    /// # 错误
+    /// 发射器写入失败时返回 `BufferError`。
     fn length(emitter: &mut Emitter<'_>, len: usize) -> Result<(), BufferError> {
         if let Some(mut remaining) = len.checked_sub(15) {
             while remaining >= 255 {

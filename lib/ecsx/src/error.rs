@@ -22,7 +22,7 @@ use crate::payload::image::ImagePayloadError;
 use crate::reader::PayloadValidationError;
 use crate::scene::{VectorEncodeError, VectorReadError};
 
-/// Failures while opening or structurally inspecting MIRX bytes.
+/// 打开或结构检查 MIRX 字节时的失败原因。
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum ReadError {
@@ -94,12 +94,13 @@ pub enum ReadError {
 }
 
 impl From<InvalidChunkType> for ReadError {
+    /// 将无效的 `ChunkType` 解析错误映射为 `ReadError::InvalidChunkType`。
     fn from(_: InvalidChunkType) -> Self {
         Self::InvalidChunkType
     }
 }
 
-/// Failures while constructing an editable document.
+/// 构建可编辑文档时的失败原因。
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum DocumentError {
@@ -108,30 +109,31 @@ pub enum DocumentError {
 }
 
 impl From<ReadError> for DocumentError {
+    /// 将读取错误包装为 `DocumentError::Read`。
     fn from(value: ReadError) -> Self {
         Self::Read(value)
     }
 }
 
-/// Failures from an in-memory document mutation.
+/// 内存中文档修改失败的原因。
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum EditError {
-    /// The source retains bytes after its logical MIRX boundary.
+    /// 源数据在其逻辑 MIRX 边界之后仍保留有字节。
     PreservedTrailingBytesReadOnly,
     InvalidChunkId,
     InvalidChunkType,
     ChunkLayoutRequired,
     FlatLayoutRequired,
-    /// The current CHUNK state cannot be represented as one lossless FLAT image.
+    /// 当前 CHUNK 状态无法无损地表示为一个 FLAT 图像。
     NotRepresentableAsFlat,
-    /// The edit would place another same-typed node before the primary node.
+    /// 该修改会把另一个同类型节点放到主节点之前。
     WouldShadowPrimary,
-    /// The selected payload cannot provide primary display hints mechanically.
+    /// 所选负载无法自动给出主显示提示。
     PrimaryHintsRequired {
         chunk_type: ChunkType,
     },
-    /// Explicit primary hints do not match the selected payload contract.
+    /// 显式设置的主显示提示与所选负载的契约不匹配。
     InvalidPrimaryHints {
         chunk_type: ChunkType,
     },
@@ -158,25 +160,26 @@ pub enum EditError {
     },
 }
 
-/// Failures while resolving and decoding a FONT node from a document.
+/// 从文档中解析并解码 FONT 节点时的失败原因。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum FontAccessError {
-    /// Stable chunk identities are available only in CHUNK layout.
+    /// 稳定的分块标识只在 CHUNK 布局中可用。
     ChunkLayoutRequired,
-    /// The identity does not name a live chunk in this document session.
+    /// 该标识未指向当前文档会话中的存活分块。
     InvalidChunkId,
-    /// The selected chunk is not a FONT node.
+    /// 所选分块不是 FONT 节点。
     UnexpectedChunkType { actual: ChunkType },
-    /// The selected raw node has no contiguous FONT payload representation.
+    /// 所选原始节点没有连续的 FONT 负载表示。
     NonContiguousPayload,
-    /// The selected FONT payload violates its typed contract.
+    /// 所选 FONT 负载违反了其类型化契约。
     InvalidPayload(FontError),
-    /// Owned metric or atlas-data storage could not be reserved.
+    /// 无法为拥有的度量或图集数据存储预留内存。
     AllocationFailed,
 }
 
 impl From<FontError> for FontAccessError {
+    /// 将 `FontError` 映射为访问错误，分配失败单独保留。
     fn from(value: FontError) -> Self {
         match value {
             FontError::AllocationFailed => Self::AllocationFailed,
@@ -185,31 +188,34 @@ impl From<FontError> for FontAccessError {
     }
 }
 
-/// Failures while opening a MIRX container and decoding its FONT chunk.
+/// 打开 MIRX 容器并解码其 FONT 分块时的失败原因。
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum FontLoadError {
-    /// Opening or structurally validating the MIRX container failed.
+    /// 打开或结构校验 MIRX 容器失败。
     Container(ReadError),
-    /// The MIRX container contains no FONT chunk.
+    /// MIRX 容器中不包含 FONT 分块。
     MissingFont,
-    /// Decoding the selected FONT payload failed.
+    /// 解码所选 FONT 负载失败。
     InvalidFont(FontError),
 }
 
 impl From<ReadError> for FontLoadError {
+    /// 将容器读取错误包装为 `FontLoadError::Container`。
     fn from(value: ReadError) -> Self {
         Self::Container(value)
     }
 }
 
 impl From<FontError> for FontLoadError {
+    /// 将字体解码错误包装为 `FontLoadError::InvalidFont`。
     fn from(value: FontError) -> Self {
         Self::InvalidFont(value)
     }
 }
 
 impl core::fmt::Display for FontLoadError {
+    /// 以可读文本写出该容器字体加载错误。
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::Container(err) => write!(f, "invalid MIRX container: {err:?}"),
@@ -221,31 +227,34 @@ impl core::fmt::Display for FontLoadError {
 
 impl core::error::Error for FontLoadError {}
 
-/// Failures while opening a MIRX container and decoding its VECTOR chunk.
+/// 打开 MIRX 容器并解码其 VECTOR 分块时的失败原因。
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum VectorLoadError {
-    /// Opening or structurally validating the MIRX container failed.
+    /// 打开或结构校验 MIRX 容器失败。
     Container(ReadError),
-    /// The MIRX container contains no VECTOR chunk.
+    /// MIRX 容器中不包含 VECTOR 分块。
     MissingVector,
-    /// Decoding the selected VECTOR payload failed.
+    /// 解码所选 VECTOR 负载失败。
     InvalidVector(VectorReadError),
 }
 
 impl From<ReadError> for VectorLoadError {
+    /// 将容器读取错误包装为 `VectorLoadError::Container`。
     fn from(value: ReadError) -> Self {
         Self::Container(value)
     }
 }
 
 impl From<VectorReadError> for VectorLoadError {
+    /// 将矢量解码错误包装为 `VectorLoadError::InvalidVector`。
     fn from(value: VectorReadError) -> Self {
         Self::InvalidVector(value)
     }
 }
 
 impl core::fmt::Display for VectorLoadError {
+    /// 以可读文本写出该容器矢量加载错误。
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::Container(err) => write!(f, "invalid MIRX container: {err:?}"),
@@ -257,91 +266,95 @@ impl core::fmt::Display for VectorLoadError {
 
 impl core::error::Error for VectorLoadError {}
 
-/// Failures while resolving and decoding a VECTOR node from a document.
+/// 从文档中解析并解码 VECTOR 节点时的失败原因。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum VectorAccessError {
-    /// Stable chunk identities are available only in CHUNK layout.
+    /// 稳定的分块标识只在 CHUNK 布局中可用。
     ChunkLayoutRequired,
-    /// The identity does not name a live chunk in this document session.
+    /// 该标识未指向当前文档会话中的存活分块。
     InvalidChunkId,
-    /// The selected chunk is not a VECTOR node.
+    /// 所选分块不是 VECTOR 节点。
     UnexpectedChunkType { actual: ChunkType },
-    /// The selected raw node has no contiguous VECTOR payload representation.
+    /// 所选原始节点没有连续的 VECTOR 负载表示。
     NonContiguousPayload,
-    /// The selected VECTOR payload violates its typed contract.
+    /// 所选 VECTOR 负载违反了其类型化契约。
     InvalidPayload(VectorReadError),
-    /// Owned scene storage could not be reserved.
+    /// 无法为拥有的场景存储预留内存。
     AllocationFailed,
 }
 
-/// Failures while resolving and validating a META node from a document.
+/// 从文档中解析并校验 META 节点时的失败原因。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum MetaAccessError {
-    /// Stable chunk identities are available only in CHUNK layout.
+    /// 稳定的分块标识只在 CHUNK 布局中可用。
     ChunkLayoutRequired,
-    /// The identity does not name a live chunk in this document session.
+    /// 该标识未指向当前文档会话中的存活分块。
     InvalidChunkId,
-    /// The selected chunk is not a META node.
+    /// 所选分块不是 META 节点。
     UnexpectedChunkType { actual: ChunkType },
-    /// The selected raw node has no contiguous META payload representation.
+    /// 所选原始节点没有连续的 META 负载表示。
     NonContiguousPayload,
-    /// The selected META payload violates its typed contract.
+    /// 所选 META 负载违反了其类型化契约。
     InvalidPayload(MetaDecodeError),
 }
 
 impl From<MetaDecodeError> for MetaAccessError {
+    /// 将元数据解码错误包装为 `MetaAccessError::InvalidPayload`。
     fn from(value: MetaDecodeError) -> Self {
         Self::InvalidPayload(value)
     }
 }
 
-/// Failures while resolving and validating a PALETTE node from a document.
+/// 从文档中解析并校验 PALETTE 节点时的失败原因。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum PaletteAccessError {
-    /// Stable chunk identities are available only in CHUNK layout.
+    /// 稳定的分块标识只在 CHUNK 布局中可用。
     ChunkLayoutRequired,
-    /// The identity does not name a live chunk in this document session.
+    /// 该标识未指向当前文档会话中的存活分块。
     InvalidChunkId,
-    /// The selected chunk is not a PALETTE node.
+    /// 所选分块不是 PALETTE 节点。
     UnexpectedChunkType { actual: ChunkType },
-    /// The selected raw node has no contiguous PALETTE payload representation.
+    /// 所选原始节点没有连续的 PALETTE 负载表示。
     NonContiguousPayload,
-    /// The selected PALETTE payload violates its typed contract.
+    /// 所选 PALETTE 负载违反了其类型化契约。
     InvalidPayload(PaletteDecodeError),
 }
 
 impl From<PaletteDecodeError> for PaletteAccessError {
+    /// 将调色板解码错误包装为 `PaletteAccessError::InvalidPayload`。
     fn from(value: PaletteDecodeError) -> Self {
         Self::InvalidPayload(value)
     }
 }
 
-/// Failures while resolving and validating a FRAMES node from a document.
+/// 从文档中解析并校验 FRAMES 节点时的失败原因。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum FramesAccessError {
-    /// Stable chunk identities are available only in CHUNK layout.
+    /// 稳定的分块标识只在 CHUNK 布局中可用。
     ChunkLayoutRequired,
-    /// The identity does not name a live chunk in this document session.
+    /// 该标识未指向当前文档会话中的存活分块。
     InvalidChunkId,
-    /// The selected chunk is not a FRAMES node.
+    /// 所选分块不是 FRAMES 节点。
     UnexpectedChunkType { actual: ChunkType },
-    /// The selected raw node has no contiguous FRAMES payload representation.
+    /// 所选原始节点没有连续的 FRAMES 负载表示。
     NonContiguousPayload,
-    /// The selected FRAMES payload violates its typed contract.
+    /// 所选 FRAMES 负载违反了其类型化契约。
     InvalidPayload(FramesError),
 }
 
 impl From<FramesError> for FramesAccessError {
+    /// 将帧序列错误包装为 `FramesAccessError::InvalidPayload`。
     fn from(value: FramesError) -> Self {
         Self::InvalidPayload(value)
     }
 }
 
 impl From<VectorReadError> for VectorAccessError {
+    /// 将 `VectorReadError` 映射为访问错误，分配失败单独保留。
     fn from(value: VectorReadError) -> Self {
         match value {
             VectorReadError::AllocationFailed => Self::AllocationFailed,
@@ -350,59 +363,60 @@ impl From<VectorReadError> for VectorAccessError {
     }
 }
 
-/// Failures while resolving and decoding an IMAGE node from a document.
+/// 从文档中解析并解码 IMAGE 节点时的失败原因。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum ImageAccessError {
-    /// Stable chunk identities are available only in CHUNK layout.
+    /// 稳定的分块标识只在 CHUNK 布局中可用。
     ChunkLayoutRequired,
-    /// The identity does not name a live chunk in this document session.
+    /// 该标识未指向当前文档会话中的存活分块。
     InvalidChunkId,
-    /// The selected chunk is not an IMAGE node.
+    /// 所选分块不是 IMAGE 节点。
     UnexpectedChunkType { actual: ChunkType },
-    /// The selected IMAGE payload violates its typed contract.
+    /// 所选 IMAGE 负载违反了其类型化契约。
     InvalidPayload(ImagePayloadError),
 }
 
 impl From<ImagePayloadError> for ImageAccessError {
+    /// 将图像负载错误包装为 `ImageAccessError::InvalidPayload`。
     fn from(value: ImagePayloadError) -> Self {
         Self::InvalidPayload(value)
     }
 }
 
-/// Failures while planning or emitting MIRX bytes.
+/// 规划或写出 MIRX 字节时的失败原因。
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum EncodeError {
-    /// The source retains bytes after its logical MIRX boundary.
+    /// 源数据在其逻辑 MIRX 边界之后仍保留有字节。
     PreservedTrailingBytesReadOnly,
-    /// The selected output layout cannot represent the document without loss.
+    /// 所选输出布局无法无损地表示该文档。
     NotRepresentableAsFlat,
-    /// The document contains more table records than the CHUNK wire field can hold.
+    /// 文档的分块表记录数超过 CHUNK 线格式字段的容量。
     TooManyChunks {
         count: usize,
     },
-    /// The selected primary payload has no serializable display hints.
+    /// 所选主负载没有可序列化的显示提示。
     PrimaryHintsRequired {
         chunk_type: ChunkType,
     },
-    /// A raw payload has not been declared safe to move during rewrite.
+    /// 原始负载尚未声明在重写时允许移动。
     RelocationAssumptionRequired {
         index: u16,
         chunk_type: ChunkType,
     },
-    /// A critical raw payload has not been declared semantically understood.
+    /// 关键原始负载尚未声明其语义已被理解。
     CriticalAssumptionRequired {
         index: u16,
         chunk_type: ChunkType,
     },
-    /// Reserved MIRX 1.0 flag bits lack an explicit preservation decision.
+    /// 保留的 MIRX 1.0 标志位缺少显式的保留决策。
     ReservedFlagBits {
         index: u16,
         chunk_type: ChunkType,
         bits: u16,
     },
-    /// A structured payload representation violates its own encoded contract.
+    /// 结构化负载表示违反了自身的编码契约。
     InvalidPayload {
         chunk_type: ChunkType,
     },

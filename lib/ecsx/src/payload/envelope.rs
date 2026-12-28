@@ -1,6 +1,8 @@
 use crate::crc32;
 
+/// 当前支持的封装版本号。
 pub(crate) const VERSION: u8 = 1;
+/// 末尾 CRC32 尾部的字节长度。
 pub(crate) const CRC_TRAILER_LEN: usize = 4;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -23,6 +25,14 @@ pub(crate) struct Envelope<'a> {
 pub(crate) struct ExactEnvelope<'a>(Envelope<'a>);
 
 impl<'a> Envelope<'a> {
+    /// 解析版本 1 封装，检查版本、最小覆盖长度和 CRC 尾部边界。
+    ///
+    /// # 参数
+    /// - `payload`: 完整封装字节，包含末尾 CRC32 尾部。
+    /// - `minimum_covered_len`: 类型要求的最小覆盖区长度，至少按 1 字节处理。
+    ///
+    /// # 错误
+    /// 长度不足以读出头部或满足最小长度时返回 `EnvelopeError::Truncated`；版本不为 `VERSION` 时返回 `EnvelopeError::UnsupportedVersion`；计算负载长度溢出时返回 `EnvelopeError::SizeOverflow`。
     pub(crate) fn open_v1(
         payload: &'a [u8],
         minimum_covered_len: usize,
@@ -56,14 +66,23 @@ impl<'a> Envelope<'a> {
         })
     }
 
+    /// 返回包含版本字节但不包含 CRC 尾部的覆盖区字节。
     pub(crate) const fn covered(self) -> &'a [u8] {
         self.covered
     }
 
+    /// 返回跳过版本字节后的封装正文。
     pub(crate) fn body(self) -> &'a [u8] {
         &self.covered[1..]
     }
 
+    /// 校验覆盖区长度与尾部拼成的整体负载长度符合预期。
+    ///
+    /// # 参数
+    /// - `expected_covered_len`: 预期覆盖区字节数，不含 CRC 尾部。
+    ///
+    /// # 错误
+    /// 预期长度计算溢出时返回 `EnvelopeError::SizeOverflow`；实际负载长度不等于预期值时返回 `EnvelopeError::PayloadLengthMismatch`。
     pub(crate) fn validate_exact_end(
         self,
         expected_covered_len: usize,
@@ -80,14 +99,20 @@ impl<'a> Envelope<'a> {
 }
 
 impl<'a> ExactEnvelope<'a> {
+    /// 返回包含版本字节但不包含 CRC 尾部的覆盖区字节。
     pub(crate) const fn covered(self) -> &'a [u8] {
         self.0.covered
     }
 
+    /// 返回跳过版本字节后的封装正文。
     pub(crate) fn body(self) -> &'a [u8] {
         &self.0.covered[1..]
     }
 
+    /// 重新计算覆盖区 CRC32 并与存储的尾部值比较。
+    ///
+    /// # 错误
+    /// 计算值与存储值不一致时返回 `EnvelopeError::CrcMismatch`。
     pub(crate) fn validate_crc(self) -> Result<(), EnvelopeError> {
         let actual = crc32::compute(self.0.covered);
         if self.0.stored_crc != actual {
@@ -100,6 +125,10 @@ impl<'a> ExactEnvelope<'a> {
     }
 }
 
+/// 计算覆盖区长度加上 CRC 尾部后的整体负载长度并确保其可放入 `u32`。
+///
+/// # 错误
+/// 长度溢出或超过 `u32::MAX` 时返回 `EnvelopeError::SizeOverflow`。
 pub(crate) fn checked_payload_len(covered_len: usize) -> Result<usize, EnvelopeError> {
     let payload_len = covered_len
         .checked_add(CRC_TRAILER_LEN)
@@ -108,6 +137,7 @@ pub(crate) fn checked_payload_len(covered_len: usize) -> Result<usize, EnvelopeE
     Ok(payload_len)
 }
 
+/// 计算覆盖区的 CRC32 并以小端字节写入调用方的尾部缓冲区。
 pub(crate) fn write_crc_trailer(covered: &[u8], trailer: &mut [u8; CRC_TRAILER_LEN]) {
     *trailer = crc32::compute(covered).to_le_bytes();
 }
@@ -119,14 +149,17 @@ mod tests {
 
     use super::*;
 
+    /// 最小版本 1 封装的固定测试样本（版本字节加 CRC32 尾部）。
     const MINIMUM_GOLDEN: [u8; 5] = [0x01, 0x1b, 0xdf, 0x05, 0xa5];
 
+    /// 为给定覆盖区追加其 CRC32 尾部，构造完整封装负载。
     fn payload_from_covered(covered: &[u8]) -> Vec<u8> {
         let mut payload = covered.to_vec();
         payload.extend_from_slice(&crc32::compute(covered).to_le_bytes());
         payload
     }
 
+    /// 验证最小黄金样例能被打开并封入一致的 CRC 尾部。
     #[test]
     fn independent_minimum_golden_opens_and_seals() {
         let envelope = Envelope::open_v1(&MINIMUM_GOLDEN, 1).unwrap();
@@ -143,6 +176,7 @@ mod tests {
         assert_eq!(trailer, MINIMUM_GOLDEN[1..]);
     }
 
+    /// 验证先检查类型要求的最小覆盖长度再安全切分 CRC 尾部。
     #[test]
     fn type_minimum_is_checked_before_a_safe_split() {
         const MINIMUM_COVERED_LEN: usize = 8;
@@ -166,6 +200,7 @@ mod tests {
         assert!(Envelope::open_v1(&MINIMUM_GOLDEN, 0).is_ok());
     }
 
+    /// 验证版本错误的判定优先于类型最小长度。
     #[test]
     fn version_error_priority_is_independent_of_type_minimum() {
         assert_eq!(
@@ -185,6 +220,7 @@ mod tests {
         );
     }
 
+    /// 验证 CRC 校验需显式调用并覆盖完整前缀，能检测头部和正文任意位翻转。
     #[test]
     fn crc_validation_is_explicit_and_covers_the_complete_prefix() {
         let payload = payload_from_covered(&[VERSION, 0x10, 0x20, 0x30]);
@@ -231,6 +267,7 @@ mod tests {
         ));
     }
 
+    /// 验证 CRC 不匹配错误同时报告存储值与计算值。
     #[test]
     fn crc_mismatch_reports_stored_and_computed_values() {
         let payload = payload_from_covered(&[VERSION, 0x10, 0x20]);
@@ -255,6 +292,7 @@ mod tests {
         );
     }
 
+    /// 验证精确长度校验可独立于 CRC 校验执行。
     #[test]
     fn exact_end_is_independent_from_crc_validation() {
         let payload = payload_from_covered(&[VERSION, 0x10, 0x20]);
@@ -280,6 +318,7 @@ mod tests {
         assert_eq!(exact.validate_crc(), Ok(()));
     }
 
+    /// 验证重新计算出的物理 CRC 不能掩盖语义上的尾部多余字节。
     #[test]
     fn recomputed_physical_crc_does_not_hide_semantic_trailing_bytes() {
         let mut covered = vec![VERSION, 0xaa];
@@ -304,6 +343,7 @@ mod tests {
         );
     }
 
+    /// 验证尾部以小端写入且不越过指定尾部区修改调用方的后续字节。
     #[test]
     fn trailer_write_is_little_endian_and_preserves_caller_suffix() {
         let covered = [
@@ -331,6 +371,7 @@ mod tests {
         );
     }
 
+    /// 验证负载长度检查覆盖线格式 `u32` 边界和 `usize` 溢出。
     #[test]
     fn payload_length_checks_wire_and_usize_boundaries() {
         let largest_covered = u32::MAX as usize - CRC_TRAILER_LEN;

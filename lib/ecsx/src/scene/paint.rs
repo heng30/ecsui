@@ -38,11 +38,12 @@ pub struct GradientStop {
 }
 
 impl GradientStop {
+    /// 判断 `offset` 是否不小于 `previous` 且不超过 `Fixed::ONE`。
     pub(crate) fn offset_follows(previous: Fixed, offset: Fixed) -> bool {
         offset >= previous && offset <= Fixed::ONE
     }
 
-    /// Checks a nonempty stop sequence for ascending offsets within 0..=1.
+    /// 检查非空色标序列的偏移是否在 0..=1 内单调不减。
     pub fn sequence_is_valid(stops: &[Self]) -> bool {
         let mut previous = Fixed::ZERO;
         !stops.is_empty()
@@ -71,6 +72,7 @@ pub enum GradientUnits {
 mod tests {
     use super::*;
 
+    /// 断言色标序列必须非空、偏移单调不减且不超过 1。
     #[test]
     fn stop_sequence_requires_bounded_ascending_offsets() {
         let stop = |offset| GradientStop {

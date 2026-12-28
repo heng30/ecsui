@@ -7,6 +7,13 @@ use ecsx::{
     extension::{Critical, Policy, Relocation, ReservedFlags, SourcePolicy},
 };
 
+/// 把十六进制文本按空白分隔解析为字节序列。
+///
+/// # 参数
+/// - `source`: 以空白分隔的两位十六进制字符串（来自 `.hex` 夹具）。
+///
+/// # 返回值
+/// 返回解析得到的字节向量，顺序与文本一致。
 fn decode_hex(source: &str) -> Vec<u8> {
     source
         .split_ascii_whitespace()
@@ -14,6 +21,7 @@ fn decode_hex(source: &str) -> Vec<u8> {
         .collect()
 }
 
+/// 构造测试用的扩展区段策略：假定可重定位、按推断解释关键语义、拒绝保留标志位。
 const fn relocatable_policy() -> Policy {
     Policy {
         relocation: Relocation::AssumeRelocatable,
@@ -22,6 +30,7 @@ const fn relocatable_policy() -> Policy {
     }
 }
 
+/// 验证 FLAT 夹具既能通过 `Reader` 解析出图像数据，也能通过 `Document` 路径零拷贝完成。
 #[test]
 fn flat_golden_opens_through_reader_and_document_paths() {
     let bytes = decode_hex(include_str!("fixtures/flat-a8-v1.hex"));
@@ -40,6 +49,7 @@ fn flat_golden_opens_through_reader_and_document_paths() {
     assert_eq!(finished.as_ref(), bytes);
 }
 
+/// 验证 CHUNK 夹具保留各 chunk 的负载顺序，并支持在受检重写后调整 chunk 顺序。
 #[test]
 fn chunk_golden_preserves_entries_and_supports_checked_rewrite() {
     let bytes = decode_hex(include_str!("fixtures/chunk-custom-v1.hex"));

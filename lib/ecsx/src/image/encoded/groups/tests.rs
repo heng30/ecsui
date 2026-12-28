@@ -6,6 +6,7 @@ use crate::{
     image::{ColorDescription, GroupPlanes, SampleLayout},
 };
 
+/// 验证原生 `GroupSource` 与线格式输入在索引、对齐、覆盖校验和工作预算扣减上得到相同结果。
 #[test]
 fn native_and_wire_groups_share_coverage_indexes_alignment_and_work() {
     let surface = SurfaceDescriptor::new(
@@ -81,6 +82,7 @@ fn native_and_wire_groups_share_coverage_indexes_alignment_and_work() {
     }
 }
 
+/// 验证原生组记录同样受线格式字段校验和隐式组规则约束，不能绕过检查。
 #[test]
 fn native_records_cannot_bypass_wire_field_validation_or_implicit_rules() {
     let surface = SurfaceDescriptor::new(4, 1, SampleLayout::A8, ColorDescription::NONE).unwrap();

@@ -1,6 +1,6 @@
-//! IMAGE surface vocabulary independent of byte coding.
+//! 与字节编码无关的 IMAGE 表面词汇。
 //!
-//! Logical dimensions remain unchanged when a backend needs padded storage:
+//! 当后端需要带填充的存储时，逻辑尺寸保持不变：
 //!
 //! ```
 //! use ecsx::{types::ByteAlignment, image::{ColorDescription, SampleLayout, SurfaceDescriptor, SurfaceRequirements}};
@@ -22,7 +22,7 @@
 //! assert_eq!(plan.buffer_requirements().base_alignment(), 64);
 //! ```
 //!
-//! Borrowed surfaces can be inspected before serialization:
+//! 借用表面可在序列化前被检查：
 //!
 //! ```
 //! use ecsx::image::{ColorDescription, RawImageAsset, SampleLayout, SurfaceDescriptor};

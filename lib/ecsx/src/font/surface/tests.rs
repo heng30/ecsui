@@ -2,10 +2,14 @@ use super::*;
 use crate::image::{ColorDescription, EncodedImageAsset, RawImageAsset, SurfaceDescriptor};
 use crate::media::{MEDIA_HEADER_LEN, MEDIA_SECTION_LEN};
 
+/// 构造测试用的 `A4`、字形优先、`12x16`、数据区段序号为 `7` 的字形表面记录。
 fn record() -> GlyphSurfaceRecord {
     GlyphSurfaceRecord::new(SampleLayout::A4, GlyphPacking::GlyphMajor, 12, 16, 7).unwrap()
 }
 
+/// 验证记录只有一种规范存储状态，并对齐精确的线格式布局。
+///
+/// 覆盖原始、平面填充、编码、分组及覆盖式修改后的字段编码与截断解析。
 #[test]
 fn records_have_one_canonical_storage_state_and_exact_wire_layout() {
     let raw = record();
@@ -45,6 +49,9 @@ fn records_have_one_canonical_storage_state_and_exact_wire_layout() {
     }
 }
 
+/// 验证原生构造与线格式解析都拒绝冲突的存储状态及保留引用。
+///
+/// 覆盖互斥区段、越界序号、保留位非零与未知打包方式。
 #[test]
 fn native_and_wire_paths_reject_conflicts_and_reserved_references() {
     let raw = record();
@@ -115,6 +122,9 @@ fn native_and_wire_paths_reject_conflicts_and_reserved_references() {
     }
 }
 
+/// 验证逻辑尺寸计算复用共享映射，而不重复样本假设。
+///
+/// 覆盖行数缩放、零尺寸、极大尺寸与 `Atlas2D` 打包。
 #[test]
 fn logical_geometry_uses_shared_maps_without_repeating_sample_assumptions() {
     assert_eq!(record().logical_extent(3).unwrap(), (12, 48));
@@ -144,6 +154,9 @@ fn logical_geometry_uses_shared_maps_without_repeating_sample_assumptions() {
     assert_eq!(GlyphSurfaceRecord::from_record(&bytes).unwrap(), huge);
 }
 
+/// 验证引用的区段只检查精确身份，而不校验区段正文或样本内容。
+///
+/// 覆盖区段类型错误、越界、数据篡改与区段标志非法等情形。
 #[test]
 fn referenced_sections_require_exact_identity_not_body_or_sample_validation() {
     let surface = SurfaceDescriptor::new(1, 1, SampleLayout::A8, ColorDescription::NONE).unwrap();
@@ -177,7 +190,7 @@ fn referenced_sections_require_exact_identity_not_body_or_sample_validation() {
             })
         );
     }
-    // Directory identity does not imply that a coding body is understood.
+    // 目录身份一致不代表能够理解编码正文。
     let coding = crate::media::CodingRecord::new(crate::coding::CodingId::new(0xff00), 0, &[]);
     let bytes = EncodedImageAsset::new(surface, coding, &[17])
         .encode()

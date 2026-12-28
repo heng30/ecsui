@@ -10,28 +10,31 @@ pub use encode::Lz4Encoder;
 #[cfg(test)]
 mod tests;
 
-/// Independent LZ4 blocks with caller-supplied decoded length.
+/// 独立 LZ4 块，解码长度由调用方提供。
 ///
-/// Blocks contain no frame, size prefix, external dictionary, or cross-unit
-/// history. The final sequence contains only literals and uses a zero match
-/// nibble. Blocks with matches retain at least 5 final literals and begin the
-/// last match at least 12 decoded bytes before the end.
+/// 块不包含帧、长度前缀、外部字典或跨单元历史。最后一个序列只包含字面量，
+/// 并使用零匹配半字节。带匹配的块至少保留 5 个结尾字面量，且最后一个匹配
+/// 起始于结束前至少 12 个解码字节处。
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Lz4;
 
 impl Lz4 {
+    /// 创建默认的 LZ4 编解码器。
+    ///
+    /// # 返回值
+    /// 返回 `Lz4` 的无状态实例。
     pub const fn new() -> Self {
         Self
     }
-    /// Suggested hash-table length in u32 entries (4 KiB); callers may vary it.
+    /// 建议的哈希表长度，单位为 `u32` 项（4 KiB）；调用方可自行调整。
     pub const TABLE_LEN: usize = 1024;
 
-    /// Borrows a power-of-two hash table with 16..=65536 u32 entries.
+    /// 借用一张大小为 2 的幂且含 `16..=65536` 个 `u32` 项的哈希表。
     pub fn encoder(self, table: &mut [u32]) -> Result<Lz4Encoder<'_>, Lz4Error> {
         Lz4Encoder::new(table)
     }
 
-    /// Conservative block bound with checked arithmetic and u32 input limits.
+    /// 使用带溢出检查的算术与 `u32` 输入限制计算保守块上界。
     pub fn encoded_bound(self, bytes: usize) -> Result<usize, Lz4Error> {
         self.validate_len(bytes)?;
         bytes
@@ -40,14 +43,35 @@ impl Lz4 {
             .ok_or(Lz4Error::SizeOverflow)
     }
 
+    /// 校验输入长度可容纳于 `u32`。
+    ///
+    /// # 参数
+    /// - `bytes`: 待校验的输入字节数。
+    ///
+    /// # 错误
+    /// 长度超出 `u32::MAX` 时返回 `Lz4Error::InputTooLarge`。
     fn validate_len(self, bytes: usize) -> Result<(), Lz4Error> {
         u32::try_from(bytes)
             .map(|_| ())
             .map_err(|_| Lz4Error::InputTooLarge { bytes })
     }
+    /// 返回该编解码器对应的编码记录。
+    ///
+    /// # 返回值
+    /// 返回编码标识为 `LZ4`、修订号为 1、不带参数的记录。
     pub const fn record(self) -> CodingRecord<'static> {
         CodingRecord::new(CodingId::LZ4, 1, &[])
     }
+    /// 从编码记录恢复 LZ4 配置，并校验编码标识、修订号与参数。
+    ///
+    /// # 参数
+    /// - `record`: 待解析的编码记录。
+    ///
+    /// # 返回值
+    /// 校验通过时返回 `Lz4` 实例。
+    ///
+    /// # 错误
+    /// 编码标识不是 `LZ4`、修订号不是 1 或携带参数时返回 `Lz4Error`。
     pub fn from_record(record: CodingRecord<'_>) -> Result<Self, Lz4Error> {
         if record.id() != CodingId::LZ4 {
             return Err(Lz4Error::UnexpectedCoding(record.id()));
@@ -61,10 +85,10 @@ impl Lz4 {
         Ok(Self)
     }
 
-    /// Checks every sequence and backward reference without allocating history.
+    /// 在不分配历史缓冲区的情况下校验每个序列与反向引用。
     ///
-    /// Successful preflight consumes the complete input and produces exactly
-    /// `decoded_len` bytes. Output capacity is checked separately at execution.
+    /// 成功的预检会消费完整输入并恰好产生 `decoded_len` 字节。输出容量在
+    /// 执行阶段单独检查。
     pub fn plan(self, input: &[u8], decoded_len: usize) -> Result<Lz4DecodePlan<'_>, Lz4Error> {
         let mut cursor = Cursor::new(input);
         let mut remaining = decoded_len;
@@ -110,6 +134,17 @@ struct Sequence<'a> {
     match_: Option<(u16, usize)>,
 }
 impl<'a> Sequence<'a> {
+    /// 从游标读取一个 LZ4 序列，包括字面量与可选的匹配。
+    ///
+    /// # 参数
+    /// - `cursor`: 待读取的输入游标。
+    ///
+    /// # 返回值
+    /// 返回解析得到的序列；块末尾只有字面量时匹配为 `None`。
+    ///
+    /// # 错误
+    /// 输入截断、扩展长度溢出、末尾匹配半字节非零或长度计算溢出时返回
+    /// `Lz4Error`。
     fn read(cursor: &mut Cursor<'a>) -> Result<Self, Lz4Error> {
         let token = cursor.byte()?;
         let literal_len = Self::length(cursor, token >> 4)?;
@@ -129,6 +164,18 @@ impl<'a> Sequence<'a> {
         };
         Ok(Self { literals, match_ })
     }
+    /// 读取以半字节为起点的长度编码，并在半字节为 15 时继续读取扩展字节。
+    ///
+    /// # 参数
+    /// - `cursor`: 待读取的输入游标。
+    /// - `nibble`: 低 4 位或高 4 位的初始长度值。
+    ///
+    /// # 返回值
+    /// 返回完整长度值。
+    ///
+    /// # 错误
+    /// 输入截断时返回 `Lz4Error::Truncated`；长度累加溢出时返回
+    /// `Lz4Error::SizeOverflow`。
     fn length(cursor: &mut Cursor<'_>, nibble: u8) -> Result<usize, Lz4Error> {
         let mut len = usize::from(nibble);
         if nibble == 15 {
@@ -146,23 +193,35 @@ impl<'a> Sequence<'a> {
     }
 }
 
-/// Immutable validated block with no external dictionary or temporary output.
+/// 不可变、已验证的块，不依赖外部字典或临时输出。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Lz4DecodePlan<'a> {
     input: &'a [u8],
     decoded_len: usize,
 }
 impl<'a> Lz4DecodePlan<'a> {
+    /// 返回解码使用的 LZ4 编解码器。
+    ///
+    /// # 返回值
+    /// 返回 `Lz4` 实例。
     pub const fn codec(self) -> Lz4 {
         Lz4
     }
+    /// 返回已验证的输入块切片。
+    ///
+    /// # 返回值
+    /// 返回该计划借用的输入块字节。
     pub const fn input(self) -> &'a [u8] {
         self.input
     }
+    /// 返回解码后的字节数。
+    ///
+    /// # 返回值
+    /// 返回构造计划时提供的目标解码长度。
     pub const fn decoded_len(self) -> usize {
         self.decoded_len
     }
-    /// Decodes into caller memory, preserving the suffix and all bytes on error.
+    /// 解码到调用方内存，保留输出后缀，且出错时不修改任何字节。
     pub fn decode_into(self, output: &mut [u8]) -> Result<usize, Lz4Error> {
         if output.len() < self.decoded_len {
             return Err(Lz4Error::OutputTooSmall {
@@ -187,6 +246,10 @@ impl<'a> Lz4DecodePlan<'a> {
         });
         Ok(self.decoded_len)
     }
+    /// 遍历块中的每个序列及其可选的匹配信息。
+    ///
+    /// # 参数
+    /// - `consume`: 对每个序列的字面量与可选 `(distance, len)` 匹配调用的回调。
     pub(crate) fn for_each_sequence(self, mut consume: impl FnMut(&[u8], Option<(u16, usize)>)) {
         let mut cursor = Cursor::new(self.input);
         while !cursor.is_empty() {
@@ -196,7 +259,7 @@ impl<'a> Lz4DecodePlan<'a> {
     }
 }
 
-/// Invalid LZ4 profile, sequence, decoded length, or caller output capacity.
+/// 无效的 LZ4 配置、序列、解码长度或调用方输出容量。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum Lz4Error {
@@ -214,6 +277,13 @@ pub enum Lz4Error {
     OutputTooSmall { needed: usize, available: usize },
 }
 impl From<BufferError> for Lz4Error {
+    /// 将缓冲区错误转换为 LZ4 错误。
+    ///
+    /// # 参数
+    /// - `error`: 待转换的缓冲区错误。
+    ///
+    /// # 返回值
+    /// 返回对应的 `Lz4Error` 变体。
     fn from(error: BufferError) -> Self {
         match error {
             BufferError::SizeOverflow => Self::SizeOverflow,

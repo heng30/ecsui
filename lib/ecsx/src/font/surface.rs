@@ -5,6 +5,7 @@ use crate::image::{PlaneMemoryRecordError, SampleLayout};
 use crate::media::{MediaPayload, MediaSectionFlags, MediaSectionKind};
 use crate::wire::{read_u16_le, read_u32_le, write_u16_le, write_u32_le};
 
+/// 单条字形表面记录的字节长度。
 pub(in crate::font) const GLYPH_SURFACE_RECORD_LEN: usize = 24;
 
 mod encoded;
@@ -22,10 +23,10 @@ enum Storage {
     },
 }
 
-/// Shared glyph geometry and references into a common media directory.
+/// 共享的字形几何描述，以及对公共媒体目录的引用。
 ///
-/// RAW physical planes and encoded input groups are mutually exclusive.
-/// Sample interpretation, section bodies and DATA integrity require binding.
+/// RAW 物理平面与编码输入分组互斥。
+/// 采样解释、区段内容与 DATA 完整性都需要绑定后才能确定。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GlyphSurfaceRecord {
     layout: SampleLayout,
@@ -37,8 +38,8 @@ pub struct GlyphSurfaceRecord {
 }
 
 impl GlyphSurfaceRecord {
-    /// Creates tight RAW storage. Unknown sample identifiers remain representable.
-    /// Width and height describe one cell or the complete atlas, respectively.
+    /// 创建紧凑的 RAW 存储。未知的采样标识符仍可表示。
+    /// `width` 与 `height` 分别描述单个单元格或完整图集的尺寸。
     pub(in crate::font) fn new(
         layout: SampleLayout,
         packing: GlyphPacking,
@@ -60,7 +61,7 @@ impl GlyphSurfaceRecord {
         })
     }
 
-    /// Attaches one shared RAW allocation record; encoded storage rejects it.
+    /// 附加一条共享的 RAW 分配记录；编码存储会拒绝此操作。
     pub(in crate::font) fn with_planes(
         mut self,
         section: u16,
@@ -73,8 +74,8 @@ impl GlyphSurfaceRecord {
         Ok(self)
     }
 
-    /// Selects encoded storage without a RAW physical allocation record.
-    /// Existing groups retain their references when replacing a coding table.
+    /// 选择编码存储，且不带 RAW 物理分配记录。
+    /// 替换编码表时已有分组保留原引用。
     pub(in crate::font) fn with_codings(
         mut self,
         section: u16,
@@ -95,7 +96,7 @@ impl GlyphSurfaceRecord {
         Ok(self)
     }
 
-    /// Attaches encoded groups together with their optional shared index body.
+    /// 附加编码分组及其可选的共享索引区段。
     pub(in crate::font) fn with_groups(
         mut self,
         section: u16,
@@ -112,22 +113,28 @@ impl GlyphSurfaceRecord {
         Ok(self)
     }
 
+    /// 返回字形表面的采样布局。
     pub const fn sample_layout(self) -> SampleLayout {
         self.layout
     }
+    /// 返回字形映射的排布方式。
     pub const fn packing(self) -> GlyphPacking {
         self.packing
     }
+    /// 返回单个单元格或完整图集的宽度（像素）。
     pub const fn width(self) -> u32 {
         self.width
     }
+    /// 返回单个单元格或完整图集的高度（像素）。
     pub const fn height(self) -> u32 {
         self.height
     }
+    /// 返回 DATA 区段的索引。
     pub(in crate::font) const fn data_section(self) -> u16 {
         self.data
     }
 
+    /// 返回 RAW 平面区段的索引，编码存储时为 `None`。
     pub(in crate::font) const fn planes_section(self) -> Option<u16> {
         match self.storage {
             Storage::Raw { planes } => planes,
@@ -135,6 +142,7 @@ impl GlyphSurfaceRecord {
         }
     }
 
+    /// 返回编码表区段的索引，RAW 存储时为 `None`。
     pub(in crate::font) const fn codings_section(self) -> Option<u16> {
         match self.storage {
             Storage::Raw { .. } => None,
@@ -142,6 +150,7 @@ impl GlyphSurfaceRecord {
         }
     }
 
+    /// 返回编码分组表区段的索引，未设置时为 `None`。
     pub(in crate::font) const fn groups_section(self) -> Option<u16> {
         match self.storage {
             Storage::Encoded {
@@ -152,6 +161,7 @@ impl GlyphSurfaceRecord {
         }
     }
 
+    /// 返回共享单元索引区段的索引，未设置时为 `None`。
     pub(in crate::font) const fn index_section(self) -> Option<u16> {
         match self.storage {
             Storage::Encoded {
@@ -162,8 +172,8 @@ impl GlyphSurfaceRecord {
         }
     }
 
-    /// Derives logical dimensions through the shared checked glyph-map geometry.
-    /// Atlas dimensions do not depend on glyph count.
+    /// 通过共享的已校验字形映射几何推导逻辑尺寸。
+    /// 图集尺寸不依赖于字形数量。
     pub(in crate::font) fn logical_extent(
         self,
         glyph_count: usize,
@@ -178,7 +188,7 @@ impl GlyphSurfaceRecord {
         }
     }
 
-    /// Reads one canonical 24-byte prefix without resolving section references.
+    /// 读取一段规范的 24 字节前缀，不解析区段引用。
     pub(in crate::font) fn from_record(bytes: &[u8]) -> Result<Self, GlyphSurfaceRecordError> {
         if bytes.len() < GLYPH_SURFACE_RECORD_LEN {
             return Err(GlyphSurfaceRecordError::Truncated {
@@ -221,6 +231,7 @@ impl GlyphSurfaceRecord {
         Ok(record)
     }
 
+    /// 将该记录编码为 24 字节线格式记录。
     pub(in crate::font) fn encode_record(self) -> [u8; GLYPH_SURFACE_RECORD_LEN] {
         let mut bytes = [0; GLYPH_SURFACE_RECORD_LEN];
         write_u16_le(&mut bytes, 0, self.layout.raw());
@@ -238,6 +249,13 @@ impl GlyphSurfaceRecord {
         bytes
     }
 
+    /// 校验记录引用的所有区段都存在、类型匹配且带有 `REQUIRED` 标志。
+    ///
+    /// # 参数
+    /// - `media`: 供查找区段的媒体负载
+    ///
+    /// # 错误
+    /// 区段越界、类型不符或标志不为 `REQUIRED` 时返回对应的 `GlyphSurfaceRecordError`。
     pub(crate) fn validate_sections(
         self,
         media: MediaPayload<'_>,
@@ -263,6 +281,14 @@ struct SectionRef {
 }
 
 impl SectionRef {
+    /// 创建区段引用，并拒绝保留索引 `u16::MAX`。
+    ///
+    /// # 参数
+    /// - `index`: 媒体目录中的区段索引
+    /// - `kind`: 期望的区段类型
+    ///
+    /// # 错误
+    /// 索引为 `u16::MAX` 时返回 `GlyphSurfaceRecordError::ReservedSection`。
     fn new(index: u16, kind: MediaSectionKind) -> Result<Self, GlyphSurfaceRecordError> {
         if index == u16::MAX {
             return Err(GlyphSurfaceRecordError::ReservedSection { kind });
@@ -270,6 +296,13 @@ impl SectionRef {
         Ok(Self { index, kind })
     }
 
+    /// 校验该引用指向存在、类型正确且带 `REQUIRED` 标志的区段。
+    ///
+    /// # 参数
+    /// - `media`: 供查找区段的媒体负载
+    ///
+    /// # 错误
+    /// 区段越界、类型不符或标志不为 `REQUIRED` 时返回对应的 `GlyphSurfaceRecordError`。
     fn validate(self, media: MediaPayload<'_>) -> Result<(), GlyphSurfaceRecordError> {
         let section = media
             .get(usize::from(self.index))
@@ -292,7 +325,7 @@ impl SectionRef {
     }
 }
 
-/// Invalid glyph geometry, wire defaults, storage combinations or section references.
+/// 字形几何、线格式默认值、存储组合或区段引用非法。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum GlyphSurfaceRecordError {

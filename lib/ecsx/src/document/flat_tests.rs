@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 use super::*;
 use crate::{ColorFormat, FlatImageInput, ImagePayloadError, Reader, encode_flat};
 
+/// 测试覆盖的全部 16 种颜色格式。
 const ALL_FORMATS: [ColorFormat; 16] = [
     ColorFormat::I1,
     ColorFormat::I2,
@@ -24,12 +25,37 @@ const ALL_FORMATS: [ColorFormat; 16] = [
     ColorFormat::BGRA8888,
 ];
 
+/// 计算指定格式与尺寸下主平面和额外平面的字节长度。
+///
+/// # 参数
+/// - `format`: 图像颜色格式。
+/// - `width`: 图像宽度（像素）。
+/// - `height`: 图像高度（像素）。
+/// - `stride`: 每行步长（字节）。
+///
+/// # 返回值
+/// 返回 `(主平面长度, 额外平面长度)`。
+///
+/// # Panic
+/// 尺寸计算溢出或无法表示为 `usize` 时 panic。
 fn plane_lengths(format: ColorFormat, width: u32, height: u32, stride: u32) -> (usize, usize) {
     let main = usize::try_from(stride.checked_mul(height).unwrap()).unwrap();
     let extra = usize::try_from(format.extra_size(width, height, stride).unwrap()).unwrap();
     (main, extra)
 }
 
+/// 构造一个主/额外平面均以指定字节填充的拥有型测试图像。
+///
+/// # 参数
+/// - `format`: 图像颜色格式。
+/// - `width`: 图像宽度（像素）。
+/// - `height`: 图像高度（像素）。
+/// - `stride`: 每行步长（字节）。
+/// - `main_byte`: 主平面每个字节的填充值。
+/// - `extra_byte`: 额外平面每个字节的填充值。
+///
+/// # 返回值
+/// 返回对应尺寸与格式的拥有型 `ImageAsset`；无需额外平面时不附带额外数据。
 fn owned_asset(
     format: ColorFormat,
     width: u32,
@@ -53,6 +79,16 @@ fn owned_asset(
     }
 }
 
+/// 断言以给定图像创建 FLAT 文档必定失败，并返回其错误。
+///
+/// # 参数
+/// - `image`: 用于尝试创建 FLAT 文档的图像。
+///
+/// # 返回值
+/// 返回 `Document::new_flat` 产生的 `EditError`。
+///
+/// # Panic
+/// 若创建意外成功则 panic。
 fn new_flat_error(image: ImageAsset<'static>) -> EditError {
     match Document::new_flat(image) {
         Ok(_) => panic!("expected invalid FLAT asset"),
@@ -60,6 +96,7 @@ fn new_flat_error(image: ImageAsset<'static>) -> EditError {
     }
 }
 
+/// 验证带填充步长的所有颜色格式都能创建 FLAT 文档、重开并保留精确平面数据。
 #[test]
 fn new_flat_covers_every_color_format_with_padded_stride_and_exact_extra() {
     for format in ALL_FORMATS {
@@ -122,6 +159,7 @@ fn new_flat_covers_every_color_format_with_padded_stride_and_exact_extra() {
     }
 }
 
+/// 验证索引调色板与 RGB565A8 alpha 额外平面的长度计算。
 #[test]
 fn extra_plane_lengths_cover_indexed_palettes_and_rgb565a8_alpha() {
     for (format, expected) in [
@@ -153,6 +191,7 @@ fn extra_plane_lengths_cover_indexed_palettes_and_rgb565a8_alpha() {
     assert_eq!(document.flat_image().unwrap().extra().unwrap().len(), 15);
 }
 
+/// 验证借用、拥有与混合平面在创建 FLAT 文档后保留原指针与容量。
 #[test]
 fn borrowed_owned_and_mixed_planes_retain_pointer_and_capacity() {
     let borrowed_main = vec![0x11; 6];
@@ -205,6 +244,7 @@ fn borrowed_owned_and_mixed_planes_retain_pointer_and_capacity() {
     assert_eq!(extra.as_ptr(), borrowed_extra.as_ptr());
 }
 
+/// 验证替换图像会直接接管拥有型平面而不改变源分配。
 #[test]
 fn replacement_moves_owned_planes_without_changing_the_origin_allocation() {
     let source = encode_flat(&FlatImageInput {
@@ -249,6 +289,7 @@ fn replacement_moves_owned_planes_without_changing_the_origin_allocation() {
     assert_eq!(extra.capacity(), extra_capacity);
 }
 
+/// 验证相同内容的替换会保留源存储且 `finish` 保持空操作语义。
 #[test]
 fn same_content_replacement_preserves_source_storage_and_noop_finish() {
     let pixels = [0x12, 0x34, 0x56, 0x70];
@@ -318,6 +359,7 @@ fn same_content_replacement_preserves_source_storage_and_noop_finish() {
     assert_eq!(finished, source);
 }
 
+/// 验证内容变更的替换仍保持 FLAT，且强制分块输出复用分区分块发射路径。
 #[test]
 fn changed_replacement_stays_flat_and_force_chunk_reuses_segmented_emission() {
     let source = encode_flat(&FlatImageInput {
@@ -383,6 +425,7 @@ fn changed_replacement_stays_flat_and_force_chunk_reuses_segmented_emission() {
     assert_eq!(Reader::open(&finished).unwrap().layout(), Layout::Flat);
 }
 
+/// 验证新建 FLAT 文档的 `finish` 输出拥有型规范字节且可重新打开。
 #[test]
 fn new_flat_finish_emits_owned_canonical_bytes_and_reopens() {
     let main = [0x10, 0x20, 0x30, 0x40];
@@ -406,6 +449,7 @@ fn new_flat_finish_emits_owned_canonical_bytes_and_reopens() {
     assert_eq!(image.extra(), Some(palette.as_slice()));
 }
 
+/// 验证 FLAT 图像校验会报告步长、平面长度与尺寸溢出错误。
 #[test]
 fn flat_asset_validation_reports_stride_plane_and_overflow_errors() {
     assert_eq!(
@@ -469,6 +513,7 @@ fn flat_asset_validation_reports_stride_plane_and_overflow_errors() {
     );
 }
 
+/// 验证空的额外平面会被规范化，且零尺寸图像仍可表示。
 #[test]
 fn empty_extra_is_normalized_and_zero_sized_images_remain_representable() {
     let mut empty = Vec::with_capacity(19);

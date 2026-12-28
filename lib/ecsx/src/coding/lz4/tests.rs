@@ -3,6 +3,10 @@ use alloc::{vec, vec::Vec};
 
 struct Block(Vec<u8>);
 impl Block {
+    /// 向块内追加 LZ4 变长长度前缀，对 `len >= 15` 写出 255 续字节与余数。
+    ///
+    /// # 参数
+    /// - `len`: 要编码的长度值。
     fn length(&mut self, len: usize) {
         if len >= 15 {
             let mut remaining = len - 15;
@@ -13,6 +17,11 @@ impl Block {
             self.0.push(remaining as u8);
         }
     }
+    /// 向块内追加一个 LZ4 序列：字面量、可选匹配与对应的长度前缀。
+    ///
+    /// # 参数
+    /// - `literals`: 本序列的字面量字节切片。
+    /// - `match_`: 可选匹配，含距离（`u16`）与匹配总长度；总长度至少为 4。
     fn sequence(&mut self, literals: &[u8], match_: Option<(u16, usize)>) {
         let len = match_.map_or(0, |(_, len)| len - 4);
         self.0
@@ -26,6 +35,7 @@ impl Block {
     }
 }
 
+/// 验证 LZ4 配置只有一种空参数记录形式，并拒绝其他编码 ID、修订与参数。
 #[test]
 fn profile_has_one_empty_parameter_form_and_no_dictionary() {
     let codec = Lz4::new();
@@ -54,6 +64,7 @@ fn profile_has_one_empty_parameter_form_and_no_dictionary() {
     ));
 }
 
+/// 验证不同字面量长度与重叠匹配的编码计划能精确还原原始字节，且不越界写入。
 #[test]
 fn literal_lengths_and_overlapping_matches_preserve_exact_bytes() {
     let codec = Lz4::new();
@@ -93,6 +104,7 @@ fn literal_lengths_and_overlapping_matches_preserve_exact_bytes() {
     }
 }
 
+/// 验证块结束限制与输出容量无关，并检查末尾条件、空输入与截断错误。
 #[test]
 fn block_end_limits_are_independent_of_output_capacity() {
     let codec = Lz4::new();
@@ -118,6 +130,7 @@ fn block_end_limits_are_independent_of_output_capacity() {
     ));
 }
 
+/// 验证截断、计数与容量错误在写入输出前被检查，失败时输出保持不变。
 #[test]
 fn truncation_counts_and_capacity_are_checked_before_output_writes() {
     let codec = Lz4::new();
@@ -153,6 +166,7 @@ fn truncation_counts_and_capacity_are_checked_before_output_writes() {
     assert_eq!(&output[13..], &[0xad; 3]);
 }
 
+/// 验证编码器工作区显式传入、受边界约束，并在每轮编码后重置。
 #[test]
 fn encoder_workspace_is_explicit_bounded_and_reset_per_pass() {
     let codec = Lz4::new();
@@ -199,6 +213,7 @@ fn encoder_workspace_is_explicit_bounded_and_reset_per_pass() {
     }
 }
 
+/// 验证编码器的长度扩展、窗口与边界限制与解码器契约一致，可往返还原。
 #[test]
 fn encoder_extensions_windows_and_bounds_share_the_decoder_contract() {
     let codec = Lz4::new();

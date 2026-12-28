@@ -14,6 +14,13 @@ use crate::{
 };
 use alloc::{vec, vec::Vec};
 
+/// 按给定区段列表手工拼装带 CRC 校验的 MIRX 媒体负载。
+///
+/// # 参数
+/// - `sections`: 区段类型与区段字节内容的列表，偏移按顺序连续排列
+///
+/// # 返回值
+/// 可直接交给 `FontView::open` 的字节向量。
 fn payload(sections: &[(MediaSectionKind, &[u8])]) -> Vec<u8> {
     let mut offset = MEDIA_HEADER_LEN + MEDIA_SECTION_LEN * sections.len();
     let mut out =
@@ -36,6 +43,19 @@ fn payload(sections: &[(MediaSectionKind, &[u8])]) -> Vec<u8> {
     out
 }
 
+/// 复制负载并改写指定表示记录的图集映射偏移与数量，然后刷新校验和。
+///
+/// # 参数
+/// - `bytes`: 原始 MIRX 字体负载
+/// - `representation`: 要修改的表示记录序号
+/// - `offset`: 写入的图集映射偏移
+/// - `count`: 写入的图集映射数量
+///
+/// # 返回值
+/// 修改并刷新校验后的新负载。
+///
+/// # Panic
+/// 当 `bytes` 缺少 `REPRESENTATIONS` 区段或记录序号越界时会 panic。
 fn set_atlas_map_range(bytes: &[u8], representation: usize, offset: u32, count: u32) -> Vec<u8> {
     let media = MediaPayload::open(bytes).unwrap();
     let table = media
@@ -63,6 +83,7 @@ struct Fixture {
     planes: Vec<u8>,
 }
 impl Fixture {
+    /// 构造包含三条表示、两个表面与原始/编码样本的默认测试夹具。
     fn new() -> Self {
         let mut result = Self {
             face: [0; 20],
@@ -133,6 +154,7 @@ impl Fixture {
         CodingTable::encode_into(&[Rle::new().record()], &mut result.codings).unwrap();
         result
     }
+    /// 将当前夹具的全部字段拼装为 MIRX 媒体负载字节。
     fn bytes(&self) -> Vec<u8> {
         let mut sections = vec![
             (MediaSectionKind::FACE, &self.face[..]),
@@ -152,6 +174,9 @@ impl Fixture {
     }
 }
 
+/// 验证单个字体面可绑定多个表示，并共享原始与编码存储。
+///
+/// 检查表面与表示数量、选择结果、光栅度量、原始与编码样本解码以及越界序号。
 #[test]
 fn one_face_binds_multiple_representations_and_shared_raw_encoded_storage() {
     let bytes = Fixture::new().bytes();
@@ -190,6 +215,7 @@ fn one_face_binds_multiple_representations_and_shared_raw_encoded_storage() {
     assert!(view.glyphs(usize::MAX).is_none());
 }
 
+/// 验证保留下来的表示视图各自绑定自己的存储，不串用其它字体面的数据。
 #[test]
 fn retained_representations_bind_their_own_storage() {
     let first = Fixture::new().bytes();
@@ -214,6 +240,9 @@ fn retained_representations_bind_their_own_storage() {
     }
 }
 
+/// 验证唯一表面共享一份预检预算，且不为重复表示重复计费。
+///
+/// 覆盖分组、单元、表示数量与字形数量上限，以及打开阶段工作量预算。
 #[test]
 fn unique_surfaces_share_one_preflight_budget_without_duplicate_representation_work() {
     let mut fixture = Fixture::new();
@@ -240,6 +269,10 @@ fn unique_surfaces_share_one_preflight_budget_without_duplicate_representation_w
     assert!(FontView::open(&bytes, &exact.with_max_raster_work(0)).is_err());
 }
 
+/// 验证元数据查看与完整数据完整性校验具有不同的失败边界。
+///
+/// 篡改 `DATA` 后元数据仍可查看而 `validate_data`/`preflight` 失败；
+/// 非法编解码器则在预检编码表面时暴露。
 #[test]
 fn metadata_inspection_and_complete_integrity_have_distinct_failure_boundaries() {
     let mut bytes = Fixture::new().bytes();
@@ -264,6 +297,9 @@ fn metadata_inspection_and_complete_integrity_have_distinct_failure_boundaries()
     ));
 }
 
+/// 验证原始对齐检查基于声明文件位置而非切片自身地址。
+///
+/// 同时确认错误文件偏移与溢出会被拒绝。
 #[test]
 fn referenced_raw_alignment_checks_file_position_not_slice_alignment() {
     let mut fixture = Fixture::new();
@@ -311,6 +347,7 @@ fn referenced_raw_alignment_checks_file_position_not_slice_alignment() {
     ));
 }
 
+/// 验证规范字体面能从任意容器游标求出满足所有表面的文件对齐偏移。
 #[test]
 fn canonical_faces_solve_every_surface_alignment_from_any_container_cursor() {
     let cmap = [
@@ -378,6 +415,9 @@ fn canonical_faces_solve_every_surface_alignment_from_any_container_cursor() {
     }
 }
 
+/// 验证目录归属与必需区段无歧义。
+///
+/// 覆盖缺失必需区段、区段标志非法、重复区段、未知必需区段、未引用区段与可选区段。
 #[test]
 fn directory_ownership_and_required_sections_are_unambiguous() {
     let original = Fixture::new().bytes();
@@ -465,6 +505,9 @@ fn directory_ownership_and_required_sections_are_unambiguous() {
     view.preflight(&PayloadLimits::EMBEDDED).unwrap();
 }
 
+/// 验证图集映射与空样本保持精确的表归属关系。
+///
+/// 覆盖单元打包下的图集范围冲突、零尺寸表面、空样本、映射范围错误与孤立映射记录。
 #[test]
 fn atlas_maps_and_empty_samples_keep_exact_table_ownership() {
     let cells = Fixture::new().bytes();

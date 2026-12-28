@@ -1,6 +1,6 @@
 use crate::ColorFormat;
 
-/// Reads a packed palette index at an MSB-first bit offset in one row. The caller checks the image width when the row contains padding.
+/// 读取某行中从 MSB 起算指定比特偏移处的打包调色板索引。当行中包含填充时由调用方检查图像宽度。
 #[inline]
 pub fn read_index_at(row: &[u8], bit_offset: usize, format: ColorFormat) -> Option<u8> {
     let depth = format.indexed_bit_depth()?;
@@ -13,8 +13,8 @@ pub fn read_index_at(row: &[u8], bit_offset: usize, format: ColorFormat) -> Opti
     Some(value >> (8 - depth))
 }
 
-/// Copies validated MSB-first sample bits while preserving neighbouring bits.
-/// Starts are intra-byte offsets; the caller has already checked both spans.
+/// 复制经过校验的 MSB 优先样本位，同时保留邻近位。
+/// 起点是字节内偏移；调用方已检查两个跨度范围。
 pub(crate) fn copy(
     source: &[u8],
     mut source_bit: u8,
@@ -54,7 +54,7 @@ pub(crate) fn copy(
     }
 }
 
-/// Clears MSB-first samples while preserving neighbouring bits.
+/// 清除 MSB 优先样本位，同时保留邻近位。
 pub(super) fn clear(target: &mut [u8], mut target_bit: u8, mut bits: u64) {
     debug_assert!(target_bit < 8);
     debug_assert!(u64::from(target_bit) + bits <= target.len() as u64 * 8);
@@ -81,6 +81,7 @@ pub(super) fn clear(target: &mut [u8], mut target_bit: u8, mut bits: u64) {
 mod tests {
     use super::*;
 
+    /// 验证索引行按 MSB 优先顺序跨字节边界读取样本。
     #[test]
     fn indexed_rows_use_msb_first_samples_across_byte_boundaries() {
         let row = [0b1011_0001, 0b1000_0101];
@@ -99,6 +100,7 @@ mod tests {
         assert_eq!(read_index_at(&row, 0, ColorFormat::A4), None);
     }
 
+    /// 验证所有位偏移下复制都保留精确源样本与目标邻近位。
     #[test]
     fn every_bit_offset_preserves_exact_source_samples_and_target_neighbours() {
         let source = [0x95, 0x3e, 0x76, 0xac, 0x5b, 0x13, 0xed, 0x22, 0xff];
@@ -124,6 +126,7 @@ mod tests {
         }
     }
 
+    /// 验证所有位偏移下清除操作都保留邻近位。
     #[test]
     fn every_clear_offset_preserves_neighbouring_bits() {
         for target_bit in 0..8u8 {

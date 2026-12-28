@@ -4,7 +4,7 @@ use crate::image::{
     SurfaceMemoryPlan, UnitMemoryPlan, samples,
 };
 
-/// Failure before any destination pixel or padding is changed.
+/// 在任何目标像素或填充被修改之前发生的失败。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum SurfaceCopyError {
@@ -15,13 +15,11 @@ pub enum SurfaceCopyError {
 }
 
 impl<'source> SurfaceView<'source> {
-    /// Copies logical RAW samples into a caller-owned physical layout.
+    /// 将逻辑 RAW 采样复制到调用方拥有的物理布局中。
     ///
-    /// Validation precedes every write. Row padding, allocation-only rows,
-    /// inter-plane gaps, and unused low bits in sub-byte rows become zero.
-    /// Unused output suffix bytes remain unchanged. No color conversion or
-    /// allocation occurs. An indexed color table remains borrowed from the
-    /// source; only sample planes move to the destination.
+    /// 所有写入之前先完成校验。行填充、仅用于分配的行、平面间隙以及亚字节行中
+    /// 未使用的低位都会被置零。输出末尾未使用的字节保持不变。不进行颜色转换，
+    /// 也不分配内存。索引色表继续借用自源；只有采样平面移动到目标。
     pub fn copy_into<'output>(
         self,
         output: &'output mut [u8],
@@ -54,11 +52,10 @@ impl<'source> SurfaceView<'source> {
         Ok(SurfaceView::from_plan(plan, output, self.color_table))
     }
 
-    /// Copies an exact region into cropped output, with zero physical padding.
+    /// 将精确区域复制到裁剪后的输出，物理填充为零。
     ///
-    /// No allocation or color conversion occurs. Palette bytes remain borrowed
-    /// from the source. Invalid source identity, storage flags or caller buffers
-    /// are rejected before writes; unused output suffix bytes remain unchanged.
+    /// 不进行分配或颜色转换。调色板字节继续借用自源。无效的源身份、存储标志或
+    /// 调用方缓冲区会在写入前被拒绝；输出末尾未使用的字节保持不变。
     pub fn copy_region_into<'output>(
         self,
         output: &'output mut [u8],
@@ -75,7 +72,7 @@ impl<'source> SurfaceView<'source> {
         ))
     }
 
-    /// Copies sample bytes without retaining source palette metadata.
+    /// 复制采样字节，不保留源调色板元数据。
     pub(crate) fn copy_region_samples_into(
         self,
         output: &mut [u8],
@@ -94,7 +91,7 @@ impl<'source> SurfaceView<'source> {
         Ok(())
     }
 
-    /// Copies one unit's selected source regions into the tight output prefix.
+    /// 将一个单元选中的源区域复制到紧凑输出前缀中。
     pub(crate) fn copy_unit_tight_into(
         self,
         output: &mut [u8],
@@ -136,6 +133,19 @@ impl<'source> SurfaceView<'source> {
         Ok(())
     }
 
+    /// 校验表面身份、平面标志与输出缓冲区是否满足复制要求。
+    ///
+    /// # 参数
+    /// - `source`: 计划所对应的目标表面描述符
+    /// - `buffer`: 目标缓冲区的地址与长度要求
+    /// - `output`: 调用方提供的输出缓冲区
+    ///
+    /// # 返回值
+    /// 校验通过时返回 `Ok(())`。
+    ///
+    /// # 错误
+    /// 表面不一致返回 `SurfaceMismatch`；存在未知平面标志返回
+    /// `UnsupportedPlaneFlags`；缓冲区不满足要求返回包装后的 `Output` 错误。
     fn check_copy(
         self,
         source: SurfaceDescriptor,
@@ -172,6 +182,7 @@ mod tests {
     #[repr(align(64))]
     struct Aligned([u8; 4096]);
 
+    /// 验证每种布局仅复制逻辑采样并清除物理填充。
     #[test]
     fn every_layout_copies_only_logical_samples_and_clears_physical_padding() {
         let formats = [
@@ -296,6 +307,7 @@ mod tests {
         }
     }
 
+    /// 验证预检失败时输出缓冲区的每一个字节都保持不变。
     #[test]
     fn preflight_failures_leave_every_output_byte_unchanged() {
         let surface =
@@ -351,6 +363,7 @@ mod tests {
         assert_eq!(output.0, [0xa5; 4096]);
     }
 
+    /// 验证零几何尺寸不需要分配内存或地址对齐。
     #[test]
     fn zero_geometry_needs_no_allocation_or_address_alignment() {
         for (width, height) in [(0, 0), (0, 3), (5, 0), (0, u32::MAX), (u32::MAX, 0)] {

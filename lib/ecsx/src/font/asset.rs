@@ -25,7 +25,7 @@ use crate::{
     wire::write_u16_le,
 };
 
-/// One representation's size semantics and shared storage references.
+/// 单个表示的大小语义与共享存储引用。
 #[derive(Clone, Copy, Debug)]
 pub struct RepresentationAsset {
     metadata: FontRepresentation,
@@ -34,6 +34,7 @@ pub struct RepresentationAsset {
 }
 
 impl RepresentationAsset {
+    /// 以表示元数据与表面索引创建表示资源。
     pub const fn new(metadata: FontRepresentation, surface: u16) -> Self {
         Self {
             metadata,
@@ -42,18 +43,21 @@ impl RepresentationAsset {
         }
     }
 
-    /// References a shared Atlas2D map supplied through `FontAsset::with_atlas_maps`.
-    /// GlyphMajor representations omit this reference.
+    /// 引用通过 `FontAsset::with_atlas_maps` 提供的共享 Atlas2D 映射。
+    /// GlyphMajor 表示不使用该引用。
     pub const fn with_atlas_map(mut self, map: u32) -> Self {
         self.atlas_map = Some(map);
         self
     }
+    /// 返回该表示的元数据。
     pub const fn metadata(self) -> FontRepresentation {
         self.metadata
     }
+    /// 返回该表示引用的表面索引。
     pub const fn surface_index(self) -> u16 {
         self.surface
     }
+    /// 返回该表示引用的共享 Atlas2D 映射索引。
     pub const fn atlas_map_index(self) -> Option<u32> {
         self.atlas_map
     }
@@ -65,7 +69,7 @@ pub enum FontAdvanceSource<'a> {
     Shaping(&'a [u8]),
 }
 
-/// One shared scalar sample allocation, independent of representation metrics.
+/// 与表示度量无关的一块共享标量采样存储。
 #[derive(Clone, Copy, Debug)]
 pub enum GlyphSurfaceAsset<'a> {
     Raw {
@@ -79,6 +83,7 @@ pub enum GlyphSurfaceAsset<'a> {
 }
 
 impl<'a> GlyphSurfaceAsset<'a> {
+    /// 以原始字形数据与整块完整性描述创建表面资源。
     pub const fn raw(glyphs: RawGlyphs<'a, 'a>) -> Self {
         Self::Raw {
             glyphs,
@@ -86,6 +91,7 @@ impl<'a> GlyphSurfaceAsset<'a> {
         }
     }
 
+    /// 替换该表面资源的完整性描述。
     pub const fn with_integrity(self, integrity: DataIntegrity<'a>) -> Self {
         match self {
             Self::Raw { glyphs, .. } => Self::Raw { glyphs, integrity },
@@ -96,12 +102,14 @@ impl<'a> GlyphSurfaceAsset<'a> {
         }
     }
 
+    /// 返回该表面资源的字形映射。
     pub const fn map(self) -> GlyphMap<'a> {
         match self {
             Self::Raw { glyphs, .. } => glyphs.map(),
             Self::Encoded { map, .. } => map,
         }
     }
+    /// 返回该表面的表面描述符。
     fn descriptor(self) -> SurfaceDescriptor {
         match self {
             Self::Raw { glyphs, .. } => SurfaceDescriptor::new(
@@ -114,12 +122,14 @@ impl<'a> GlyphSurfaceAsset<'a> {
             Self::Encoded { image, .. } => image.surface(),
         }
     }
+    /// 返回该表面资源的完整性描述。
     pub const fn integrity(self) -> DataIntegrity<'a> {
         match self {
             Self::Raw { integrity, .. } => integrity,
             Self::Encoded { image, .. } => image.integrity(),
         }
     }
+    /// 规划该表面资源的存储布局，格式不匹配时返回错误。
     pub(in crate::font) fn plan(self) -> Result<Storage<'a>, FontError> {
         match self {
             Self::Raw { glyphs, .. } => {
@@ -153,8 +163,8 @@ impl<'a> GlyphSurfaceAsset<'a> {
     }
 }
 
-/// Borrowed native authoring input for one face with shared glyphs and surfaces.
-/// Directory positions and byte offsets are assigned by the writer.
+/// 单个字体面及其共享字形与表面的借用式原始编写输入。
+/// 目录位置与字节偏移由写入器分配。
 #[derive(Clone, Copy, Debug)]
 pub struct FontAsset<'a> {
     face: FontFace,
@@ -168,6 +178,7 @@ pub struct FontAsset<'a> {
 }
 
 impl<'a> FontAsset<'a> {
+    /// 以字体面、字符映射与前进量来源创建字体资源。
     pub const fn new(
         face: FontFace,
         cmap: &'a [CmapEntry],
@@ -184,6 +195,7 @@ impl<'a> FontAsset<'a> {
             atlas_maps: &[],
         }
     }
+    /// 设置表示、光栅度量与表面列表。
     pub const fn with_rasters(
         mut self,
         representations: &'a [RepresentationAsset],
@@ -195,45 +207,55 @@ impl<'a> FontAsset<'a> {
         self.surfaces = surfaces;
         self
     }
+    /// 设置自定义字形 ID 列表。
     pub const fn with_glyph_ids(mut self, glyph_ids: &'a [GlyphId]) -> Self {
         self.glyph_ids = Some(glyph_ids);
         self
     }
+    /// 设置共享 Atlas2D 映射列表。
     pub const fn with_atlas_maps(mut self, maps: &'a [AtlasMap<'a>]) -> Self {
         self.atlas_maps = maps;
         self
     }
+    /// 返回字体面描述。
     pub const fn face(self) -> FontFace {
         self.face
     }
+    /// 返回字符到字形的映射表条目。
     pub const fn cmap(self) -> &'a [CmapEntry] {
         self.cmap
     }
+    /// 返回自定义字形 ID 列表。
     pub const fn glyph_ids(self) -> Option<&'a [GlyphId]> {
         self.glyph_ids
     }
+    /// 返回字形前进量来源。
     pub const fn advance_source(self) -> FontAdvanceSource<'a> {
         self.advance_source
     }
+    /// 返回表示资源列表。
     pub const fn representations(self) -> &'a [RepresentationAsset] {
         self.representations
     }
+    /// 返回光栅度量列表。
     pub const fn raster_metrics(self) -> &'a [RasterMetrics] {
         self.raster_metrics
     }
+    /// 返回字形表面资源列表。
     pub const fn surfaces(self) -> &'a [GlyphSurfaceAsset<'a>] {
         self.surfaces
     }
+    /// 返回共享 Atlas2D 映射列表。
     pub const fn atlas_maps(self) -> &'a [AtlasMap<'a>] {
         self.atlas_maps
     }
 
-    /// Exact canonical size after structural validation; DATA is not decoded.
+    /// 结构校验后返回精确的规范编码长度；不解析 DATA 区。
     pub fn encoded_len(self) -> Result<usize, FontError> {
         Ok(Plan::new(self)?.len)
     }
 
-    /// Required payload placement for every aligned DATA body, independent of its pointer.
+    /// 返回所有对齐 DATA 主体所需的负载放置对齐，与指针无关。
     pub fn input_alignment(self) -> Result<ByteAlignment, FontError> {
         Plan::new(self)?;
         self.surfaces
@@ -243,7 +265,7 @@ impl<'a> FontAsset<'a> {
             })
     }
 
-    /// Writes only after validation and capacity checks; the output suffix is untouched.
+    /// 仅在通过校验与容量检查后写出；输出中未使用部分保持不变。
     pub fn encode_into(self, output: &mut [u8]) -> Result<usize, FontError> {
         let plan = Plan::new(self)?;
         if output.len() < plan.len {
@@ -256,7 +278,7 @@ impl<'a> FontAsset<'a> {
         Ok(plan.len)
     }
 
-    /// Allocates one complete payload; no extra backing-address alignment is promised.
+    /// 分配一整块负载；不保证额外的后备地址对齐。
     pub fn encode(self) -> Result<Vec<u8>, FontError> {
         let plan = Plan::new(self)?;
         let mut bytes = Vec::new();
@@ -268,12 +290,13 @@ impl<'a> FontAsset<'a> {
         Ok(bytes)
     }
 
+    /// 判断给定字节是否与该字体资源的规范编码完全一致。
     pub fn matches_payload(self, bytes: &[u8]) -> Result<bool, FontError> {
         let plan = Plan::new(self)?;
         Ok(bytes.len() == plan.len && plan.emit(PayloadOutput::comparison(bytes)))
     }
 
-    /// Checks scalar syntax with resource-wide counters before owning output is allocated.
+    /// 在分配拥有输出之前，用全资源计数器检查标量语法。
     pub fn preflight(self, limits: &PayloadLimits) -> Result<(), FontError> {
         Source::preflight(self, limits)
     }
@@ -288,6 +311,7 @@ pub(in crate::font) enum Storage<'a> {
     Encoded(EncodedStoragePlan<'a>),
 }
 impl Storage<'_> {
+    /// 返回该存储将产生的媒体区段列表及各区段长度。
     pub(in crate::font) fn sections(self) -> [Option<(MediaSectionKind, usize)>; 3] {
         match self {
             Self::Raw { memory, .. } => [
@@ -298,6 +322,7 @@ impl Storage<'_> {
             Self::Encoded(plan) => plan.sections(),
         }
     }
+    /// 返回该存储数据所需的对齐。
     pub(in crate::font) fn alignment(self) -> ByteAlignment {
         match self {
             Self::Raw { memory, .. } => {
@@ -306,24 +331,28 @@ impl Storage<'_> {
             Self::Encoded(plan) => plan.alignment(),
         }
     }
+    /// 返回该存储 DATA 区段的字节长度。
     pub(in crate::font) fn data_len(self) -> usize {
         match self {
             Self::Raw { data, .. } => data.len(),
             Self::Encoded(plan) => plan.data_len(),
         }
     }
+    /// 计算 DATA 区段指定相对范围内的 CRC32。
     fn data_crc(self, range: Range<u32>) -> u32 {
         match self {
             Self::Raw { data, .. } => crate::crc32(&data[range.start as usize..range.end as usize]),
             Self::Encoded(plan) => plan.data_crc(range),
         }
     }
+    /// 将该存储的 DATA 字节写入输出。
     fn emit_data(self, output: &mut PayloadOutput<'_>) {
         match self {
             Self::Raw { data, .. } => output.write(data),
             Self::Encoded(plan) => plan.emit_data(output),
         }
     }
+    /// 将该存储的区段元数据写入输出。
     fn emit(self, output: &mut PayloadOutput<'_>) {
         match self {
             Self::Raw {
@@ -350,12 +379,14 @@ pub(super) struct Plan<S: Source> {
 }
 
 impl<S: Source> Plan<S> {
+    /// 统计所有 Atlas2D 映射区域的总数，溢出时返回错误。
     fn atlas_record_count(asset: S) -> Result<usize, FontError> {
         asset.atlas_maps().try_fold(0usize, |count, map| {
             count.checked_add(map.len()).ok_or(FontError::SizeOverflow)
         })
     }
 
+    /// 返回指定 Atlas2D 映射在所有映射区域中的起始记录偏移与区域数量。
     fn atlas_map_range(asset: S, index: usize) -> Result<(u32, u32), FontError> {
         let offset = asset
             .atlas_maps()
@@ -370,6 +401,7 @@ impl<S: Source> Plan<S> {
         ))
     }
 
+    /// 计算字体元数据各表的总字节数并校验字段范围。
     fn table_size(asset: S) -> Result<u64, FontError> {
         let glyphs = usize::from(asset.face().raster_count());
         let lengths = [
@@ -413,6 +445,7 @@ impl<S: Source> Plan<S> {
         Ok(size)
     }
 
+    /// 构建元数据计划并校验每个编码表面的存储布局。
     pub(super) fn new(asset: S) -> Result<Self, FontError> {
         let plan = Self::metadata(asset)?;
         for surface in asset.surfaces() {
@@ -423,6 +456,7 @@ impl<S: Source> Plan<S> {
         Ok(plan)
     }
 
+    /// 校验字体元数据一致性并计算各区段布局与总长度。
     fn metadata(asset: S) -> Result<Self, FontError> {
         let mut size = Self::table_size(asset)?;
         let glyph_count = usize::from(asset.face().raster_count());
@@ -611,6 +645,7 @@ impl<S: Source> Plan<S> {
         })
     }
 
+    /// 返回给定字形 ID 对应的光栅序号。
     fn raster_ordinal(asset: S, glyph_id: GlyphId) -> Option<usize> {
         match asset.glyph_ids() {
             Some(ids) => ids.binary_search(&glyph_id).ok(),
@@ -621,6 +656,7 @@ impl<S: Source> Plan<S> {
         }
     }
 
+    /// 将偏移按给定对齐向上取整。
     fn aligned(offset: usize, alignment: ByteAlignment) -> Result<usize, FontError> {
         UnitIndex::aligned(
             u32::try_from(offset).map_err(|_| FontError::SizeOverflow)?,
@@ -630,6 +666,7 @@ impl<S: Source> Plan<S> {
         .map_err(|_| FontError::SizeOverflow)
     }
 
+    /// 依序访问每个元数据媒体区段及其字节长度。
     fn visit_metadata_sections(self, mut visitor: impl FnMut(MediaSectionKind, usize)) {
         visitor(MediaSectionKind::FACE, FACE_RECORD_LEN);
         visitor(
@@ -666,11 +703,13 @@ impl<S: Source> Plan<S> {
         }
     }
 
+    /// 返回不包含表面数据的元数据区段数量。
     fn metadata_section_count(self) -> u16 {
         6 + u16::from(self.asset.glyph_ids().is_some())
             + u16::from(self.asset.atlas_map_count() != 0)
     }
 
+    /// 按对齐后的偏移依次访问每个表面的存储与其 DATA 区段起始位置。
     fn visit_data(&self, mut visitor: impl FnMut(GlyphSurfaceAsset<'_>, Storage<'_>, usize)) {
         let mut offset = self.metadata_end;
         for surface in self.asset.surfaces() {
@@ -681,6 +720,7 @@ impl<S: Source> Plan<S> {
         }
     }
 
+    /// 将完整字体负载写入输出，成功时返回 `true`。
     pub(super) fn emit(self, mut output: PayloadOutput<'_>) -> bool {
         let mut header = [0; MEDIA_HEADER_LEN];
         header[0] = MEDIA_VERSION;

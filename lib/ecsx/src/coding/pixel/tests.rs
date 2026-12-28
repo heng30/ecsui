@@ -1,5 +1,6 @@
 use super::*;
 
+/// 验证配置标识与样本布局分别校验，并拒绝不支持的布局与记录。
 #[test]
 fn profile_identity_and_sample_layout_are_checked_independently() {
     for layout in [SampleLayout::RGB888, SampleLayout::RGBA8888] {
@@ -37,6 +38,7 @@ fn profile_identity_and_sample_layout_are_checked_independently() {
     }
 }
 
+/// 用规范向量锁定操作码类别、游程与颜色缓存更新的编码结果。
 #[test]
 fn canonical_vectors_fix_opcode_classes_and_run_cache_updates() {
     let codec = Pixel::new(SampleLayout::RGB888).unwrap();
@@ -74,6 +76,7 @@ fn canonical_vectors_fix_opcode_classes_and_run_cache_updates() {
     assert_eq!(decoded, samples);
 }
 
+/// 验证差分算术按模 256 回绕，且 RGB 模式下空缓存项不会改变 alpha。
 #[test]
 fn delta_arithmetic_wraps_and_empty_rgb_cache_cannot_change_alpha() {
     let codec = Pixel::new(SampleLayout::RGB888).unwrap();
@@ -83,7 +86,7 @@ fn delta_arithmetic_wraps_and_empty_rgb_cache_cannot_change_alpha() {
         .unwrap()
         .decode_into(&mut decoded)
         .unwrap();
-    // (-40,-32,-25), then (+31,+31,+23), all modulo256.
+    // (-40,-32,-25)，随后 (+31,+31,+23)，均按模 256 计算。
     assert_eq!(decoded, [216, 224, 231, 247, 255, 254]);
     assert_eq!(
         codec.plan(&[0x40], 1),
@@ -99,6 +102,7 @@ fn delta_arithmetic_wraps_and_empty_rgb_cache_cannot_change_alpha() {
     assert!(codec.plan(&[RGB, 0, 0, 0, 0x75], 2).is_ok());
 }
 
+/// 验证精确的输入输出计数约束游程，并检查所有失败路径都不写入输出。
 #[test]
 fn exact_input_and_output_counts_bound_runs_and_all_failure_writes() {
     let codec = Pixel::new(SampleLayout::RGB888).unwrap();
@@ -145,6 +149,7 @@ fn exact_input_and_output_counts_bound_runs_and_all_failure_writes() {
     assert_eq!(destination, [0xad; 8]);
 }
 
+/// 验证规范游程边界与独立重置都是确定性的。
 #[test]
 fn canonical_run_boundaries_and_independent_resets_are_deterministic() {
     let codec = Pixel::new(SampleLayout::RGBA8888).unwrap();

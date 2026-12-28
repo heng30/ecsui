@@ -12,6 +12,7 @@ use ecsx::{
 #[repr(align(64))]
 struct AlignedFile([u8; 4096]);
 
+/// 验证平面图像保留几何提示、内存对齐，且无操作编辑不会改动状态。
 #[test]
 fn planar_images_preserve_geometry_hints_alignment_and_noop_edits() {
     for layout in [
@@ -71,7 +72,7 @@ fn planar_images_preserve_geometry_hints_alignment_and_noop_edits() {
             assert_eq!(plane.bytes().as_ptr() as usize % 64, 0);
             assert_eq!(plane.memory().stride() % 64, 0);
         }
-        // A valid flash/file offset is not proof of actual in-memory alignment.
+        // 有效的闪存/文件偏移并不证明内存地址实际对齐。
         let mut shifted = AlignedFile([0; 4096]);
         shifted.0[1..1 + encoded.len()].copy_from_slice(&encoded);
         let shifted_reader = Reader::open(&shifted.0[1..1 + encoded.len()]).unwrap();
@@ -131,6 +132,7 @@ fn planar_images_preserve_geometry_hints_alignment_and_noop_edits() {
     }
 }
 
+/// 验证平面图像替换会更新主块提示，且无效源导致失败时保持原子性。
 #[test]
 fn planar_replacement_updates_primary_hints_and_invalid_sources_are_atomic() {
     let surface = SurfaceDescriptor::new(

@@ -5,6 +5,19 @@ use super::*;
 use crate::header::{CHUNK_FILE_HEADER_LEN, CHUNK_TABLE_ENTRY_LEN, chunk_type};
 use crate::{ColorFormat, crc32, encode_chunks};
 
+/// 按指定格式、尺寸与步长构造最小的 FLAT 图像字节缓冲区。
+///
+/// # 参数
+/// - `format`: 像素颜色格式
+/// - `width`: 图像宽度（像素）
+/// - `height`: 图像高度（像素）
+/// - `stride`: 每行字节数
+///
+/// # 返回值
+/// 包含有效头部、主平面与附加平面的字节缓冲区。
+///
+/// # Panic
+/// 当步长乘以高度或附加平面大小溢出 `u32` 时 panic。
 fn flat_file(format: ColorFormat, width: u32, height: u32, stride: u32) -> Vec<u8> {
     let main_len = usize::try_from(stride.checked_mul(height).unwrap()).unwrap();
     let extra_len = usize::try_from(format.extra_size(width, height, stride).unwrap()).unwrap();
@@ -22,12 +35,18 @@ fn flat_file(format: ColorFormat, width: u32, height: u32, stride: u32) -> Vec<u
     bytes
 }
 
+/// 写入分块文件的声明文件大小并刷新头部 CRC32 校验和。
+///
+/// # 参数
+/// - `bytes`: 分块文件字节缓冲区，需至少包含完整头部
+/// - `file_size`: 写入文件大小字段的字节数
 fn set_chunk_file_size(bytes: &mut [u8], file_size: u32) {
     bytes[16..20].copy_from_slice(&file_size.to_le_bytes());
     let checksum = crc32(&bytes[..40]);
     bytes[40..44].copy_from_slice(&checksum.to_le_bytes());
 }
 
+/// 验证 FLAT 逻辑长度包含主平面与附加平面，并区分尾随字节。
 #[test]
 fn exact_flat_length_includes_main_and_extra_planes() {
     for (format, width, height, stride) in [
@@ -58,6 +77,7 @@ fn exact_flat_length_includes_main_and_extra_planes() {
     }
 }
 
+/// 验证分块文件大小字段决定逻辑边界，并保留尾随字节。
 #[test]
 fn chunk_file_size_defines_the_logical_boundary() {
     let mut bytes = encode_chunks(&[(chunk_type::META, 0, b"meta")]);
@@ -79,6 +99,7 @@ fn chunk_file_size_defines_the_logical_boundary() {
     assert_eq!(reader.chunks().next().unwrap().payload(), b"meta");
 }
 
+/// 验证 CRC 校验通过后会拒绝过小或截断的声明文件大小。
 #[test]
 fn rejects_invalid_or_truncated_chunk_file_sizes_after_crc_validation() {
     let valid = encode_chunks(&[]);
@@ -105,6 +126,7 @@ fn rejects_invalid_or_truncated_chunk_file_sizes_after_crc_validation() {
     );
 }
 
+/// 验证结构性错误优先于尾随字节错误。
 #[test]
 fn structural_errors_take_precedence_over_trailing_bytes() {
     let mut bytes = encode_chunks(&[(chunk_type::META, 0, b"meta")]);
@@ -123,6 +145,7 @@ fn structural_errors_take_precedence_over_trailing_bytes() {
     );
 }
 
+/// 验证读取选项默认拒绝尾随字节并使用默认分块上限。
 #[test]
 fn read_options_reject_trailing_bytes_by_default() {
     let options = ReadOptions::default();
@@ -130,6 +153,7 @@ fn read_options_reject_trailing_bytes_by_default() {
     assert_eq!(options.max_chunks(), ReadOptions::DEFAULT_MAX_CHUNKS);
 }
 
+/// 验证分块负载精确结束于逻辑文件末尾时仍合法。
 #[test]
 fn exact_chunk_payload_can_end_at_the_logical_eof() {
     let bytes = encode_chunks(&[(chunk_type::META, 0, b"payload")]);

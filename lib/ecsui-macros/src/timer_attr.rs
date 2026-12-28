@@ -20,6 +20,7 @@ enum Schedule {
 }
 
 impl Schedule {
+    /// 把调度枚举转换为对应 `TimerSchedule` 构造函数调用的词法流。
     fn lower(&self) -> TokenStream {
         match self {
             Self::After(period) => {
@@ -43,6 +44,16 @@ struct TimerArgs {
 }
 
 impl Parse for TimerArgs {
+    /// 解析 `#[timer]` 属性：可选的 `export` 标记与唯一一个调度表达式（`after`、`every`、`repeat` 或 `until`）。
+    ///
+    /// # 参数
+    /// - `input`: 属性参数词法流
+    ///
+    /// # 返回值
+    /// 返回填充后的 `TimerArgs`。
+    ///
+    /// # 错误
+    /// 调度缺失、重复或未知、`export` 重复或参数格式错误时报错。
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
         let mut schedule = None;
         let mut exported = false;
@@ -95,6 +106,18 @@ impl Parse for TimerArgs {
     }
 }
 
+/// 解析括号内的二元表达式对 `(第一项, 第二项)` 并拒绝多余元素。
+///
+/// # 参数
+/// - `input`: 属性参数词法流
+/// - `schedule`: 调度名，用于错误信息
+/// - `expected`: 预期格式描述，用于错误信息
+///
+/// # 返回值
+/// 返回解析出的两个表达式。
+///
+/// # 错误
+/// 缺少逗号、存在多余元素或括号内表达式解析失败时报错。
 fn parse_pair(input: ParseStream<'_>, schedule: &str, expected: &str) -> syn::Result<(Expr, Expr)> {
     let content;
     syn::parenthesized!(content in input);
@@ -115,6 +138,14 @@ fn parse_pair(input: ParseStream<'_>, schedule: &str, expected: &str) -> syn::Re
     Ok((first, second))
 }
 
+/// 解析 `#[timer]` 属性与函数项，校验签名和绑定参数后下沉为计时器注册模块的代码。
+///
+/// # 参数
+/// - `attr`: 属性参数词法流
+/// - `item`: 被标注的函数项词法流
+///
+/// # 错误
+/// 属性或函数解析失败、签名非法、绑定参数不合法时返回错误。
 pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
     let args = syn::parse2::<TimerArgs>(attr)?;
     let function = syn::parse2::<ItemFn>(item)?;
@@ -123,6 +154,13 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
     lower(function, args, bindings)
 }
 
+/// 校验计时器函数签名不得为 `const`、`async`、`unsafe`、带 ABI、泛型或可变参数，且必须隐式返回 `()`。
+///
+/// # 参数
+/// - `function`: 待校验的函数项
+///
+/// # 错误
+/// 签名违反上述任一约束时报错。
 fn validate_function(function: &ItemFn) -> syn::Result<()> {
     let signature = &function.sig;
     if let Some(token) = signature.constness {
@@ -158,6 +196,16 @@ fn validate_function(function: &ItemFn) -> syn::Result<()> {
     Ok(())
 }
 
+/// 解析全部形参为绑定规格，并校验绑定名不重复、`entity!()` 与 `commands!()` 各至多出现一次。
+///
+/// # 参数
+/// - `inputs`: 函数形参列表
+///
+/// # 返回值
+/// 返回解析出的绑定规格列表。
+///
+/// # 错误
+/// 形参解析失败、绑定名重复或能力绑定超过一次时报错。
 fn parse_parameters(
     inputs: &syn::punctuated::Punctuated<FnArg, Token![,]>,
 ) -> syn::Result<Vec<BindingSpec>> {
@@ -203,6 +251,16 @@ fn parse_parameters(
     Ok(bindings)
 }
 
+/// 解析单个形参为计时器绑定规格：拒绝接收者、属性修饰与非纯标识符模式，角色宏须为 `model!`、`entity!()` 或 `commands!()`。
+///
+/// # 参数
+/// - `input`: 单个形参
+///
+/// # 返回值
+/// 返回解析出的绑定规格。
+///
+/// # 错误
+/// 形参形式不合法、角色宏不受支持或模型绑定不是必需的注册实例时报错。
 fn parse_parameter(input: &FnArg) -> syn::Result<BindingSpec> {
     let FnArg::Typed(parameter) = input else {
         return Err(syn::Error::new_spanned(
@@ -255,6 +313,18 @@ fn parse_parameter(input: &FnArg) -> syn::Result<BindingSpec> {
     }
 }
 
+/// 将 `entity!()` 或 `commands!()` 角色解析为能力绑定，要求宏体为空。
+///
+/// # 参数
+/// - `name`: 绑定变量名
+/// - `type_role`: 角色宏的语法节点
+/// - `capability`: 对应的能力类型
+///
+/// # 返回值
+/// 返回解析出的绑定规格。
+///
+/// # 错误
+/// 角色宏带参数时返回错误。
 fn parse_capability(
     name: Ident,
     type_role: syn::TypeMacro,
@@ -280,6 +350,16 @@ fn parse_capability(
 struct EmptyRole;
 
 impl Parse for EmptyRole {
+    /// 只接受空的宏参数列表，非空时报错。
+    ///
+    /// # 参数
+    /// - `input`: 宏参数词法流
+    ///
+    /// # 返回值
+    /// 参数为空时返回 `EmptyRole`。
+    ///
+    /// # 错误
+    /// 参数非空时报错。
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
         if input.is_empty() {
             Ok(Self)
@@ -289,6 +369,18 @@ impl Parse for EmptyRole {
     }
 }
 
+/// 把 `#[timer]` 函数展开为隐藏辅助函数加注册模块的词法流，按绑定角色收集模型、实体与命令。
+///
+/// # 参数
+/// - `function`: 已校验的函数项
+/// - `args`: 解析后的计时器属性参数
+/// - `bindings`: 已解析的绑定规格列表
+///
+/// # 返回值
+/// 返回展开后的词法流，模块内提供 `timer()` 注册入口与回调。
+///
+/// # 错误
+/// 绑定不能用于计时器时报错。
 fn lower(
     function: ItemFn,
     args: TimerArgs,
@@ -425,6 +517,16 @@ fn lower(
     })
 }
 
+/// 根据绑定来源生成隐藏辅助函数的形参词法流：模型为共享引用，实体为 `Entity`，命令为可变的 `DeferredCommands`。
+///
+/// # 参数
+/// - `binding`: 绑定规格
+///
+/// # 返回值
+/// 返回对应形参声明。
+///
+/// # 错误
+/// 绑定角色不支持用于计时器时报错。
 fn lower_helper_parameter(binding: &BindingSpec) -> syn::Result<TokenStream> {
     let name = &binding.name;
     match &binding.source {
@@ -444,10 +546,18 @@ fn lower_helper_parameter(binding: &BindingSpec) -> syn::Result<TokenStream> {
     }
 }
 
+/// 为模型绑定生成混合卫生性的捕获变量标识符 `__ecsui_model_<name>`。
+///
+/// # 参数
+/// - `name`: 模型绑定的标识符
 fn capture_name(name: &Ident) -> Ident {
     format_ident!("__ecsui_model_{name}", span = Span::mixed_site())
 }
 
+/// 生成带混合卫生性的内部标识符 `__ecsui_<name>`。
+///
+/// # 参数
+/// - `name`: 标识符主体名
 fn internal_ident(name: &str) -> Ident {
     format_ident!("__ecsui_{name}", span = Span::mixed_site())
 }
@@ -457,12 +567,18 @@ mod tests {
     use super::*;
     use quote::quote;
 
+    /// 调用 `expand` 并在失败时 panic，返回展开结果的字符串形式用于断言。
+    ///
+    /// # 参数
+    /// - `attr`: 属性参数词法流
+    /// - `item`: 函数项词法流
     fn expand_ok(attr: TokenStream, item: TokenStream) -> String {
         expand(attr, item)
             .unwrap_or_else(|error| panic!("unexpected expansion error: {error}"))
             .to_string()
     }
 
+    /// 验证四种调度写法各自展开为对应的 `TimerSchedule` 构造函数调用。
     #[test]
     fn lowers_each_schedule_form() {
         let schedules = [
@@ -488,6 +604,7 @@ mod tests {
         }
     }
 
+    /// 验证模型、实体与命令角色同时使用时生成 `bound_timer` 绑定并正确重命名局部别名。
     #[test]
     fn lowers_model_entity_and_commands_roles() {
         let output = expand_ok(
@@ -512,6 +629,7 @@ mod tests {
         assert!(!output.contains("commands !"));
     }
 
+    /// 验证缺失调度与同时给出多个调度都会被拒绝并给出对应错误信息。
     #[test]
     fn rejects_missing_or_multiple_schedule_forms() {
         let missing = expand(
@@ -535,6 +653,7 @@ mod tests {
         assert!(multiple.contains("mutually exclusive"));
     }
 
+    /// 验证裸 `World` 参数以及不被 `#[timer]` 支持的角色（如 `res!(Time)`）返回对应错误。
     #[test]
     fn rejects_raw_or_context_invalid_parameters() {
         let raw = expand(
@@ -563,6 +682,7 @@ mod tests {
 mod export_arg_tests {
     use super::*;
 
+    /// 验证无值 `export` 可出现在参数任意位置，重复出现时报错。
     #[test]
     fn accepts_bare_export_in_either_position() {
         assert!(syn::parse_str::<TimerArgs>("export, every = 50").is_ok());

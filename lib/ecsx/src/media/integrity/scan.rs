@@ -3,9 +3,10 @@ use core::ops::Range;
 use super::{INTEGRITY_RECORD_LEN, IntegrityError, IntegrityRange};
 use crate::{crc32::Crc32, media::MediaPayloadError};
 
-/// Ordered integrity-record validation using one record window at a time.
+/// 每次仅使用一个记录窗口的有序完整性记录校验。
 ///
-/// Record offsets are relative to the INTEGRITY section. Accepted ranges use payload-relative offsets. The scan checks ordering and arithmetic, not DATA coverage or checksums. Input bytes are never retained.
+/// 记录偏移相对 INTEGRITY 区段。接受的范围使用负载相对偏移。
+/// 扫描只检查顺序与算术，不检查 DATA 覆盖或校验和。永不保留输入字节。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct IntegrityScan {
     len: u32,
@@ -14,6 +15,7 @@ pub struct IntegrityScan {
 }
 
 impl IntegrityScan {
+    /// 按字节长度构造扫描器；长度非记录倍数或溢出返回错误。
     pub fn new(byte_len: usize) -> Result<Self, IntegrityError> {
         let len = u32::try_from(byte_len).map_err(|_| IntegrityError::SizeOverflow)?;
         if !byte_len.is_multiple_of(INTEGRITY_RECORD_LEN) {
@@ -26,12 +28,13 @@ impl IntegrityScan {
         })
     }
 
+    /// 返回下一条待读取记录的区段相对范围；完成时返回 `None`。
     pub fn record_range(&self) -> Option<Range<usize>> {
         (self.next < self.len)
             .then(|| self.next as usize..self.next as usize + INTEGRITY_RECORD_LEN)
     }
 
-    /// Accept a complete record. Invalid input leaves the current position unchanged; `None` means every declared record was accepted.
+    /// 接受一条完整记录；无效输入不改变当前位置，`None` 表示所有声明记录均已接受。
     pub fn accept(&mut self, record: &[u8]) -> Result<Option<IntegrityRange>, IntegrityError> {
         if self.record_range().is_none() {
             return Ok(None);
@@ -48,9 +51,10 @@ impl IntegrityScan {
     }
 }
 
-/// Incremental verification of one DATA partition with constant storage.
+/// 在常数存储下对一个 DATA 分区进行增量校验。
 ///
-/// Supply nonempty prefixes of `read_range()` in order and call `finish()` after completion. No source access or allocation occurs inside this type. The source must remain the same immutable version for the entire check.
+/// 按顺序提供 `read_range()` 的非空前缀，完成后调用 `finish()`。
+/// 此类型内部不访问源也不分配内存。整个检查期间源必须保持同一不可变版本。
 pub struct RangeCheck {
     range: IntegrityRange,
     next: u32,
@@ -58,6 +62,7 @@ pub struct RangeCheck {
 }
 
 impl RangeCheck {
+    /// 用完整性范围初始化增量校验器。
     pub(super) fn new(range: IntegrityRange) -> Self {
         Self {
             next: range.offset(),
@@ -66,12 +71,13 @@ impl RangeCheck {
         }
     }
 
+    /// 返回剩余待校验的负载相对字节范围；完成时返回 `None`。
     pub fn read_range(&self) -> Option<Range<u32>> {
         let end = self.range.range().end;
         (self.next < end).then_some(self.next..end)
     }
 
-    /// Reject empty, oversized and post-completion input without changing checksum state.
+    /// 拒绝空输入、超长输入与完成后的输入，且不改变校验和状态。
     pub fn accept(&mut self, bytes: &[u8]) -> Result<(), MediaPayloadError> {
         let remaining = self.range.range().end - self.next;
         let len = u32::try_from(bytes.len()).map_err(|_| MediaPayloadError::InvalidDataRange)?;
@@ -83,6 +89,7 @@ impl RangeCheck {
         Ok(())
     }
 
+    /// 校验扫描已完成且 CRC 匹配，否则返回错误。
     pub fn finish(self) -> Result<(), MediaPayloadError> {
         if self.read_range().is_some() {
             return Err(MediaPayloadError::InvalidDataRange);
@@ -105,6 +112,7 @@ mod tests {
     use super::*;
     use crate::media::integrity::IntegrityTable;
 
+    /// 逐条喂入记录扫描器并返回结果，用于与借用式校验对照。
     fn scan_records(bytes: &[u8]) -> Result<(), IntegrityError> {
         let mut scan = IntegrityScan::new(bytes.len())?;
         while let Some(range) = scan.record_range() {
@@ -113,6 +121,7 @@ mod tests {
         Ok(())
     }
 
+    /// 验证记录窗口与借用式校验一致，且失败重试不推进位置。
     #[test]
     fn record_windows_match_borrowed_validation_and_retry_without_advancing() {
         let ranges = [
@@ -161,6 +170,7 @@ mod tests {
         }
     }
 
+    /// 验证分区校验在短窗口与被拒输入下保持 CRC 正确。
     #[test]
     fn partition_checks_preserve_crc_across_short_windows_and_rejected_input() {
         let bytes: [u8; 257] = core::array::from_fn(|index| index as u8);

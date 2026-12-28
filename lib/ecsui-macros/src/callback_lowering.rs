@@ -1,4 +1,4 @@
-//! Shared typed parameter and access-plan lowering.
+//! 共享的类型化参数与访问计划下沉。
 use crate::binding::{
     BindingAccess, BindingCapability, BindingCardinality, BindingSource, BindingSpec, ModelSource,
     QueryDriver, QueryFilterKind, QueryItemSpec, QuerySpec,
@@ -8,6 +8,16 @@ use quote::quote;
 use syn::Type;
 use syn::spanned::Spanned;
 
+/// 将资源或查询绑定下沉为系统取数标记类型及访问元数据。
+///
+/// # 参数
+/// - `binding`: 已解析的参数绑定
+///
+/// # 返回值
+/// 取数参数的类型标记与访问元数据列表。
+///
+/// # 错误
+/// 资源绑定组合不受支持，或绑定来源不是资源/查询时返回 `Err`。
 pub(crate) fn lower_fetched_parameter(
     binding: &BindingSpec,
 ) -> syn::Result<(TokenStream, Vec<TokenStream>)> {
@@ -44,6 +54,17 @@ pub(crate) fn lower_fetched_parameter(
     }
 }
 
+/// 为生成的辅助函数构造单个绑定形参声明。
+///
+/// # 参数
+/// - `binding`: 参数绑定
+/// - `context`: 错误信息中的上下文名称
+///
+/// # 返回值
+/// 对应绑定来源与访问类型的形参 `TokenStream`。
+///
+/// # 错误
+/// 资源访问组合不受支持、查询下沉失败，或绑定角色在当前上下文不可用时返回 `Err`。
 pub(crate) fn lower_helper_parameter(
     binding: &BindingSpec,
     context: &str,
@@ -101,6 +122,16 @@ pub(crate) fn lower_helper_parameter(
     }
 }
 
+/// 将查询定义下沉为 `QueryParam` 标记类型与查询组件访问元数据。
+///
+/// # 参数
+/// - `query`: 已解析的查询定义
+///
+/// # 返回值
+/// 查询参数标记类型及每个组件项的访问元数据列表。
+///
+/// # 错误
+/// 组件项使用不支持的访问/基数组合，或查询驱动项指向无效项或非 `with` 过滤器时返回 `Err`。
 fn lower_query(query: &QuerySpec) -> syn::Result<(TokenStream, Vec<TokenStream>)> {
     let mut items = Vec::with_capacity(query.items.len());
     let mut metadata = Vec::new();
@@ -177,6 +208,13 @@ fn lower_query(query: &QuerySpec) -> syn::Result<(TokenStream, Vec<TokenStream>)
     ))
 }
 
+/// 按查询顺序遍历组件项与过滤条件的组件类型。
+///
+/// # 参数
+/// - `query`: 查询定义
+///
+/// # 返回值
+/// 依次产出组件查询项类型与过滤组件类型的迭代器。
 pub(crate) fn query_dependency_types(query: &QuerySpec) -> impl Iterator<Item = &Type> {
     query
         .items
@@ -188,6 +226,13 @@ pub(crate) fn query_dependency_types(query: &QuerySpec) -> impl Iterator<Item = 
         .chain(query.filters.iter().map(|filter| &filter.ty))
 }
 
+/// 返回查询首项的诊断位置，列表为空时回退到调用点。
+///
+/// # 参数
+/// - `query`: 查询定义
+///
+/// # 返回值
+/// 首个查询项的位置或 `Span::call_site()`。
 fn query_span(query: &QuerySpec) -> proc_macro2::Span {
     query
         .items
@@ -204,6 +249,7 @@ mod tests {
     use super::*;
     use quote::ToTokens;
 
+    /// 断言查询标记类型与依赖类型列表来自同一份共享查询定义，且顺序与内容一致。
     #[test]
     fn query_marker_and_dependency_types_come_from_the_same_shared_spec() {
         let parameter: syn::FnArg = syn::parse_quote!(

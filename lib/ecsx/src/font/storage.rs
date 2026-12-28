@@ -7,10 +7,10 @@ use crate::image::{
     SurfaceView,
 };
 
-/// Borrowed scalar glyph samples with shared physical storage rules.
+/// 按共享物理存储规则借用的标量字形采样。
 ///
-/// GlyphMajor stores independently padded cells; Atlas2D stores one shared
-/// plane. Lookup retains source bytes without decoding or copying a map.
+/// `GlyphMajor` 保存各自带填充的单元格；`Atlas2D` 保存一个共享平面。
+/// 查找只保留源字节，不解码也不拷贝映射表。
 #[derive(Clone, Copy, Debug)]
 pub struct RawGlyphs<'map, 'data> {
     map: GlyphMap<'map>,
@@ -21,6 +21,7 @@ pub struct RawGlyphs<'map, 'data> {
 }
 
 impl<'map, 'data> RawGlyphs<'map, 'data> {
+    /// 为给定字形映射与采样布局创建 RAW 字形构建器，物理布局默认紧凑排布。
     pub const fn builder(map: GlyphMap<'map>, layout: SampleLayout) -> RawGlyphBuilder<'map> {
         RawGlyphBuilder {
             map,
@@ -29,38 +30,42 @@ impl<'map, 'data> RawGlyphs<'map, 'data> {
         }
     }
 
+    /// 返回该字形存储引用的字形映射。
     pub const fn map(self) -> GlyphMap<'map> {
         self.map
     }
 
-    /// Shared cell allocation for GlyphMajor, or whole-atlas allocation for Atlas2D.
+    /// `GlyphMajor` 下为共享的单元格分配，`Atlas2D` 下为整张图集的分配。
     pub const fn memory_layout(self) -> PlaneMemoryLayout {
         self.memory
     }
 
+    /// 返回标量采样的采样布局。
     pub const fn sample_layout(self) -> SampleLayout {
         self.surface.sample_layout()
     }
 
-    /// Exact bound including initial and inter-cell gaps, without a trailing cell gap.
+    /// 精确的数据区长度，包含首部间隙与单元格之间的间隙，但不含末尾单元格后的间隙。
     pub const fn byte_len(self) -> u32 {
         self.data.len() as u32
     }
 
-    /// The complete stored range, including declared cell and row padding.
+    /// 完整的存储范围，包含声明的单元格与行填充。
     pub const fn as_bytes(self) -> &'data [u8] {
         self.data
     }
 
+    /// 返回字形映射中的字形数量。
     pub fn len(self) -> usize {
         self.map.len()
     }
 
+    /// 判断字形映射是否为空。
     pub fn is_empty(self) -> bool {
         self.map.is_empty()
     }
 
-    /// Resolves one glyph in constant time without retaining the map's lifetime.
+    /// 以常数时间解析一个字形，且不保留映射表的生命周期。
     pub fn get(self, index: usize) -> Option<GlyphRaster<'data>> {
         let mapped = self.map.get(index)?;
         let (offset, region) = match self.map.packing() {
@@ -91,21 +96,21 @@ impl<'map, 'data> RawGlyphs<'map, 'data> {
         Some(GlyphRaster { storage, region })
     }
 
-    /// Checks real source addresses separately from declared file placement.
-    /// Misaligned input remains available for CPU reads and explicit transfer.
+    /// 独立于声明的文件位置检查真实源地址对齐。
+    /// 未对齐的输入仍可用于 CPU 读取与显式传输。
     pub fn data_addresses_are_aligned(self) -> bool {
         self.data.is_empty() || self.memory.runtime_address_is_aligned(self.data)
     }
 
-    /// Checks the group's complete address range and first stored plane.
-    /// Derived cell steps preserve that alignment for every subsequent glyph.
+    /// 检查整组地址范围及首个存储平面的文件对齐。
+    /// 推导出的单元格步长会保持后续每个字形的同样对齐。
     pub const fn file_address_is_aligned(self, data_offset: u32) -> bool {
         data_offset.checked_add(self.byte_len()).is_some()
             && (self.data.is_empty() || self.memory.file_address_is_aligned(data_offset))
     }
 }
 
-/// Builder for borrowed RAW glyph storage with tight physical defaults.
+/// 借用型 RAW 字形存储的构建器，物理布局默认紧凑排布。
 #[derive(Clone, Copy, Debug)]
 pub struct RawGlyphBuilder<'map> {
     map: GlyphMap<'map>,
@@ -114,12 +119,13 @@ pub struct RawGlyphBuilder<'map> {
 }
 
 impl<'map> RawGlyphBuilder<'map> {
+    /// 指定自定义物理内存布局，替代紧凑默认值。
     pub const fn with_memory_layout(mut self, memory: PlaneMemoryLayout) -> Self {
         self.memory = Some(memory);
         self
     }
 
-    /// Checks geometry and the exact DATA span without scanning sample bytes.
+    /// 校验几何尺寸与 DATA 数据区的精确长度，不扫描采样字节。
     pub fn build<'data>(
         self,
         data: &'data [u8],
@@ -143,8 +149,8 @@ impl<'map> RawGlyphBuilder<'map> {
             }
             None => PlaneMemoryLayout::tight(plane).map_err(GlyphStorageError::Memory)?,
         };
-        // Widen alignment arithmetic so one huge cell need not have a
-        // representable next-cell address that no glyph will ever use.
+        // 用更宽的整数做对齐运算，避免单个超大单元格需要给出一个没有字形会用到的、
+        // 可表示的下一单元格地址。
         let alignment = u64::from(memory.required_alignment().get());
         let cell_step = u64::from(memory.byte_len()).div_ceil(alignment) * alignment;
         let span = match self.map.packing() {
@@ -173,10 +179,10 @@ impl<'map> RawGlyphBuilder<'map> {
     }
 }
 
-/// One exact glyph region backed by shared decoded surface storage.
+/// 由共享的解码表面存储支撑的单个精确字形区域。
 ///
-/// Storage may be a padded cell or the complete atlas. Coordinates remain in
-/// that storage's logical sample space, including sub-byte atlas origins.
+/// 存储可以是带填充的单元格，也可以是完整图集。坐标保持在存储的逻辑采样空间中，
+/// 包括亚字节的图集起点。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GlyphRaster<'a> {
     storage: SurfaceView<'a>,
@@ -184,15 +190,17 @@ pub struct GlyphRaster<'a> {
 }
 
 impl<'a> GlyphRaster<'a> {
+    /// 返回该字形解码后的共享表面视图。
     pub const fn storage(self) -> SurfaceView<'a> {
         self.storage
     }
 
+    /// 返回该字形在表面中的区域。
     pub const fn region(self) -> Region {
         self.region
     }
 
-    /// Plans aligned cropped output using the shared image geometry contract.
+    /// 使用共享的图像几何契约规划对齐的裁剪输出。
     pub fn memory_plan(
         self,
         requirements: SurfaceRequirements,
@@ -202,8 +210,8 @@ impl<'a> GlyphRaster<'a> {
             .region_plan(self.region, requirements)
     }
 
-    /// Copies only this glyph, leaving errors atomic and successful padding zero.
-    /// The returned samples borrow output independently of source storage.
+    /// 只拷贝该字形：失败时保持输出原子不变，成功时填充区清零。
+    /// 返回的采样借用输出缓冲区，与源存储无关。
     pub fn copy_into<'output>(
         self,
         output: &'output mut [u8],
@@ -217,7 +225,7 @@ impl<'a> GlyphRaster<'a> {
     }
 }
 
-/// Invalid scalar layout, physical allocation or complete group DATA span.
+/// 标量布局非法、物理分配非法或整组 DATA 数据区长度不符。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum GlyphStorageError {

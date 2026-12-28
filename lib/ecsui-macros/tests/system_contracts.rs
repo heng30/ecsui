@@ -1,3 +1,4 @@
+/// 验证生成的系统内部对作者代码不可见：世界转义、原始构造、宏构造、优先级修改、重复绑定与参数属性均编译失败，相对路径可正常使用。
 #[test]
 fn generated_system_internals_are_not_visible_to_authored_code() {
     let cases = trybuild::TestCases::new();

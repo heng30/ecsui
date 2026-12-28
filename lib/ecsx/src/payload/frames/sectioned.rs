@@ -9,7 +9,7 @@ use super::{
     sequence::FRAME_SEQUENCE_RECORD_LEN, timing::FrameTimingAsset,
 };
 
-/// Failure while validating or encoding a FRAMES asset.
+/// 校验或编码 FRAMES 资产时发生的失败。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum FramesEncodeError {
@@ -62,7 +62,7 @@ use crate::{
     wire::write_u16_le,
 };
 
-/// Sectioned FRAMES metadata without decoded samples or a materialized group table.
+/// 不含已解码样本或物化分组表的分区式 FRAMES 元数据。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FramesView<'a> {
     media: MediaPayload<'a>,
@@ -80,7 +80,7 @@ pub struct FramesView<'a> {
     file_offset: Option<u32>,
 }
 
-/// Resolved presentation defaults and group range for one frame.
+/// 为某一帧解析出的呈现默认值与分组范围。
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FramePresentation {
     index: u32,
@@ -89,7 +89,7 @@ pub struct FramePresentation {
     composition: FrameComposition,
 }
 
-/// Prepared groups for one frame, borrowing caller-owned slots and source bytes.
+/// 为某一帧准备好的分组，借用调用者拥有的槽位与源字节。
 #[derive(Clone, Debug)]
 pub struct FrameGroups<'a, 'g> {
     frames: FramesView<'a>,
@@ -104,11 +104,11 @@ enum FrameGroupStorage<'a, 'g> {
     Records(GroupSource<'a>, &'g [FrameGroupSlot]),
 }
 
-/// Scratch slot for resolving a FRAMES group without retaining payload borrows.
+/// 用于解析 FRAMES 分组且不保留负载借用的暂存槽位。
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FrameGroupSlot(Option<UnitGroupRecord>);
 
-/// Exact-size iterator over prepared groups for one frame.
+/// 对某一帧已准备分组的精确长度迭代器。
 #[derive(Clone, Debug)]
 pub struct FrameGroupIter<'a, 'g> {
     groups: FrameGroupStorage<'a, 'g>,
@@ -116,7 +116,7 @@ pub struct FrameGroupIter<'a, 'g> {
     indices: Range<usize>,
 }
 
-/// Borrowed canonical FRAMES authoring input.
+/// 借用的规范 FRAMES 编写输入。
 #[derive(Clone, Copy, Debug)]
 pub struct FramesAsset<'a> {
     sequence: FrameSequence,
@@ -142,7 +142,7 @@ enum FrameStorage<'a> {
 }
 
 impl<'a> FramesAsset<'a> {
-    /// Defines one sequence from semantic groups and per-frame group counts.
+    /// 由语义分组与逐帧分组计数定义一条序列。
     pub fn new(
         sequence: FrameSequence,
         surface: SurfaceDescriptor,
@@ -157,6 +157,7 @@ impl<'a> FramesAsset<'a> {
         )
     }
 
+    /// 从已编码的编码表、分组记录、UNIT 索引与 DATA 字节构造资产。
     pub(crate) fn from_records(
         sequence: FrameSequence,
         surface: SurfaceDescriptor,
@@ -179,6 +180,7 @@ impl<'a> FramesAsset<'a> {
         )
     }
 
+    /// 校验逐帧分组计数与分组总数后组装资产，默认无时间、无组合、无关键帧且完整性为整段。
     fn from_storage(
         sequence: FrameSequence,
         surface: SurfaceDescriptor,
@@ -215,6 +217,10 @@ impl<'a> FramesAsset<'a> {
         })
     }
 
+    /// 设置逐帧持续时长并返回自身。
+    ///
+    /// # 错误
+    /// 时长数量与帧数不一致或时长记录非法时返回错误。
     pub fn with_durations(mut self, durations: &'a [u32]) -> Result<Self, FramesEncodeError> {
         if durations.len() != self.sequence.frame_count() as usize {
             return Err(FramesEncodeError::FrameCountMismatch {
@@ -229,6 +235,10 @@ impl<'a> FramesAsset<'a> {
         Ok(self)
     }
 
+    /// 设置逐帧组合覆盖；传入空切片则清除覆盖并返回自身。
+    ///
+    /// # 错误
+    /// 覆盖记录与序列或表面不一致时返回错误。
     pub fn with_composition(
         mut self,
         overrides: &'a [FrameCompositionOverride],
@@ -244,6 +254,10 @@ impl<'a> FramesAsset<'a> {
         Ok(self)
     }
 
+    /// 设置显式关键帧序号表并返回自身。
+    ///
+    /// # 错误
+    /// 关键帧记录非法时返回 `KeyframeIndexError`。
     pub fn with_keyframes(mut self, frames: &'a [u32]) -> Result<Self, FramesEncodeError> {
         self.keyframes = Some(
             KeyframeIndexAsset::new(frames, self.sequence).map_err(FramesEncodeError::Keyframes)?,
@@ -251,33 +265,42 @@ impl<'a> FramesAsset<'a> {
         Ok(self)
     }
 
+    /// 设置负载完整性策略并返回自身。
     pub const fn with_integrity(mut self, integrity: DataIntegrity<'a>) -> Self {
         self.integrity = integrity;
         self
     }
 
+    /// 设置调色板原始字节并返回自身。
     pub const fn with_color_table(mut self, rgba: &'a [u8]) -> Self {
         self.color_table = Some(rgba);
         self
     }
 
+    /// 返回共享帧序列元数据。
     pub const fn sequence(self) -> FrameSequence {
         self.sequence
     }
 
+    /// 返回表面描述符。
     pub const fn surface(self) -> SurfaceDescriptor {
         self.surface
     }
 
+    /// 返回逐帧分组计数表。
     pub const fn frame_map(self) -> FrameCounts<'a> {
         self.map
     }
 
+    /// 完成校验与尺寸计算后返回规范负载的字节长度。
+    ///
+    /// # 错误
+    /// 构造计划失败（如尺寸溢出或引用校验失败）时返回对应错误。
     pub fn encoded_len(self) -> Result<usize, FramesEncodeError> {
         Ok(FramesPlan::new(self)?.payload_len)
     }
 
-    /// Writes one canonical payload after completing validation and sizing.
+    /// 完成校验与尺寸计算后写出一个规范负载。
     pub fn encode_into(self, output: &mut [u8]) -> Result<usize, FramesEncodeError> {
         let plan = FramesPlan::new(self)?;
         if output.len() < plan.payload_len {
@@ -291,7 +314,7 @@ impl<'a> FramesAsset<'a> {
         Ok(len)
     }
 
-    /// Allocates exactly the canonical payload length.
+    /// 分配恰好等于规范负载长度的缓冲区并编码。
     pub fn encode(self) -> Result<Vec<u8>, FramesEncodeError> {
         let plan = FramesPlan::new(self)?;
         let mut output = Vec::new();
@@ -303,6 +326,7 @@ impl<'a> FramesAsset<'a> {
         Ok(output)
     }
 
+    /// 将资产转换为带完整性策略与可选调色板的编码存储视图。
     fn storage(self) -> EncodedImageAsset<'a> {
         let mut storage = match self.storage {
             FrameStorage::Groups(groups) => EncodedImageAsset::from_groups(self.surface, groups),
@@ -332,6 +356,7 @@ struct FramesPlan<'a> {
 }
 
 impl<'a> FramesPlan<'a> {
+    /// 校验资产存储与引用，并计算各区段尺寸、DATA 偏移与负载总长度。
     fn new(asset: FramesAsset<'a>) -> Result<Self, FramesEncodeError> {
         let storage =
             EncodedStoragePlan::new(asset.storage()).map_err(FramesEncodeError::Storage)?;
@@ -406,6 +431,7 @@ impl<'a> FramesPlan<'a> {
         })
     }
 
+    /// 将已计算好的计划写入输出，返回是否成功完成。
     fn emit(self, mut output: PayloadOutput<'_>) -> bool {
         let timing = self.asset.timing.filter(|timing| !timing.is_empty());
         let mut header = [0; MEDIA_HEADER_LEN];
@@ -505,6 +531,10 @@ impl<'a> FramesPlan<'a> {
     }
 }
 
+/// 校验逐帧引用模式、独立帧覆盖率以及连续增量帧数不超过序列上限。
+///
+/// # 错误
+/// 首帧依赖前一帧、同帧混合引用、关键帧非独立、覆盖率不合法或增量超限时返回错误。
 fn validate_asset_references(
     asset: FramesAsset<'_>,
     source: FrameGroupSource<'_>,
@@ -575,6 +605,7 @@ enum FrameGroupSource<'a> {
 }
 
 impl<'a> FrameGroupSource<'a> {
+    /// 根据资产存储形式构造分组来源：语义分组直接借用，记录形式委托给已编码存储计划。
     fn new(asset: FramesAsset<'a>, storage: EncodedStoragePlan<'a>) -> Self {
         match asset.storage {
             FrameStorage::Groups(groups) => Self::Groups {
@@ -585,6 +616,10 @@ impl<'a> FrameGroupSource<'a> {
         }
     }
 
+    /// 返回指定全局分组序号所使用的引用模式。
+    ///
+    /// # 错误
+    /// 分组越界或记录元数据不可用时返回错误。
     fn reference(self, index: usize) -> Result<ReferenceMode, EncodedImageError> {
         match self {
             Self::Groups { groups, .. } => groups
@@ -599,6 +634,7 @@ impl<'a> FrameGroupSource<'a> {
         }
     }
 
+    /// 校验指定分组范围的独立覆盖率是否满足表面要求并消耗覆盖率预算。
     fn validate_group_range(
         self,
         range: Range<usize>,
@@ -615,6 +651,7 @@ impl<'a> FrameGroupSource<'a> {
         }
     }
 
+    /// 校验指定分组范围的不相交覆盖率并消耗覆盖率预算。
     fn validate_disjoint_group_range(
         self,
         range: Range<usize>,
@@ -632,6 +669,10 @@ impl<'a> FrameGroupSource<'a> {
     }
 }
 
+/// 返回一帧所用分组统一的引用模式；空范围视为依赖前一帧。
+///
+/// # 错误
+/// 同帧分组引用模式不一致或分组读取失败时返回错误。
 fn frame_reference(
     source: FrameGroupSource<'_>,
     frame: u32,
@@ -654,6 +695,7 @@ fn frame_reference(
     Ok(first)
 }
 
+/// 将帧引用解析错误映射为 `FramesEncodeError`。
 fn map_reference_storage(error: FrameReferenceError) -> FramesEncodeError {
     match error {
         FrameReferenceError::Storage(error) => FramesEncodeError::ReferenceStorage(error),
@@ -661,6 +703,7 @@ fn map_reference_storage(error: FrameReferenceError) -> FramesEncodeError {
     }
 }
 
+/// 将逐帧分组计数表按累计结束偏移写入负载输出。
 fn write_frame_map(map: FrameCounts<'_>, output: &mut PayloadOutput<'_>) {
     let entry_bytes = map.encoded_len() / map.frame_count();
     let mut end = 0u32;
@@ -670,6 +713,10 @@ fn write_frame_map(map: FrameCounts<'_>, output: &mut PayloadOutput<'_>) {
     }
 }
 
+/// 将非空帧时长表按密集或稀疏编码写入负载输出。
+///
+/// # Panic
+/// 时长表没有有效编码（例如没有任何覆盖值）时会 panic。
 fn write_frame_timing(timing: FrameTimingAsset<'_>, output: &mut PayloadOutput<'_>) {
     let encoding = timing.encoding().expect("nonempty timing section");
     output.write(&[
@@ -692,6 +739,10 @@ fn write_frame_timing(timing: FrameTimingAsset<'_>, output: &mut PayloadOutput<'
     }
 }
 
+/// 依据完整性分区计算并写入各 DATA 区段的校验记录。
+///
+/// # Panic
+/// 完整性分区无法构造合法 `IntegrityRange` 时会 panic。
 fn write_integrity(
     output: &mut PayloadOutput<'_>,
     integrity: DataIntegrity<'_>,
@@ -712,7 +763,7 @@ fn write_integrity(
 }
 
 impl<'a> FramesView<'a> {
-    /// Opens metadata without decoding or scanning DATA bytes.
+    /// 打开元数据，不解码也不扫描 DATA 字节。
     pub fn open(payload: &'a [u8], limits: &PayloadLimits) -> Result<Self, FramesError> {
         let media = MediaPayload::open(payload).map_err(FramesError::Media)?;
         let view = Self::from_media(media, None, limits)?;
@@ -720,7 +771,7 @@ impl<'a> FramesView<'a> {
         Ok(view)
     }
 
-    /// Retains the outer payload position for file-relative alignment checks.
+    /// 保留外层负载位置，以便执行相对于文件的对齐检查。
     pub fn open_at(
         payload: &'a [u8],
         file_offset: u32,
@@ -732,7 +783,8 @@ impl<'a> FramesView<'a> {
         Ok(view)
     }
 
-    // Call only for the immutable copy of a validated view.
+    // 仅对已验证视图的不可变副本调用。
+    /// 为已验证视图的不可变副本重新打开视图，不做存储校验。
     pub(super) fn reopen_preflighted(
         payload: &'a [u8],
         limits: &PayloadLimits,
@@ -741,6 +793,7 @@ impl<'a> FramesView<'a> {
         Self::from_media(media, None, limits)
     }
 
+    /// 解析并交叉校验各媒体区段，返回尚未做存储校验的视图。
     fn from_media(
         media: MediaPayload<'a>,
         file_offset: Option<u32>,
@@ -866,6 +919,7 @@ impl<'a> FramesView<'a> {
         })
     }
 
+    /// 校验分组存储覆盖率与引用运行约束，并受给定资源上限约束。
     fn validate_storage(self, limits: &PayloadLimits) -> Result<(), FramesError> {
         let mut budget = CoverageBudget::new(limits.max_raster_work());
         self.group_source()
@@ -874,46 +928,54 @@ impl<'a> FramesView<'a> {
         self.validate_reference_runs(&mut budget)
     }
 
+    /// 返回底层媒体负载的完整字节切片。
     pub(crate) const fn payload_bytes(self) -> &'a [u8] {
         self.media.payload_bytes()
     }
 
+    /// 返回底层媒体负载句柄。
     pub(crate) const fn media(self) -> MediaPayload<'a> {
         self.media
     }
 
+    /// 返回帧序列元数据。
     pub const fn sequence(self) -> FrameSequence {
         self.sequence
     }
 
+    /// 返回表面描述符。
     pub const fn surface(self) -> SurfaceDescriptor {
         self.surface
     }
 
+    /// 返回编码表。
     pub const fn codings(self) -> CodingTable<'a> {
         self.codings
     }
 
+    /// 返回帧映射表。
     pub const fn frame_map(self) -> FrameMap<'a> {
         self.map
     }
 
+    /// 返回可选的帧时长表。
     pub const fn timing(self) -> Option<FrameTiming<'a>> {
         self.timing
     }
 
+    /// 返回可选的帧组合表。
     pub const fn compositions(self) -> Option<FrameCompositionTable<'a>> {
         self.composition
     }
 
+    /// 返回可选的关键帧索引。
     pub const fn keyframes(self) -> Option<KeyframeIndex<'a>> {
         self.keyframes
     }
 
-    /// Finds the closest independent frame that can reconstruct `frame`.
+    /// 找到能重建 `frame` 的最近独立帧。
     ///
-    /// An explicit keyframe index provides the answer directly. Payloads that
-    /// omit the index are scanned only within the declared delta bound.
+    /// 显式关键帧索引直接给出答案。省略索引的负载只在声明的增量上限范围内扫描。
     pub fn recovery_frame(self, frame: u32) -> Option<u32> {
         if frame >= self.sequence.frame_count() {
             return None;
@@ -935,18 +997,20 @@ impl<'a> FramesView<'a> {
         None
     }
 
+    /// 返回可选的调色板视图。
     pub const fn color_table(self) -> Option<ColorTableView<'a>> {
         self.color_table
     }
 
+    /// 返回已存储分组记录的数量。
     pub const fn group_count(self) -> usize {
         self.groups.bytes().len() / UNIT_GROUP_RECORD_LEN
     }
 
-    /// Maximum declared source alignment across stored frame groups.
+    /// 已存储帧分组所声明的最大源对齐要求。
     ///
-    /// The value constrains the FRAMES payload's file or Flash placement; it
-    /// does not describe the alignment required by a decoded destination.
+    /// 该值约束 FRAMES 负载在文件或 Flash 中的放置方式，并不描述已解码目标所需的
+    /// 对齐。
     pub fn input_alignment(self) -> Result<crate::ByteAlignment, FramesError> {
         self.group_source()
             .metadata()
@@ -955,6 +1019,7 @@ impl<'a> FramesView<'a> {
             .map_err(FramesError::Storage)
     }
 
+    /// 解析指定帧的呈现默认值与分组范围；帧序号越界或时长/组合记录无效时返回 `None`。
     pub fn frame(self, index: u32) -> Option<FramePresentation> {
         let groups = self.map.get(index)?;
         let duration_ticks = self.timing.map_or_else(
@@ -978,10 +1043,10 @@ impl<'a> FramesView<'a> {
         })
     }
 
-    /// Resolves one frame's groups into caller-owned slots without allocation.
+    /// 将某一帧的分组解析到调用者拥有的槽位中，不进行堆分配。
     ///
-    /// A capacity error preserves every slot. Other failures may overwrite the
-    /// used prefix; only a returned handle guarantees prepared groups.
+    /// 容量不足时会保留所有槽位。其他失败可能覆盖已使用的前缀；只有成功返回的句柄
+    /// 才能保证分组已准备完毕。
     pub fn groups_into<'g>(
         self,
         frame: u32,
@@ -1023,6 +1088,7 @@ impl<'a> FramesView<'a> {
         })
     }
 
+    /// 将某一帧的分组解析为仅保存分组记录的槽位，实际分组延迟到读取时解析。
     pub(super) fn groups_into_records<'g>(
         self,
         frame: u32,
@@ -1049,7 +1115,7 @@ impl<'a> FramesView<'a> {
             budget
                 .spend_many(metadata.resolution_cost(record))
                 .map_err(|error| FramesError::Storage(EncodedImageError::Coverage(error)))?;
-            // The view already checked every record against immutable payload bytes.
+            // 该视图已针对不可变负载字节校验过每条记录。
             *slot = FrameGroupSlot(Some(record));
         }
         Ok(FrameGroups {
@@ -1060,10 +1126,12 @@ impl<'a> FramesView<'a> {
         })
     }
 
+    /// 校验底层媒体负载的 DATA 区段完整性。
     pub fn validate_data(self) -> Result<(), FramesError> {
         self.media.validate_data().map_err(FramesError::Media)
     }
 
+    /// 构造指向当前视图各分组的借用式分组来源。
     fn group_source(self) -> GroupSource<'a> {
         GroupSource {
             surface: self.surface,
@@ -1076,6 +1144,10 @@ impl<'a> FramesView<'a> {
         }
     }
 
+    /// 校验逐帧引用运行、覆盖率与关键帧独立性。
+    ///
+    /// # Panic
+    /// 帧映射缺少序列中声明的帧或关键帧序号越界时会 panic。
     fn validate_reference_runs(self, budget: &mut CoverageBudget) -> Result<(), FramesError> {
         let source = self
             .group_source()
@@ -1149,36 +1221,44 @@ impl<'a> FramesView<'a> {
 }
 
 impl FramePresentation {
+    /// 返回该帧的序号。
     pub const fn index(&self) -> u32 {
         self.index
     }
 
+    /// 返回该帧在全局分组表中的分组范围。
     pub fn groups(&self) -> Range<u32> {
         self.groups.clone()
     }
 
+    /// 返回该帧的持续时长（以 tick 计）。
     pub const fn duration_ticks(&self) -> u32 {
         self.duration_ticks
     }
 
+    /// 返回该帧使用的混合与处置组合。
     pub const fn composition(&self) -> FrameComposition {
         self.composition
     }
 
+    /// 判断该帧是否为无操作帧（分组范围为空）。
     pub fn is_noop(&self) -> bool {
         self.groups.is_empty()
     }
 }
 
 impl<'a, 'g> FrameGroups<'a, 'g> {
+    /// 返回这些分组所属的 FRAMES 视图。
     pub const fn frames(&self) -> FramesView<'a> {
         self.frames
     }
 
+    /// 返回该帧的呈现信息。
     pub fn presentation(&self) -> FramePresentation {
         self.presentation.clone()
     }
 
+    /// 返回该帧的分组数量。
     pub const fn len(&self) -> usize {
         match self.groups {
             FrameGroupStorage::Borrowed(groups) => groups.len(),
@@ -1186,14 +1266,17 @@ impl<'a, 'g> FrameGroups<'a, 'g> {
         }
     }
 
+    /// 判断该帧是否没有分组。
     pub const fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
+    /// 返回指定序号的已解析单位分组；越界或未准备时返回 `None`。
     pub fn get(&self, index: usize) -> Option<crate::image::UnitGroup<'a>> {
         self.groups.get(self.group_start, index)
     }
 
+    /// 返回按顺序遍历本帧分组的精确长度迭代器。
     pub fn iter(&self) -> FrameGroupIter<'a, 'g> {
         FrameGroupIter {
             groups: self.groups,
@@ -1202,12 +1285,13 @@ impl<'a, 'g> FrameGroups<'a, 'g> {
         }
     }
 
+    /// 返回首个分组的引用模式；本帧无分组时视为依赖前一帧。
     pub fn reference(&self) -> ReferenceMode {
         self.get(0)
             .map_or(ReferenceMode::Previous, |group| group.reference())
     }
 
-    /// Verifies checksum coverage for one encoded unit before it is decoded.
+    /// 在校验一个已编码单元被解码前验证其校验和覆盖范围。
     pub fn validate_unit(&self, group: usize, ordinal: usize) -> Result<u32, FramesError> {
         let plan = self.unit_check_plan(group, ordinal)?;
         let byte_len = plan.byte_len();
@@ -1215,7 +1299,7 @@ impl<'a, 'g> FrameGroups<'a, 'g> {
         Ok(byte_len)
     }
 
-    /// Plans exact checksum work for one encoded unit without reading DATA.
+    /// 在不读取 DATA 的情况下规划一个已编码单元的精确校验和计算工作。
     pub fn unit_check_plan(
         &self,
         group: usize,
@@ -1259,6 +1343,10 @@ impl<'a, 'g> FrameGroups<'a, 'g> {
 }
 
 impl<'a> FrameGroupStorage<'a, '_> {
+    /// 返回指定序号的已解析单位分组，未准备或解析失败时返回 `None`。
+    ///
+    /// # Panic
+    /// 预置记录缺失或已校验的分组记录无法解析时会 panic。
     fn get(self, start: usize, index: usize) -> Option<UnitGroup<'a>> {
         match self {
             Self::Borrowed(groups) => groups.get(index).copied().flatten(),
@@ -1278,30 +1366,35 @@ impl<'a> FrameGroupStorage<'a, '_> {
 impl<'a> Iterator for FrameGroupIter<'a, '_> {
     type Item = crate::image::UnitGroup<'a>;
 
+    /// 前进并返回下一个分组。
     fn next(&mut self) -> Option<Self::Item> {
         self.indices
             .next()
             .and_then(|index| self.groups.get(self.group_start, index))
     }
 
+    /// 跳过并返回第 `n` 个分组。
     fn nth(&mut self, n: usize) -> Option<Self::Item> {
         self.indices
             .nth(n)
             .and_then(|index| self.groups.get(self.group_start, index))
     }
 
+    /// 返回剩余分组的数量提示。
     fn size_hint(&self) -> (usize, Option<usize>) {
         self.indices.size_hint()
     }
 }
 
 impl DoubleEndedIterator for FrameGroupIter<'_, '_> {
+    /// 从尾部前进并返回下一个分组。
     fn next_back(&mut self) -> Option<Self::Item> {
         self.indices
             .next_back()
             .and_then(|index| self.groups.get(self.group_start, index))
     }
 
+    /// 从尾部跳过并返回倒数第 `n` 个分组。
     fn nth_back(&mut self, n: usize) -> Option<Self::Item> {
         self.indices
             .nth_back(n)
@@ -1312,6 +1405,7 @@ impl DoubleEndedIterator for FrameGroupIter<'_, '_> {
 impl ExactSizeIterator for FrameGroupIter<'_, '_> {}
 impl core::iter::FusedIterator for FrameGroupIter<'_, '_> {}
 
+/// 取出必需的媒体区段，缺失时返回 `MissingSection`。
 fn required<'a>(
     section: Option<MediaSection<'a>>,
     kind: MediaSectionKind,
@@ -1319,6 +1413,7 @@ fn required<'a>(
     section.ok_or(FramesError::MissingSection(kind))
 }
 
+/// 校验区段字节长度等于期望值，不相等时返回 `SectionSizeMismatch`。
 fn require_size(section: MediaSection<'_>, expected: usize) -> Result<(), FramesError> {
     if section.bytes().len() != expected {
         return Err(FramesError::SectionSizeMismatch {
@@ -1330,6 +1425,7 @@ fn require_size(section: MediaSection<'_>, expected: usize) -> Result<(), Frames
     Ok(())
 }
 
+/// 将调色板解析错误映射为 `FramesError`。
 fn map_color_table(error: ColorTableError) -> FramesError {
     match error {
         ColorTableError::Missing => FramesError::MissingColorTable,
@@ -1343,7 +1439,7 @@ fn map_color_table(error: ColorTableError) -> FramesError {
     }
 }
 
-/// Failure while opening sectioned FRAMES metadata.
+/// 打开分区式 FRAMES 元数据时发生的失败。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum FramesError {
@@ -1423,10 +1519,12 @@ mod tests {
         wire::write_u16_le,
     };
 
+    /// 构造三帧、分组计数为 `[1, 2, 2]` 的测试负载字节串。
     fn payload(references: [ReferenceMode; 2]) -> Vec<u8> {
         payload_with_map(references, &[1, 2, 2])
     }
 
+    /// 按给定的两个分组引用模式与逐帧结束偏移构造完整分区式 FRAMES 测试负载。
     fn payload_with_map(references: [ReferenceMode; 2], frame_ends: &[u32]) -> Vec<u8> {
         let sequence = FrameSequence::new(3, 1_000, 40)
             .unwrap()
@@ -1535,6 +1633,7 @@ mod tests {
         bytes
     }
 
+    /// 验证分区元数据能解析默认值、覆盖值、引用关系与无操作帧。
     #[test]
     fn sectioned_metadata_resolves_defaults_overrides_references_and_noop_frames() {
         let bytes = payload([ReferenceMode::Independent, ReferenceMode::Previous]);
@@ -1571,6 +1670,7 @@ mod tests {
         frames.validate_data().unwrap();
     }
 
+    /// 验证规范资产在包含所有可选列时能完成往返编码与解码。
     #[test]
     fn canonical_asset_roundtrips_every_optional_column() {
         let sequence = FrameSequence::new(3, 1_000, 40)
@@ -1634,6 +1734,7 @@ mod tests {
         frames.validate_data().unwrap();
     }
 
+    /// 验证编写时按声明对齐 DATA，且完整性分区覆盖分组间填充。
     #[test]
     fn authoring_aligns_data_and_integrity_covers_inter_group_padding() {
         let sequence = FrameSequence::new(2, 1_000, 40)
@@ -1687,6 +1788,7 @@ mod tests {
         assert!(frames.validate_data().is_err());
     }
 
+    /// 验证首帧与逐帧引用模式都受到严格校验。
     #[test]
     fn first_frame_and_per_frame_reference_modes_are_strict() {
         let first = payload([ReferenceMode::Previous, ReferenceMode::Previous]);
@@ -1699,6 +1801,7 @@ mod tests {
         assert_eq!(frames.frame(1).unwrap().groups(), 1..2);
     }
 
+    /// 验证帧数、分组数与栅格工作预算上限在运行时物化前生效。
     #[test]
     fn frame_and_group_limits_apply_before_runtime_materialization() {
         let bytes = payload([ReferenceMode::Independent, ReferenceMode::Previous]);
@@ -1718,6 +1821,7 @@ mod tests {
         );
     }
 
+    /// 验证每个独立帧必须恰好覆盖整个表面。
     #[test]
     fn every_independent_frame_must_cover_the_surface_exactly() {
         let bytes = payload_with_map(

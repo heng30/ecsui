@@ -3,6 +3,14 @@ use quote::quote;
 #[allow(unused_imports)]
 use syn::visit_mut::VisitMut;
 
+/// 将表达式源码中捕获变量的自由使用改写为共享值绑定。
+///
+/// # 参数
+/// - `output`: 待改写的表达式词法流
+/// - `captures`: 需要包裹的捕获变量名
+///
+/// # 返回值
+/// 没有捕获时原样返回；否则返回改写后表达式文本，解析失败时返回编译错误词法流。
 #[allow(dead_code)]
 pub(crate) fn capture_output(
     output: proc_macro2::TokenStream,
@@ -19,6 +27,16 @@ pub(crate) fn capture_output(
     quote!(#output)
 }
 
+/// 剥离绑定包装前缀 `__ecsui_bind(...)` 并返回普通与 prop 捕获名及剩余词法流。
+///
+/// # 参数
+/// - `input`: 可能带绑定包装的宏输入词法流
+///
+/// # 返回值
+/// 返回 `(全部捕获名, prop 捕获名, 剩余词法流)`；没有 `__ecsui_bind` 标记时前两项为空并原样返回输入。
+///
+/// # 错误
+/// 标记后缺少圆括号绑定名单、名单语法非法、或缺少终止 `;` 时返回 `Err`。
 #[allow(dead_code)]
 pub(crate) fn strip_bound_captures(
     input: proc_macro2::TokenStream,
@@ -73,6 +91,16 @@ struct CaptureName {
 
 #[allow(dead_code)]
 impl syn::parse::Parse for CaptureName {
+    /// 解析 `name` 或 `prop(name)` 形式的捕获名。
+    ///
+    /// # 参数
+    /// - `input`: 捕获名解析流
+    ///
+    /// # 返回值
+    /// 普通捕获或标记为 prop 的捕获项。
+    ///
+    /// # 错误
+    /// 标识符解析失败，或 `prop(...)` 内包含多个或缺失名称时返回 `Err`。
     fn parse(input: syn::parse::ParseStream<'_>) -> syn::Result<Self> {
         let name: syn::Ident = input.parse()?;
         if name == "prop" && input.peek(syn::token::Paren) {
@@ -96,6 +124,10 @@ struct BoundCaptureRewriter {
 
 #[allow(dead_code)]
 impl BoundCaptureRewriter {
+    /// 将表达式中对捕获变量的自由使用包裹为局部 `SharedValue` 绑定。
+    ///
+    /// # 参数
+    /// - `expr`: 待改写的表达式，原地替换
     fn wrap(&self, expr: &mut syn::Expr) {
         let captures: Vec<_> = self
             .captures
@@ -112,6 +144,10 @@ impl BoundCaptureRewriter {
         });
     }
 
+    /// 将事件回调表达式中用到的捕获变量提升为共享所有者并注册绑定依赖。
+    ///
+    /// # 参数
+    /// - `expr`: 待改写的事件回调表达式，原地替换
     fn wrap_event(&self, expr: &mut syn::Expr) {
         let captures: Vec<_> = self
             .captures
@@ -154,6 +190,14 @@ pub(crate) struct FreeCaptureUse<'a> {
 }
 
 impl<'a> FreeCaptureUse<'a> {
+    /// 判断模式是否绑定指定标识符。
+    ///
+    /// # 参数
+    /// - `name`: 待查找的变量名
+    /// - `pat`: 待检查的模式
+    ///
+    /// # 返回值
+    /// 模式中任一处以该名称绑定时返回 `true`。
     pub(crate) fn bound_by(name: &'a syn::Ident, pat: &syn::Pat) -> bool {
         Self {
             name,
@@ -162,6 +206,14 @@ impl<'a> FreeCaptureUse<'a> {
         }
         .pattern_binds(pat)
     }
+    /// 判断表达式中是否存在该标识符的自由使用（未被内部模式遮蔽）。
+    ///
+    /// # 参数
+    /// - `expr`: 待检查表达式
+    /// - `name`: 待查找变量名
+    ///
+    /// # 返回值
+    /// 表达式自由引用该名称时返回 `true`。
     pub(crate) fn contains(expr: &syn::Expr, name: &'a syn::Ident) -> bool {
         use syn::visit::Visit;
         let mut visitor = Self {
@@ -173,6 +225,13 @@ impl<'a> FreeCaptureUse<'a> {
         visitor.found
     }
 
+    /// 在模式树中查找绑定指定标识符的位置。
+    ///
+    /// # 参数
+    /// - `pat`: 待检查模式
+    ///
+    /// # 返回值
+    /// 模式绑定该名称时返回 `true`。
     fn pattern_binds(&self, pat: &syn::Pat) -> bool {
         use syn::visit::Visit;
 
@@ -182,6 +241,10 @@ impl<'a> FreeCaptureUse<'a> {
         }
 
         impl<'ast> Visit<'ast> for BindingFinder<'_> {
+            /// 检查 `PatIdent` 是否绑定目标名称并继续访问子模式。
+            ///
+            /// # 参数
+            /// - `pat`: 访问到的标识符模式
             fn visit_pat_ident(&mut self, pat: &'ast syn::PatIdent) {
                 if pat.ident == *self.name {
                     self.found = true;
@@ -198,6 +261,13 @@ impl<'a> FreeCaptureUse<'a> {
         finder.found
     }
 
+    /// 访问条件表达式，处理 `let` 链与 `&&` 左侧绑定的短时遮蔽。
+    ///
+    /// # 参数
+    /// - `condition`: 条件表达式
+    ///
+    /// # 返回值
+    /// 该条件是否在成功路径上绑定目标标识符。
     fn visit_condition(&mut self, condition: &syn::Expr) -> bool {
         use syn::visit::Visit;
 
@@ -221,6 +291,13 @@ impl<'a> FreeCaptureUse<'a> {
         }
     }
 
+    /// 检查标准 `format!`/`format_args!` 调用是否隐式引用目标标识符。
+    ///
+    /// # 参数
+    /// - `macro_call`: 待检查的宏调用
+    ///
+    /// # 返回值
+    /// 若该宏是标准格式化宏则返回 `true`，同时可能将 `found` 置为 `true`；非标准路径或格式非法时返回 `false`。
     fn visit_format_macro(&mut self, macro_call: &syn::Macro) -> bool {
         use syn::parse::Parser;
         use syn::visit::Visit;
@@ -274,12 +351,20 @@ impl<'a> FreeCaptureUse<'a> {
 }
 
 impl<'ast> syn::visit::Visit<'ast> for FreeCaptureUse<'_> {
+    /// 将未遮蔽的同名路径表达式记录为自由捕获使用。
+    ///
+    /// # 参数
+    /// - `path`: 访问到的路径表达式
     fn visit_expr_path(&mut self, path: &'ast syn::ExprPath) {
         if !self.shadowed && path.qself.is_none() && path.path.is_ident(self.name) {
             self.found = true;
         }
     }
 
+    /// 按语句顺序访问代码块，并在每条 `let` 后更新模式遮蔽状态。
+    ///
+    /// # 参数
+    /// - `block`: 待访问代码块
     fn visit_block(&mut self, block: &'ast syn::Block) {
         let was_shadowed = self.shadowed;
         for statement in &block.stmts {
@@ -301,6 +386,10 @@ impl<'ast> syn::visit::Visit<'ast> for FreeCaptureUse<'_> {
         self.shadowed = was_shadowed;
     }
 
+    /// 访问闭包体，并把闭包参数视为块内的遮蔽绑定。
+    ///
+    /// # 参数
+    /// - `closure`: 待访问闭包表达式
     fn visit_expr_closure(&mut self, closure: &'ast syn::ExprClosure) {
         let was_shadowed = self.shadowed;
         self.shadowed |= closure.inputs.iter().any(|pat| self.pattern_binds(pat));
@@ -308,6 +397,10 @@ impl<'ast> syn::visit::Visit<'ast> for FreeCaptureUse<'_> {
         self.shadowed = was_shadowed;
     }
 
+    /// 访问 `for` 循环迭代器与循环体，并把循环模式视为遮蔽绑定。
+    ///
+    /// # 参数
+    /// - `loop_expr`: 待访问的 `for` 表达式
     fn visit_expr_for_loop(&mut self, loop_expr: &'ast syn::ExprForLoop) {
         self.visit_expr(&loop_expr.expr);
         let was_shadowed = self.shadowed;
@@ -316,6 +409,10 @@ impl<'ast> syn::visit::Visit<'ast> for FreeCaptureUse<'_> {
         self.shadowed = was_shadowed;
     }
 
+    /// 访问 `if` 条件与分支，并把条件中 `let` 模式绑定视为仅作用于 `then` 分支的遮蔽。
+    ///
+    /// # 参数
+    /// - `if_expr`: 待访问的 `if` 表达式
     fn visit_expr_if(&mut self, if_expr: &'ast syn::ExprIf) {
         let binds = self.visit_condition(&if_expr.cond);
         let was_shadowed = self.shadowed;
@@ -327,6 +424,10 @@ impl<'ast> syn::visit::Visit<'ast> for FreeCaptureUse<'_> {
         }
     }
 
+    /// 访问 `while` 条件与循环体，并把条件中 `let` 模式绑定视为循环体遮蔽。
+    ///
+    /// # 参数
+    /// - `while_expr`: 待访问的 `while` 表达式
     fn visit_expr_while(&mut self, while_expr: &'ast syn::ExprWhile) {
         let binds = self.visit_condition(&while_expr.cond);
         let was_shadowed = self.shadowed;
@@ -335,6 +436,10 @@ impl<'ast> syn::visit::Visit<'ast> for FreeCaptureUse<'_> {
         self.shadowed = was_shadowed;
     }
 
+    /// 访问 `match` 被匹配表达式与各分支，并按分支模式与守卫处理遮蔽。
+    ///
+    /// # 参数
+    /// - `match_expr`: 待访问的 `match` 表达式
     fn visit_expr_match(&mut self, match_expr: &'ast syn::ExprMatch) {
         self.visit_expr(&match_expr.expr);
         for arm in &match_expr.arms {
@@ -352,6 +457,10 @@ impl<'ast> syn::visit::Visit<'ast> for FreeCaptureUse<'_> {
         }
     }
 
+    /// 访问宏调用，特殊处理 `format!` 与 `matches!`，其余宏尝试按表达式参数扫描。
+    ///
+    /// # 参数
+    /// - `macro_call`: 待访问宏调用
     fn visit_macro(&mut self, macro_call: &'ast syn::Macro) {
         use syn::parse::Parser;
 
@@ -359,7 +468,7 @@ impl<'ast> syn::visit::Visit<'ast> for FreeCaptureUse<'_> {
             return;
         }
 
-        // `matches!` takes a pattern after its first argument.
+        // `matches!` 的第一个参数之后是模式。
         if macro_call
             .path
             .segments
@@ -388,6 +497,14 @@ impl<'ast> syn::visit::Visit<'ast> for FreeCaptureUse<'_> {
     }
 }
 
+/// 判断格式字符串字面量是否以命名参数或 `$` 格式说明引用了指定标识符。
+///
+/// # 参数
+/// - `literal`: 格式字符串字面量
+/// - `name`: 待查找的标识符名
+///
+/// # 返回值
+/// 存在 `{name}`、`{name:...}` 或格式说明中 `$name` 引用时返回 `true`。
 fn format_literal_uses_ident(literal: &str, name: &str) -> bool {
     let bytes = literal.as_bytes();
     let mut index = 0;
@@ -435,6 +552,16 @@ struct MatchesMacroInput {
 }
 
 impl syn::parse::Parse for MatchesMacroInput {
+    /// 解析 `matches!(value, pattern [if guard])` 的输入。
+    ///
+    /// # 参数
+    /// - `input`: `matches!` 宏参数解析流
+    ///
+    /// # 返回值
+    /// 包含被匹配表达式、模式与可选守卫的 `MatchesMacroInput`。
+    ///
+    /// # 错误
+    /// 缺少逗号/模式或可选守卫语法非法时返回 `Err`。
     fn parse(input: syn::parse::ParseStream<'_>) -> syn::Result<Self> {
         let value = input.parse()?;
         input.parse::<syn::Token![,]>()?;
@@ -456,6 +583,14 @@ impl syn::parse::Parse for MatchesMacroInput {
     }
 }
 
+/// 在原始词法流中查找不在成员访问或路径限定位置的指定标识符。
+///
+/// # 参数
+/// - `stream`: 待扫描词法流
+/// - `name`: 待查找标识符
+///
+/// # 返回值
+/// 找到非 `.name` 且非路径段形式的标识符时返回 `true`。
 fn token_stream_uses_ident(stream: proc_macro2::TokenStream, name: &syn::Ident) -> bool {
     use proc_macro2::TokenTree;
 
@@ -478,6 +613,10 @@ fn token_stream_uses_ident(stream: proc_macro2::TokenStream, name: &syn::Ident) 
 
 #[allow(dead_code)]
 impl syn::visit_mut::VisitMut for BoundCaptureRewriter {
+    /// 为 `__compose_factory(...)` 初始化调用中的捕获变量实参套上共享值。
+    ///
+    /// # 参数
+    /// - `local`: 待访问的局部变量语句
     fn visit_local_mut(&mut self, local: &mut syn::Local) {
         syn::visit_mut::visit_local_mut(self, local);
         if !matches!(&local.pat, syn::Pat::Ident(pattern)
@@ -504,6 +643,10 @@ impl syn::visit_mut::VisitMut for BoundCaptureRewriter {
         }
     }
 
+    /// 按需改写字段准备闭包与生成事件绑定表达式的捕获引用。
+    ///
+    /// # 参数
+    /// - `expr`: 待访问并可能改写的表达式
     fn visit_expr_mut(&mut self, expr: &mut syn::Expr) {
         syn::visit_mut::visit_expr_mut(self, expr);
         if let syn::Expr::MethodCall(call) = expr
@@ -522,6 +665,10 @@ impl syn::visit_mut::VisitMut for BoundCaptureRewriter {
         }
     }
 
+    /// 识别特定工厂/效果准备调用并改写其末尾闭包参数。
+    ///
+    /// # 参数
+    /// - `call`: 待访问的函数调用表达式
     fn visit_expr_call_mut(&mut self, call: &mut syn::ExprCall) {
         syn::visit_mut::visit_expr_call_mut(self, call);
         let syn::Expr::Path(path) = &*call.func else {

@@ -1,4 +1,4 @@
-//! Built-in widget descriptors shared by macros, IR, compiler, and VM.
+//! 宏、IR、编译器与 VM 共用的内置控件描述符。
 
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -28,8 +28,10 @@ pub struct WidgetDescriptor {
     pub component_style_fields: &'static [&'static str],
 }
 
+/// 保留给内置布局控件的名称列表。
 pub const RESERVED_LAYOUT_NAMES: &[&str] = &["View", "Row", "Column", "Scroll", "Stack", "Spacer"];
 
+/// `TextInput` 控件自有的样式字段键名列表。
 const TEXT_INPUT_STYLE_FIELDS: &[&str] = &[
     "placeholder_color",
     "cursor_color",
@@ -236,22 +238,58 @@ widget_table! {
     },
 }
 
+/// 按控件名称查找内置控件描述符。
+///
+/// # 参数
+/// - `name`: 控件名称，例如 `"Button"`。
+///
+/// # 返回值
+/// 找到名称完全匹配的描述符时返回 `Some`，否则返回 `None`。
 pub fn widget_by_name(name: &str) -> Option<&'static WidgetDescriptor> {
     BUILTIN_WIDGETS.iter().find(|desc| desc.name == name)
 }
 
+/// 按控件 ID 查找内置控件描述符。
+///
+/// # 参数
+/// - `id`: 控件枚举值。
+///
+/// # 返回值
+/// 找到 ID 匹配的描述符时返回 `Some`，否则返回 `None`。
 pub fn widget_by_id(id: WidgetId) -> Option<&'static WidgetDescriptor> {
     BUILTIN_WIDGETS.iter().find(|desc| desc.id == id)
 }
 
+/// 判断名称是否为保留的内置布局控件名。
+///
+/// # 参数
+/// - `name`: 待检查的控件名称。
+///
+/// # 返回值
+/// 名称出现在 `RESERVED_LAYOUT_NAMES` 中时返回 `true`，否则返回 `false`。
 pub fn is_reserved_layout_name(name: &str) -> bool {
     RESERVED_LAYOUT_NAMES.contains(&name)
 }
 
+/// 查询控件的主属性名称。
+///
+/// # 参数
+/// - `widget_name`: 控件名称。
+///
+/// # 返回值
+/// 控件存在且声明了主属性时返回该属性名，未知控件或未声明主属性时返回 `None`。
 pub fn primary_attr_for(widget_name: &str) -> Option<&'static str> {
     widget_by_name(widget_name).and_then(|desc| desc.primary_attr)
 }
 
+/// 判断某个样式字段是否为指定控件自有的样式字段。
+///
+/// # 参数
+/// - `widget_name`: 控件名称。
+/// - `field`: 样式字段键名。
+///
+/// # 返回值
+/// 控件存在且其 `component_style_fields` 包含该字段时返回 `true`，否则返回 `false`。
 pub fn is_component_style_field(widget_name: &str, field: &str) -> bool {
     widget_by_name(widget_name).is_some_and(|desc| desc.component_style_fields.contains(&field))
 }

@@ -8,7 +8,7 @@ use crate::palette::PaletteDecodeError;
 use crate::reader::ReadError;
 use crate::scene::{Scene, VectorReadError};
 
-/// Source location of a payload validation result.
+/// 负载校验结果在源文件中的位置。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum PayloadLocation {
@@ -19,7 +19,7 @@ pub enum PayloadLocation {
     },
 }
 
-/// Semantic failure reported by bounded payload validation.
+/// 有界负载校验报告的语义失败。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum PayloadValidationFailure {
@@ -33,7 +33,7 @@ pub enum PayloadValidationFailure {
     Module(crate::module::ModuleReadError),
 }
 
-/// A payload validation failure bound to its MIRX source location.
+/// 与 MIRX 源文件位置绑定的负载校验失败。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PayloadValidationError {
     location: PayloadLocation,
@@ -41,14 +41,27 @@ pub struct PayloadValidationError {
 }
 
 impl PayloadValidationError {
+    /// 返回失败所在的源文件位置。
     pub const fn location(&self) -> PayloadLocation {
         self.location
     }
 
+    /// 返回具体的校验失败原因。
     pub const fn failure(&self) -> PayloadValidationFailure {
         self.failure
     }
 
+    /// 将失败原因绑定到指定分块的位置。
+    ///
+    /// # 参数
+    /// - `chunk`: 出错的分块引用
+    /// - `failure`: 校验失败原因
+    ///
+    /// # 返回值
+    /// 带分块位置信息的校验失败。
+    ///
+    /// # Panic
+    /// 当已验证的分块索引无法用 `u16` 表示时 panic。
     fn at_chunk(chunk: ChunkRef<'_>, failure: PayloadValidationFailure) -> Self {
         Self {
             location: PayloadLocation::Chunk {
@@ -69,10 +82,9 @@ pub(crate) enum PreflightStatus {
 }
 
 impl<'a> Reader<'a> {
-    /// Validates every implemented standard payload without allocating.
+    /// 零分配地校验每个已实现的标准负载。
     ///
-    /// Custom chunk types are skipped. A standard type whose preflight is not
-    /// implemented is reported explicitly instead of being treated as valid.
+    /// 自定义分块类型会被跳过。未实现预检的标准类型会被显式报告，而不是视为合法。
     pub fn validate_known_payloads(
         &self,
         limits: &PayloadLimits,
@@ -98,6 +110,16 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
+    /// 校验所有关键分块的负载是否符合要求。
+    ///
+    /// # 参数
+    /// - `limits`: 负载预检上限
+    ///
+    /// # 返回值
+    /// 所有关键分块均被理解且合法时返回 `Ok(())`。
+    ///
+    /// # 错误
+    /// 关键分块类型未知、标准类型未实现预检或负载校验失败时返回对应 `ReadError`。
     pub(super) fn validate_critical_payloads(
         &self,
         limits: &PayloadLimits,
@@ -109,6 +131,20 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// 将关键分块的预检结果转换为读取器要求的结果。
+///
+/// # 参数
+/// - `chunk`: 关键分块引用
+/// - `preflight`: 该分块的预检结果
+///
+/// # 返回值
+/// 预检通过时返回 `Ok(())`。
+///
+/// # 错误
+/// 未实现标准预检或校验失败时返回 `CriticalPayload`，自定义类型时返回 `UnknownCriticalChunk`。
+///
+/// # Panic
+/// 当已验证的分块索引无法用 `u16` 表示时 panic。
 pub(crate) fn require_understood_critical(
     chunk: ChunkRef<'_>,
     preflight: Result<PreflightStatus, PayloadValidationFailure>,
@@ -132,6 +168,20 @@ pub(crate) fn require_understood_critical(
     }
 }
 
+/// 对单个分块执行有界预检并返回其状态。
+///
+/// # 参数
+/// - `chunk`: 待检查分块引用
+/// - `limits`: 负载预检上限
+///
+/// # 返回值
+/// 已校验、标准类型未实现预检或自定义类型三种状态之一。
+///
+/// # 错误
+/// 对应标准负载的解析、结构或资源上限校验失败时返回具体失败原因。
+///
+/// # Panic
+/// 当已识别的 `FRAMES` 或 `MODULE` 分块未返回类型化视图时 panic。
 pub(crate) fn preflight_chunk(
     chunk: ChunkRef<'_>,
     limits: &PayloadLimits,
@@ -189,6 +239,7 @@ pub(crate) fn preflight_chunk(
     }
 }
 
+/// 判断分块类型是否属于当前已定义的标准类型。
 const fn is_standard(chunk_type: ChunkType) -> bool {
     matches!(
         chunk_type,

@@ -5,6 +5,7 @@ use crate::{
     media::DataIntegrity,
 };
 
+/// 验证计划开销与精确相交分区一致，且不读取 DATA。
 #[test]
 fn planned_cost_matches_exact_intersecting_partitions_without_reading_data() {
     let surface = SurfaceDescriptor::new(8, 1, SampleLayout::A8, ColorDescription::NONE).unwrap();
@@ -77,6 +78,7 @@ fn planned_cost_matches_exact_intersecting_partitions_without_reading_data() {
     }
 }
 
+/// 验证空 DATA 请求不会校验未被请求的校验和。
 #[test]
 fn empty_data_requests_do_not_verify_an_unrequested_checksum() {
     let surface =

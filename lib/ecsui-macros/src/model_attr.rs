@@ -25,7 +25,23 @@ struct EffectExtractor {
     cfg_attrs: Vec<Attribute>,
 }
 
+/// 判断属性列表中是否存在可能导致该项被条件编译剔除的属性。
+///
+/// `#[cfg]` 视为必然剔除；`#[cfg_attr]` 递归检查其嵌套属性，无法解析时按可能剔除处理。
+///
+/// # 参数
+/// - `attrs`: 待检查的属性切片
+///
+/// # 返回值
+/// 存在 `cfg` 或可能展开出 `cfg` 的 `cfg_attr` 时返回 `true`
 fn may_be_cfg_removed(attrs: &[Attribute]) -> bool {
+    /// 判断单个元属性是否会在条件编译下移除所在项。
+    ///
+    /// # 参数
+    /// - `meta`: 待检查的属性元数据
+    ///
+    /// # 返回值
+    /// `cfg` 恒为 `true`；`cfg_attr` 解析失败或任一嵌套属性会移除时返回 `true`，否则 `false`
     fn meta_removes_item(meta: &syn::Meta) -> bool {
         if meta.path().is_ident("cfg") {
             return true;
@@ -44,6 +60,15 @@ fn may_be_cfg_removed(attrs: &[Attribute]) -> bool {
     attrs.iter().any(|attr| meta_removes_item(&attr.meta))
 }
 
+/// 从字段或方法属性中筛选出需要转发到访问器上的属性。
+///
+/// 仅保留 `cfg`、`cfg_attr`、`doc` 与 `deprecated`。
+///
+/// # 参数
+/// - `attrs`: 原始属性切片
+///
+/// # 返回值
+/// 按原顺序克隆出的属性列表
 fn accessor_attrs(attrs: &[Attribute]) -> Vec<Attribute> {
     attrs
         .iter()
@@ -57,6 +82,15 @@ fn accessor_attrs(attrs: &[Attribute]) -> Vec<Attribute> {
         .collect()
 }
 
+/// 递归检查类型中是否包含引用。
+///
+/// 检查数组、分组、括号、切片、元组元素以及路径泛型参数中的类型。
+///
+/// # 参数
+/// - `ty`: 待检查的类型
+///
+/// # 返回值
+/// 类型中出现引用时返回 `true`
 fn returns_reference(ty: &Type) -> bool {
     match ty {
         Type::Reference(_) => true,
@@ -86,6 +120,16 @@ fn receiver_is_mut(receiver: &syn::Receiver) -> bool {
         || matches!(receiver.kind, syn::ReceiverKind::Reference(_, _, Some(_)))
 }
 
+/// 判断类型是否为规范形式的 `Result<T, E>`。
+///
+/// 接受裸 `Result`、`core::result::Result` 与 `std::result::Result`，
+/// 要求恰有两个类型参数且不带限定自类型。
+///
+/// # 参数
+/// - `ty`: 待判断的类型
+///
+/// # 返回值
+/// 符合规范 `Result` 形式时返回 `true`
 fn is_canonical_result(ty: &Type) -> bool {
     let ty = match ty {
         Type::Group(group) => return is_canonical_result(&group.elem),
@@ -120,6 +164,13 @@ fn is_canonical_result(ty: &Type) -> bool {
             .all(|argument| matches!(argument, syn::GenericArgument::Type(_)))
 }
 
+/// 判断函数返回类型是否为规范形式的 `Result<T, E>`。
+///
+/// # 参数
+/// - `output`: 函数签名中的返回类型
+///
+/// # 返回值
+/// 显式返回规范 `Result` 时返回 `true`，无返回类型时返回 `false`
 fn returns_canonical_result(output: &syn::ReturnType) -> bool {
     match output {
         syn::ReturnType::Default => false,
@@ -134,6 +185,19 @@ struct ModelOptions {
     export: bool,
 }
 
+/// 解析 `#[model(...)]` 属性参数为 `ModelOptions`。
+///
+/// 支持 `export`、`change = Type`、`watch(name = mask)` 与 `persistence(...)`。
+///
+/// # 参数
+/// - `attr`: `#[model(...)]` 括号内的词法流
+///
+/// # 返回值
+/// 解析成功时返回组装好的 `ModelOptions`
+///
+/// # 错误
+/// 参数未知、重复声明、`change` 不是类型路径、`watch` 缺少标识符或名称重复，
+/// 以及声明了 `watch` 却缺少 `change` 时返回错误
 fn parse_options(attr: TokenStream) -> syn::Result<ModelOptions> {
     let mut options = ModelOptions {
         change: None,
@@ -213,6 +277,18 @@ fn parse_options(attr: TokenStream) -> syn::Result<ModelOptions> {
     Ok(options)
 }
 
+/// 从效果提取方法的返回类型中解析事件类型。
+///
+/// 要求返回 `Option<Event>` 或 `[Option<Event>; N]`。
+///
+/// # 参数
+/// - `output`: 方法的返回类型
+///
+/// # 返回值
+/// 返回事件类型以及是否为单个 `Option`（而非数组）的标记
+///
+/// # 错误
+/// 返回类型不是 `Option<Event>` 或 `[Option<Event>; N]` 时返回错误
 fn effect_item_type(output: &syn::ReturnType) -> syn::Result<(syn::Type, bool)> {
     let syn::ReturnType::Type(_, result) = output else {
         return Err(syn::Error::new_spanned(
@@ -254,6 +330,19 @@ fn effect_item_type(output: &syn::ReturnType) -> syn::Result<(syn::Type, bool)> 
     Ok((event.clone(), single))
 }
 
+/// 展开 `#[model]` 属性宏。
+///
+/// 结构体走字段观测与持久化展开；无参数的固有 `impl` 走方法转发展开。
+///
+/// # 参数
+/// - `attr`: 属性参数词法流
+/// - `item`: 被标注的项
+///
+/// # 返回值
+/// 展开后的词法流
+///
+/// # 错误
+/// 被标注项不是结构体或固有 `impl`，或参数与方法标记非法时返回错误
 pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
     match syn::parse2::<Item>(item)? {
         Item::Struct(item) => expand_struct(item, parse_options(attr)?),
@@ -266,6 +355,18 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
     }
 }
 
+/// 为标注 `#[model]` 的结构体生成句柄、拥有型包装、快照与访问器代码。
+///
+/// # 参数
+/// - `item`: 结构体定义
+/// - `options`: `#[model(...)]` 解析出的选项
+///
+/// # 返回值
+/// 包含原结构体与全部生成代码的词法流
+///
+/// # 错误
+/// `#[observe]`、`#[export]` 使用非法、`watch` 与观测字段冲突，
+/// 或持久化字段声明非法时返回错误
 fn expand_struct(mut item: syn::ItemStruct, options: ModelOptions) -> syn::Result<TokenStream> {
     let owned_fields = owned::lower_fields(&mut item)?;
     let persisted = persistence::take_fields(&mut item, options.persistence.is_some())?;
@@ -648,7 +749,7 @@ fn expand_struct(mut item: syn::ItemStruct, options: ModelOptions) -> syn::Resul
 
         #allow_dead_code
         impl #impl_generics #handle #type_generics #model_where {
-            /// Register one borrowed effect consumer on this Model instance.
+            /// 在该模型实例上注册一个借用式效果消费者。
             pub fn on_effect<__EcsuiEffect>(
                 &self,
                 handler: impl ::core::ops::Fn(&__EcsuiEffect) + 'static,
@@ -702,6 +803,17 @@ fn expand_struct(mut item: syn::ItemStruct, options: ModelOptions) -> syn::Resul
     })
 }
 
+/// 为标注 `#[model]` 的固有 `impl` 生成句柄与拥有型包装的方法转发。
+///
+/// # 参数
+/// - `item`: 固有 `impl` 项
+///
+/// # 返回值
+/// 包含原 `impl` 与生成代码的词法流
+///
+/// # 错误
+/// 目标不是固有 `impl`、自类型不是具名路径、方法签名不满足约束
+/// （非同步安全方法、返回引用、观测方法带参数或泛型等）时返回错误
 fn expand_impl(mut item: syn::ItemImpl) -> syn::Result<TokenStream> {
     if item.trait_.is_some() {
         return Err(syn::Error::new_spanned(
@@ -1282,6 +1394,7 @@ mod tests {
     use quote::quote;
     use syn::parse_quote;
 
+    /// 验证 `cfg_attr` 仅带 `doc` 时不会被视为条件编译，而嵌套 `cfg` 时会。
     #[test]
     fn cfg_attr_without_cfg_keeps_observed_bounds() {
         assert!(!may_be_cfg_removed(&[parse_quote!(
@@ -1292,6 +1405,7 @@ mod tests {
         )]));
     }
 
+    /// 验证生成的 `cfg_attr` 前瞻属性只保留 `cfg`/`cfg_attr`，丢弃 `doc`。
     #[test]
     fn generated_presence_attrs_drop_expression_docs() {
         let attrs = cfg_attrs(&[parse_quote!(
@@ -1303,6 +1417,7 @@ mod tests {
         assert!(!generated.contains("doc"));
     }
 
+    /// 验证每个 `#[observe]` 字段生成独立来源与访问器，未标注字段不生成。
     #[test]
     fn observed_fields_generate_independent_sources() {
         let expanded = expand(
@@ -1325,6 +1440,7 @@ mod tests {
         assert!(!expanded.contains("fn scratch"));
     }
 
+    /// 验证同一字段重复标注 `#[observe]` 会被拒绝。
     #[test]
     fn rejects_duplicate_observe_markers() {
         let error = expand(
@@ -1341,6 +1457,7 @@ mod tests {
         assert!(error.to_string().contains("duplicate"));
     }
 
+    /// 验证 `#[observe(...)]` 带参数会被拒绝。
     #[test]
     fn rejects_observe_arguments() {
         let error = expand(
@@ -1356,6 +1473,7 @@ mod tests {
         assert!(error.to_string().contains("does not take arguments"));
     }
 
+    /// 验证 `impl` 中的 `#[observe]` 方法生成派生来源与 `read_derived` 访问器，普通方法正常转发。
     #[test]
     fn derived_observation_generates_a_separate_source() {
         let expanded = expand(
@@ -1375,6 +1493,7 @@ mod tests {
         assert!(expanded.contains("fn increment"));
     }
 
+    /// 验证 `Handle` 与 `Owned` 两种门面保留原始自类型与参数类型，且可变方法只出现在拥有型门面。
     #[test]
     fn owned_and_registered_facades_keep_raw_types_and_method_roles() {
         let expanded = expand(
@@ -1453,6 +1572,7 @@ mod tests {
         assert_eq!(text.matches("fn take (").count(), 1);
     }
 
+    /// 验证派生与效果存储结构体使用原始自类型（不含 `Self`）并保留 `cfg` 条件。
     #[test]
     fn generated_derived_and_effect_storage_preserves_raw_self_and_cfg() {
         let expanded = expand(
@@ -1496,6 +1616,7 @@ mod tests {
         );
     }
 
+    /// 验证返回 `Result` 的可变方法转发为 `try_update`。
     #[test]
     fn fallible_mutation_uses_try_update() {
         let expanded = expand(
@@ -1512,6 +1633,7 @@ mod tests {
         assert!(expanded.contains("-> Result < Change , Error >"));
     }
 
+    /// 验证返回 `Result` 的只读方法仍转发为 `read` 而非 `try_update`。
     #[test]
     fn fallible_read_stays_on_read() {
         let expanded = expand(
@@ -1528,6 +1650,7 @@ mod tests {
         assert!(!expanded.contains("ModelHandle :: try_update"));
     }
 
+    /// 验证无 `Result` 返回值的可变方法转发为 `update`。
     #[test]
     fn infallible_mutation_stays_on_update() {
         let expanded = expand(
@@ -1544,6 +1667,7 @@ mod tests {
         assert!(!expanded.contains("ModelHandle :: try_update"));
     }
 
+    /// 验证 `#[model(local)]` 方法保留原签名且不生成句柄转发。
     #[test]
     fn local_methods_keep_ordinary_rust_signatures_without_handle_forwarding() {
         let expanded = expand(
@@ -1571,6 +1695,7 @@ mod tests {
         assert!(expanded.contains("data . increment"));
     }
 
+    /// 验证重复的 `#[model(local)]` 标记被拒绝。
     #[test]
     fn rejects_duplicate_local_markers() {
         let error = expand(
@@ -1587,6 +1712,7 @@ mod tests {
         assert!(error.to_string().contains("duplicate #[model(local)]"));
     }
 
+    /// 验证 `#[model]`、`#[model(remote)]` 等非 `local` 写法被拒绝。
     #[test]
     fn rejects_non_local_model_method_markers() {
         for marker in [
@@ -1612,6 +1738,7 @@ mod tests {
         }
     }
 
+    /// 验证 `#[model(local)]` 不能与 `#[observe]` 或 `#[effects]` 组合。
     #[test]
     fn rejects_local_observer_and_effect_combinations() {
         for marker in [quote!(#[observe]), quote!(#[effects])] {
@@ -1630,6 +1757,7 @@ mod tests {
         }
     }
 
+    /// 验证 `is_canonical_result` 能剥离分组与括号，并识别 `core`/`std` 的 `Result`。
     #[test]
     fn canonical_result_detection_peels_groups_and_parentheses() {
         assert!(is_canonical_result(&parse_quote!((Result<Change, Error>))));
@@ -1645,6 +1773,7 @@ mod tests {
         assert!(!is_canonical_result(&parse_quote!(Result<Change>)));
     }
 
+    /// 验证带参数的 `#[observe]` 方法被拒绝。
     #[test]
     fn rejects_derived_observation_with_arguments() {
         let error = expand(
@@ -1660,6 +1789,7 @@ mod tests {
         assert!(error.to_string().contains("no arguments"));
     }
 
+    /// 验证 `change` 与 `watch` 选项生成具名修订号访问器并在发布时检查掩码。
     #[test]
     fn change_masks_generate_named_revision_getters() {
         let expanded = expand(
@@ -1677,6 +1807,7 @@ mod tests {
         assert!(expanded.contains("change . contains"));
     }
 
+    /// 验证声明 `watch` 但缺少 `change` 类型时被拒绝。
     #[test]
     fn rejects_watch_without_change_type() {
         let error = expand(
@@ -1691,6 +1822,7 @@ mod tests {
         assert!(error.to_string().contains("requires change"));
     }
 
+    /// 验证 `watch` 生成的修订号访问器与观测字段同名时被拒绝。
     #[test]
     fn rejects_revision_getter_collision_with_observed_field() {
         let error = expand(
@@ -1706,6 +1838,7 @@ mod tests {
         assert!(error.to_string().contains("conflicts"));
     }
 
+    /// 验证 `#[effects]` 方法生成类型化路由且不生成提取器转发方法。
     #[test]
     fn effects_generate_typed_routes_without_forwarding_extractors() {
         let expanded = expand(
@@ -1725,6 +1858,7 @@ mod tests {
         assert!(!expanded.contains("fn take_notes (& self"));
     }
 
+    /// 验证返回 `Option<Event>` 的效果使用单槽数组并以借用方式投递。
     #[test]
     fn optional_effect_uses_one_slot_and_the_same_borrowed_delivery() {
         let expanded = expand(
@@ -1744,6 +1878,7 @@ mod tests {
         assert!(!expanded.contains("fn take_note (& self"));
     }
 
+    /// 验证同一事件类型的多个效果提取器被拒绝。
     #[test]
     fn rejects_duplicate_effect_types() {
         let error = expand(
@@ -1761,6 +1896,7 @@ mod tests {
         assert!(error.to_string().contains("duplicate effect type"));
     }
 
+    /// 验证返回 `Vec<Note>` 的效果提取器被拒绝，仅接受 `Option` 与数组形式。
     #[test]
     fn rejects_unbounded_effect_result() {
         let error = expand(
@@ -1776,6 +1912,7 @@ mod tests {
         assert!(error.to_string().contains("[Option<Event>; N]"));
     }
 
+    /// 验证同一 `cfg` 下重复的事件类型被拒绝。
     #[test]
     fn rejects_duplicate_effect_types_under_the_same_cfg() {
         let error = expand(
@@ -1795,6 +1932,7 @@ mod tests {
         assert!(error.to_string().contains("duplicate effect type"));
     }
 
+    /// 验证不同 `cfg` 条件下相同事件类型可以共存。
     #[test]
     fn allows_effect_types_under_distinct_cfgs() {
         expand(
@@ -1813,6 +1951,7 @@ mod tests {
         .unwrap();
     }
 
+    /// 验证嵌套在 `Option` 中的引用返回类型被拒绝。
     #[test]
     fn rejects_nested_reference_returns() {
         let error = expand(

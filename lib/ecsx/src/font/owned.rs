@@ -16,8 +16,8 @@ use crate::{
     types::Fixed,
 };
 
-/// Owned face metadata and stored samples. Encoded surfaces remain encoded.
-/// Structural fields are private so borrowed emission cannot observe invalid references.
+/// 拥有所有权的字面元数据与存储样本。编码后的表面保持编码状态。
+/// 结构字段为私有，使借用发射过程无法观察到无效引用。
 #[derive(Clone, Debug, PartialEq)]
 pub struct Font {
     face: FontFace,
@@ -77,7 +77,7 @@ enum Storage {
 }
 
 impl Font {
-    /// Owns validated metadata and stored DATA after bounding every persistent allocation.
+    /// 在限制所有持久分配上限后，拥有已验证的元数据与存储 DATA。
     pub fn from_asset(asset: FontAsset<'_>, limits: &PayloadLimits) -> Result<Self, FontError> {
         asset.preflight(limits)?;
         let mut size = OwnedSize::new(limits.max_decoded_bytes());
@@ -205,6 +205,10 @@ impl Font {
         })
     }
 
+    /// 预分配长度为 `len`（元素个数）的空向量，不初始化元素。
+    ///
+    /// # 错误
+    /// 分配失败时返回 `FontError::AllocationFailed`。
     fn reserve<T>(len: usize) -> Result<Vec<T>, FontError> {
         let mut values = Vec::new();
         values
@@ -212,42 +216,59 @@ impl Font {
             .map_err(|_| FontError::AllocationFailed)?;
         Ok(values)
     }
+    /// 预分配后复制切片内容到新向量。
+    ///
+    /// # 错误
+    /// 分配失败时返回 `FontError::AllocationFailed`。
     fn copy<T: Copy>(values: &[T]) -> Result<Vec<T>, FontError> {
         let mut owned = Self::reserve(values.len())?;
         owned.extend_from_slice(values);
         Ok(owned)
     }
 
+    /// 返回字面记录。
     pub const fn face(&self) -> FontFace {
         self.face
     }
+    /// 返回已拥有的字符到字形映射条目切片。
     pub fn cmap(&self) -> &[CmapEntry] {
         &self.cmap
     }
+    /// 返回已拥有的稀疏字形 ID 切片；未提供时为 `None`。
     pub fn glyph_ids(&self) -> Option<&[GlyphId]> {
         self.glyph_ids.as_deref()
     }
+    /// 返回前进量源的借用视图。
     pub fn advance_source(&self) -> FontAdvanceSource<'_> {
         match &self.advance_source {
             AdvanceSource::Advances(values) => FontAdvanceSource::Advances(values),
             AdvanceSource::Shaping(bytes) => FontAdvanceSource::Shaping(bytes),
         }
     }
+    /// 返回已拥有的栅格度量切片（按表示与字形排列）。
     pub fn raster_metrics(&self) -> &[RasterMetrics] {
         &self.raster_metrics
     }
+    /// 返回表示（representation）数量。
     pub fn representation_count(&self) -> usize {
         self.representations.len()
     }
+    /// 返回表面数量。
     pub fn surface_count(&self) -> usize {
         self.surfaces.len()
     }
+    /// 返回指定序号的表示资产，越界时返回 `None`。
     pub fn representation(&self, index: usize) -> Option<RepresentationAsset> {
         self.representations.get(index).map(|r| {
             let value = RepresentationAsset::new(r.metadata, r.surface);
             r.atlas_map.map_or(value, |map| value.with_atlas_map(map))
         })
     }
+    /// 返回指定序号的字形表面资产，越界时返回 `None`。
+    ///
+    /// # Panic
+    /// 已校验的内部表项（单元边界、引用表面、图集映射、存储数据）若不满足不变式，
+    /// 内部 `expect` 会 panic。
     pub fn surface(&self, index: usize) -> Option<GlyphSurfaceAsset<'_>> {
         let surface = self.surfaces.get(index)?;
         let map = match surface.packing {
@@ -322,6 +343,15 @@ impl Font {
         })
     }
 
+    /// 就地替换指定序号的映射条目，并校验排序与目标字形存在性。
+    ///
+    /// # 参数
+    /// - `index`: 要替换的条目下标
+    /// - `entry`: 新映射条目
+    ///
+    /// # 错误
+    /// 下标越界返回 `GlyphOutOfBounds`；新条目破坏严格递增排序返回 `Cmap(NotSorted)`；
+    /// 目标字形无栅格条目返回 `MissingRasterGlyph`。
     pub fn set_cmap_entry(&mut self, index: usize, entry: CmapEntry) -> Result<(), FontError> {
         if index >= self.cmap.len() {
             return Err(FontError::GlyphOutOfBounds { index });
@@ -351,6 +381,7 @@ impl Font {
         Ok(())
     }
 
+    /// 根据可选稀疏字形 ID 表将字形 ID 转换为栅格序号，无效时返回 `None`。
     fn raster_ordinal(ids: Option<&[GlyphId]>, count: u16, glyph_id: GlyphId) -> Option<usize> {
         match ids {
             Some(ids) => ids.binary_search(&glyph_id).ok(),
@@ -361,6 +392,7 @@ impl Font {
         }
     }
 
+    /// 返回可变的直接前进量表；使用整形数据作为源时返回 `None`。
     pub fn advances_mut(&mut self) -> Option<&mut [Fixed]> {
         match &mut self.advance_source {
             AdvanceSource::Advances(values) => Some(values),
@@ -368,16 +400,23 @@ impl Font {
         }
     }
 
+    /// 返回可变的栅格度量切片。
     pub fn raster_metrics_mut(&mut self) -> &mut [RasterMetrics] {
         &mut self.raster_metrics
     }
 
+    /// 在给定资源上限下预检当前字体能否合法编码。
     pub fn preflight(&self, limits: &PayloadLimits) -> Result<(), FontError> {
         Source::preflight(self, limits)
     }
+    /// 返回当前字体编码后的总字节数。
     pub fn encoded_len(&self) -> Result<usize, FontError> {
         Ok(Plan::new(self)?.len)
     }
+    /// 将编码结果写入调用方缓冲区并返回写入字节数。
+    ///
+    /// # 错误
+    /// 缓冲区小于编码长度时返回 `BufferTooSmall`；验证或发射失败时返回对应错误。
     pub fn encode_into(&self, output: &mut [u8]) -> Result<usize, FontError> {
         let plan = Plan::new(self)?;
         if output.len() < plan.len {
@@ -389,6 +428,7 @@ impl Font {
         plan.emit(PayloadOutput::buffer(&mut output[..plan.len]));
         Ok(plan.len)
     }
+    /// 编码并返回新分配的完整字节向量。
     pub fn encode(&self) -> Result<Vec<u8>, FontError> {
         let plan = Plan::new(self)?;
         let mut bytes = Self::reserve(plan.len)?;
@@ -396,6 +436,7 @@ impl Font {
         plan.emit(PayloadOutput::buffer(&mut bytes));
         Ok(bytes)
     }
+    /// 判断给定字节是否与当前字体的规范编码逐字节相等。
     pub fn matches_payload(&self, bytes: &[u8]) -> Result<bool, FontError> {
         let plan = Plan::new(self)?;
         Ok(bytes.len() == plan.len && plan.emit(PayloadOutput::comparison(bytes)))
@@ -403,38 +444,52 @@ impl Font {
 }
 
 impl Source for &Font {
+    /// 返回字面记录。
     fn face(&self) -> FontFace {
         self.face
     }
+    /// 返回字符到字形映射条目切片。
     fn cmap(&self) -> &[CmapEntry] {
         &self.cmap
     }
+    /// 返回稀疏字形 ID 切片。
     fn glyph_ids(&self) -> Option<&[GlyphId]> {
         self.glyph_ids.as_deref()
     }
+    /// 返回前进量源的借用视图。
     fn advance_source(&self) -> FontAdvanceSource<'_> {
         Font::advance_source(self)
     }
+    /// 返回栅格度量切片。
     fn raster_metrics(&self) -> &[RasterMetrics] {
         &self.raster_metrics
     }
+    /// 返回表示数量。
     fn representation_count(&self) -> usize {
         self.representations.len()
     }
+    /// 返回表面数量。
     fn surface_count(&self) -> usize {
         self.surfaces.len()
     }
+    /// 返回图集映射数量。
     fn atlas_map_count(&self) -> usize {
         self.maps.len()
     }
+    /// 返回指定序号的表示资产。
     fn representation(&self, index: usize) -> Option<RepresentationAsset> {
         Font::representation(self, index)
     }
+    /// 返回指定序号的图集映射，越界时返回 `None`。
+    ///
+    /// # Panic
+    /// 已校验的图集边界若不满足不变式，内部 `expect` 会 panic。
     fn atlas_map(&self, index: usize) -> Option<AtlasMap<'_>> {
         self.maps.get(index).map(|map| {
             AtlasMap::new(map.width, map.height, &map.regions).expect("validated owned map")
         })
     }
+    /// 返回指定序号的字形表面资产。
     fn surface(&self, index: usize) -> Option<GlyphSurfaceAsset<'_>> {
         Font::surface(self, index)
     }
@@ -445,9 +500,15 @@ struct OwnedSize {
     limit: usize,
 }
 impl OwnedSize {
+    /// 以字节上限初始化累计器。
     fn new(limit: usize) -> Self {
         Self { used: 0, limit }
     }
+    /// 累加 `len` 个 `T` 类型元素的字节数，并校验是否超出上限。
+    ///
+    /// # 错误
+    /// 乘法或累加溢出返回 `SizeOverflow`；累计值超过 `limit` 返回
+    /// `OwnedBytesLimitExceeded`。
     fn items<T>(&mut self, len: usize) -> Result<(), FontError> {
         self.used = len
             .checked_mul(size_of::<T>())

@@ -7,6 +7,7 @@ use crate::{
     image::{ColorDescription, RawImageAsset, SurfaceDescriptor, UnitGroup},
 };
 
+/// 断言对每种已知布局，`decode_from` 都能从参考表面重建当前帧并写入带步长的单元存储，且不触碰缓冲区末尾。
 #[test]
 fn previous_surface_reconstructs_every_layout_into_strided_unit_storage() {
     let layouts = [
@@ -111,6 +112,7 @@ fn previous_surface_reconstructs_every_layout_into_strided_unit_storage() {
     }
 }
 
+/// 断言独立参考模式下 FRAME_DELTA 规划被拒，且无参考解码在写入前返回错误并保持输出不变。
 #[test]
 fn independent_delta_and_reference_free_execution_are_rejected_before_writes() {
     let surface = SurfaceDescriptor::new(1, 1, SampleLayout::A8, ColorDescription::NONE).unwrap();

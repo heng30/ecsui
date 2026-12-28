@@ -1,6 +1,7 @@
 use super::*;
 use alloc::{vec, vec::Vec};
 
+/// 验证元素大小与默认省略规则对应唯一的规范记录。
 #[test]
 fn element_size_and_default_omission_have_one_canonical_record() {
     assert_eq!(Rle::default(), Rle::new());
@@ -42,6 +43,7 @@ fn element_size_and_default_omission_have_one_canonical_record() {
     );
 }
 
+/// 验证规范编码选择实际更小的流，并在大小相等时稳定选择阈值二。
 #[test]
 fn canonical_encoding_selects_actual_size_and_stable_ties() {
     let codec = Rle::new();
@@ -75,6 +77,7 @@ fn canonical_encoding_selects_actual_size_and_stable_ties() {
     assert_eq!(&out[8..], &[0xad; 4]);
 }
 
+/// 验证每个控制字节都正向有界且各解码相互独立。
 #[test]
 fn every_control_is_positive_bounded_and_independent() {
     for element in 1..=4 {
@@ -114,6 +117,7 @@ fn every_control_is_positive_bounded_and_independent() {
     assert_eq!(encoded[0], 127);
 }
 
+/// 验证计数、截断、溢出与容量错误都在写入之前报告。
 #[test]
 fn count_truncation_overflow_and_capacity_errors_precede_writes() {
     let codec = Rle::new();

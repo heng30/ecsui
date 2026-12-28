@@ -4,12 +4,13 @@ use super::{FontRepresentation, FontRepresentationError, FontRepresentationKind}
 use crate::image::{SampleLayout, SurfaceDescriptor, SurfacePlanError, SurfaceRequirements};
 use crate::wire::{read_u16_le, read_u32_le, write_u16_le, write_u32_le};
 
+/// 单条字形表现记录的字节长度。
 pub(in crate::font) const REPRESENTATION_RECORD_LEN: usize = 20;
 
-/// Compact representation semantics and references to shared glyph storage.
+/// 紧凑的表现语义描述，以及指向共享字形存储的引用。
 ///
-/// Sample depth and decoded selection cost live only in the bound surface.
-/// Native metadata must pass `validate_for` at complete face binding.
+/// 采样位深与解码选择开销只存在于绑定后的表面中。
+/// 原生元数据在完整字面绑定时必须通过 `validate_for`。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RepresentationRecord {
     metadata: FontRepresentation,
@@ -19,6 +20,7 @@ pub struct RepresentationRecord {
 }
 
 impl RepresentationRecord {
+    /// 用表现元数据与表面索引构造记录，图集映射范围默认为零（即省略）。
     pub(in crate::font) const fn new(metadata: FontRepresentation, surface_index: u16) -> Self {
         Self {
             metadata,
@@ -28,31 +30,35 @@ impl RepresentationRecord {
         }
     }
 
-    /// Uses region-record ordinals; zero offset and count omit the map.
+    /// 设置图集映射范围，使用区域记录的序号；偏移与计数均为 0 时省略该映射。
     pub(in crate::font) const fn with_atlas_map_range(mut self, offset: u32, count: u32) -> Self {
         self.atlas_map_offset = offset;
         self.atlas_map_count = count;
         self
     }
 
+    /// 返回该记录携带的表现元数据。
     pub const fn representation(self) -> FontRepresentation {
         self.metadata
     }
 
+    /// 返回该记录引用的表面索引。
     pub const fn surface_index(self) -> u16 {
         self.surface_index
     }
 
+    /// 返回图集映射表的起始偏移（区域记录序号）。
     pub const fn atlas_map_offset(self) -> u32 {
         self.atlas_map_offset
     }
 
+    /// 返回图集映射表的记录条数。
     pub const fn atlas_map_count(self) -> u32 {
         self.atlas_map_count
     }
 
-    /// Resolves one record against logical surface metadata, without sample I/O.
-    /// Trailing bytes are not consumed; the complete face checks referenced tables.
+    /// 结合逻辑表面元数据解析一条记录，不读取任何采样字节。
+    /// 尾部字节不会被消耗；引用的表由完整字面校验。
     pub(in crate::font) fn from_record(
         bytes: &[u8],
         surface: SurfaceDescriptor,
@@ -84,7 +90,7 @@ impl RepresentationRecord {
         Ok(record)
     }
 
-    /// Rejects stale native depth or cost metadata before complete face emission.
+    /// 在完整字面输出之前，拒绝过期的原生位深或开销元数据。
     pub(in crate::font) fn validate_for(
         self,
         surface: SurfaceDescriptor,
@@ -112,6 +118,10 @@ impl RepresentationRecord {
         Ok(())
     }
 
+    /// 将该记录编码为 20 字节线格式记录。
+    ///
+    /// # 错误
+    /// 图集映射只设置了偏移而没有计数，或偏移与计数相加溢出时返回 `RepresentationRecordError`。
     pub(in crate::font) fn encode_record(
         self,
     ) -> Result<[u8; REPRESENTATION_RECORD_LEN], RepresentationRecordError> {
@@ -129,6 +139,7 @@ impl RepresentationRecord {
         Ok(record)
     }
 
+    /// 校验图集映射偏移与计数自洽：计数为 0 时偏移必须为 0，且二者相加不得溢出。
     fn validate_atlas_map_range(self) -> Result<(), RepresentationRecordError> {
         if self.atlas_map_count == 0 {
             return if self.atlas_map_offset == 0 {
@@ -156,6 +167,7 @@ struct Fields {
 }
 
 impl Fields {
+    /// 从表现元数据提取线格式字段：类别、设计字号、字号范围与细节字段。
     const fn from_metadata(metadata: FontRepresentation) -> Self {
         let (class, min_ppem, max_ppem, detail) = match metadata.kind() {
             FontRepresentationKind::Coverage { .. } => (0, 0, 0, 0),
@@ -175,6 +187,10 @@ impl Fields {
         }
     }
 
+    /// 结合表面采样布局将线格式字段还原为表现元数据，采样位深与解码开销均取自表面。
+    ///
+    /// # 错误
+    /// 类别未知、覆盖率字段非规范、表面布局不是 alpha、内存规划失败或表现校验失败时返回错误。
     fn resolve(
         self,
         surface: SurfaceDescriptor,
@@ -221,7 +237,7 @@ impl Fields {
     }
 }
 
-/// Invalid wire semantics, inconsistent native surface hints or short output.
+/// 线格式语义非法、原生表面提示不一致或输出缓冲区过短。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum RepresentationRecordError {

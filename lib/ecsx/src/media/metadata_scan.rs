@@ -12,18 +12,21 @@ pub(super) struct MetadataCoverage {
 }
 
 impl MetadataCoverage {
+    /// 从头部之后开始，创建一个覆盖给定负载总长度的元数据区间跟踪器。
     pub(super) fn new(len: usize) -> Self {
         Self {
             start: MEDIA_HEADER_LEN,
             len,
         }
     }
+    /// 返回当前元数据起点到 DATA 区段起点之间的范围，并将起点推进到该区段之后。
     pub(super) fn before_data(&mut self, descriptor: MediaSectionDescriptor) -> Range<usize> {
         let start = self.start;
         let end = descriptor.offset() as usize;
         self.start = end + descriptor.size() as usize;
         start..end
     }
+    /// 返回最后一个 DATA 区段之后到负载末尾的剩余范围。
     pub(super) fn tail(&self) -> Range<usize> {
         self.start..self.len
     }
@@ -41,9 +44,9 @@ enum Phase {
     Done,
 }
 
-/// Constant-storage validation of metadata checksum coverage using source windows.
+/// 使用数据源窗口对元数据校验和覆盖范围做常量存储校验。
 ///
-/// Read the range returned by [`Self::read_range`] and pass any nonempty prefix to [`Self::accept`]. No input borrow is retained. Directory records are visited twice, so reads can move backwards. DATA bytes are excluded; all other covered bytes, including padding and the whole-DATA checksum trailer, are included. Finishing this scan does not validate DATA or typed payload semantics.
+/// 读取 [`Self::read_range`] 返回的范围，并将任意非空前缀传给 [`Self::accept`]。不会保留输入字节的借用。目录记录会被访问两次，因此读取可能向后回退。DATA 字节被排除；其余所有覆盖字节（包括填充和整个 DATA 校验和尾部）都纳入校验。完成此扫描不会校验 DATA 或带类型负载的语义。
 pub struct MetadataScan {
     scan: SectionScan,
     coverage: MetadataCoverage,
@@ -54,6 +57,7 @@ pub struct MetadataScan {
 }
 
 impl MetadataScan {
+    /// 初始化元数据校验和扫描状态，先覆盖头部字段和目录区域。
     pub(super) fn new(layout: MediaLayout) -> Self {
         let header = layout.header();
         let count = header.section_count().to_le_bytes();
@@ -75,6 +79,7 @@ impl MetadataScan {
         state
     }
 
+    /// 返回当前需要从数据源读取的字节范围；扫描完成时返回 `None`。
     pub fn read_range(&self) -> Option<Range<usize>> {
         match self.phase {
             Phase::Directory | Phase::LocateData => {
@@ -86,7 +91,7 @@ impl MetadataScan {
         }
     }
 
-    /// Accept a prefix of the requested range. Empty, oversized or post-completion input is rejected without changing state. Each call performs work bounded by the supplied byte count.
+    /// 接受当前请求范围的一个前缀。空输入、超出范围或扫描完成后的输入会被拒绝且不改变状态。每次调用执行的工作量以传入字节数为界。
     pub fn accept(&mut self, bytes: &[u8]) -> Result<(), MediaPayloadError> {
         let range = self
             .read_range()
@@ -154,7 +159,7 @@ impl MetadataScan {
         Ok(())
     }
 
-    /// Reject incomplete coverage or a mismatched checksum. No source is read by this call.
+    /// 拒绝不完整的覆盖范围或不匹配的校验和。此调用不读取数据源。
     pub fn finish(self) -> Result<(), MediaPayloadError> {
         if !matches!(self.phase, Phase::Done) {
             return Err(MediaPayloadError::InvalidDataRange);
@@ -167,6 +172,7 @@ impl MetadataScan {
         Ok(())
     }
 
+    /// 转入读取给定字节范围的阶段；范围为空时直接结束或继续定位 DATA 区段。
     fn body(&mut self, range: Range<usize>, terminal: bool) {
         if range.is_empty() {
             if terminal {
@@ -183,6 +189,7 @@ impl MetadataScan {
         }
     }
 
+    /// 若还有目录记录则继续定位 DATA 区段，否则转入读取尾部覆盖范围。
     fn locate_or_tail(&mut self) {
         if self.scan.record_range().is_some() {
             self.phase = Phase::LocateData;

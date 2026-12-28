@@ -2,17 +2,17 @@ use core::iter::FusedIterator;
 
 use crate::types::Color;
 
-/// Borrowed view over ordered straight-alpha RGBA colors.
+/// 有序直通 alpha RGBA 颜色的借用视图。
 ///
-/// Each color occupies four bytes in `[r, g, b, a]` order. Iteration decodes
-/// colors by value without allocating or changing the color channels.
+/// 每个颜色按 `[r, g, b, a]` 顺序占四个字节。迭代按值解码颜色，
+/// 不分配内存也不修改颜色通道。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ColorTableView<'a> {
     rgba: &'a [u8],
 }
 
 impl<'a> ColorTableView<'a> {
-    /// Borrows whole RGBA entries, including an empty table. A partial entry returns `None`.
+    /// 借用完整的 RGBA 表项，允许空表；末尾存在不完整的表项时返回 `None`。
     pub fn from_rgba_bytes(rgba: &'a [u8]) -> Option<Self> {
         rgba.chunks_exact(4)
             .remainder()
@@ -20,29 +20,29 @@ impl<'a> ColorTableView<'a> {
             .then_some(Self { rgba })
     }
 
-    /// Returns the number of colors in the table.
+    /// 返回表中的颜色数量。
     pub const fn len(&self) -> usize {
         self.rgba.len() / 4
     }
 
-    /// Returns whether the table contains no colors.
+    /// 返回表中是否不含任何颜色。
     pub const fn is_empty(&self) -> bool {
         self.rgba.is_empty()
     }
 
-    /// Returns the exact ordered straight-alpha RGBA bytes.
+    /// 返回有序的原始直通 alpha RGBA 字节。
     pub const fn as_bytes(&self) -> &'a [u8] {
         self.rgba
     }
 
-    /// Decodes the color at `index` without allocating.
+    /// 解码指定下标的颜色而不分配内存；下标越界时返回 `None`。
     pub fn get(&self, index: usize) -> Option<Color> {
         let start = index.checked_mul(4)?;
         let end = start.checked_add(4)?;
         self.rgba.get(start..end).map(decode_rgba)
     }
 
-    /// Iterates over the colors in wire order without allocating.
+    /// 按线格式顺序迭代颜色而不分配内存。
     pub fn iter(&self) -> ColorTableIter<'a> {
         ColorTableIter {
             remaining: self.rgba,
@@ -54,12 +54,13 @@ impl<'a> IntoIterator for ColorTableView<'a> {
     type Item = Color;
     type IntoIter = ColorTableIter<'a>;
 
+    /// 返回按线格式顺序遍历颜色的迭代器。
     fn into_iter(self) -> Self::IntoIter {
         self.iter()
     }
 }
 
-/// Iterator over a borrowed straight-alpha RGBA color table.
+/// 借用直通 alpha RGBA 颜色表的迭代器。
 #[derive(Clone, Debug)]
 pub struct ColorTableIter<'a> {
     remaining: &'a [u8],
@@ -68,6 +69,7 @@ pub struct ColorTableIter<'a> {
 impl Iterator for ColorTableIter<'_> {
     type Item = Color;
 
+    /// 从剩余字节头部解码并返回下一个颜色；已耗尽时返回 `None`。
     fn next(&mut self) -> Option<Self::Item> {
         if self.remaining.is_empty() {
             return None;
@@ -77,6 +79,7 @@ impl Iterator for ColorTableIter<'_> {
         Some(decode_rgba(rgba))
     }
 
+    /// 跳过前 `n` 个颜色并返回下一个；下标溢出或越过剩余长度时耗尽迭代器并返回 `None`。
     fn nth(&mut self, n: usize) -> Option<Self::Item> {
         let Some(offset) = n.checked_mul(4) else {
             self.remaining = &[];
@@ -90,6 +93,7 @@ impl Iterator for ColorTableIter<'_> {
         self.next()
     }
 
+    /// 返回剩余颜色数量的精确上下界。
     fn size_hint(&self) -> (usize, Option<usize>) {
         let len = self.remaining.len() / 4;
         (len, Some(len))
@@ -97,6 +101,7 @@ impl Iterator for ColorTableIter<'_> {
 }
 
 impl DoubleEndedIterator for ColorTableIter<'_> {
+    /// 从剩余字节尾部解码并返回前一个颜色；已耗尽时返回 `None`。
     fn next_back(&mut self) -> Option<Self::Item> {
         if self.remaining.is_empty() {
             return None;
@@ -107,6 +112,7 @@ impl DoubleEndedIterator for ColorTableIter<'_> {
         Some(decode_rgba(rgba))
     }
 
+    /// 从尾部跳过 `n` 个颜色并返回下一个；越界时耗尽迭代器并返回 `None`。
     fn nth_back(&mut self, n: usize) -> Option<Self::Item> {
         if n >= self.len() {
             self.remaining = &[];
@@ -121,6 +127,7 @@ impl DoubleEndedIterator for ColorTableIter<'_> {
 impl ExactSizeIterator for ColorTableIter<'_> {}
 impl FusedIterator for ColorTableIter<'_> {}
 
+/// 将四个原始字节按直通 alpha RGBA 解码为 `Color`。
 fn decode_rgba(rgba: &[u8]) -> Color {
     debug_assert_eq!(rgba.len(), 4);
     Color::rgba(rgba[0], rgba[1], rgba[2], rgba[3])
@@ -132,6 +139,7 @@ mod tests {
 
     use super::*;
 
+    /// 验证视图保留字节顺序、重复颜色和直通 alpha，并保持双端迭代语义。
     #[test]
     fn view_preserves_bytes_order_duplicates_and_straight_alpha() {
         let rgba = [
@@ -171,6 +179,7 @@ mod tests {
         assert!(size_of::<ColorTableIter<'_>>() <= 16);
     }
 
+    /// 验证构造函数拒绝不足四项的字节尾巴并接受空表。
     #[test]
     fn constructor_rejects_partial_colors_and_accepts_empty_tables() {
         assert_eq!(ColorTableView::from_rgba_bytes(&[1, 2, 3]), None);

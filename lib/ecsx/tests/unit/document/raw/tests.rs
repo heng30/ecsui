@@ -9,10 +9,21 @@ use crate::{
     ColorFormat, FlatImageInput, ImageChunkInput, encode_chunk_image, encode_chunks, encode_flat,
 };
 
+/// 构造假设自定义负载可重定位、未显式声明关键语义的原始分块策略。
 const fn assumed_policy() -> RawChunkPolicy {
     RawChunkPolicy::infer().with_relocation(RelocationAssumption::AssumeRelocatable)
 }
 
+/// 构造带指定分块类型、标志、负载与策略的 `RawChunkInput`。
+///
+/// # 参数
+/// - `chunk_type`: 分块类型。
+/// - `flags`: 分块标志位。
+/// - `payload`: 负载输入（借用或拥有）。
+/// - `policy`: 原始分块写入策略。
+///
+/// # 返回值
+/// 组装好的 `RawChunkInput`。
 fn raw<'a>(
     chunk_type: ChunkType,
     flags: ChunkFlags,
@@ -24,6 +35,10 @@ fn raw<'a>(
         .with_policy(policy)
 }
 
+/// 编码一张 2x2 的 A8 测试图像并返回其 IMAGE 负载字节。
+///
+/// # 返回值
+/// 从编码结果中截取出的 IMAGE 负载。
 fn valid_image_payload() -> Vec<u8> {
     let file = encode_chunk_image(&ImageChunkInput {
         width: 2,
@@ -39,6 +54,7 @@ fn valid_image_payload() -> Vec<u8> {
     file[start..start + len].to_vec()
 }
 
+/// 验证 `ChunkIdPlan` 在空范围、上界边界与批量溢出时的分配结果。
 #[test]
 fn chunk_id_plans_cover_empty_boundary_and_batch_overflow() {
     let empty = ChunkIdPlan::new(u32::MAX, 0).unwrap();
@@ -62,20 +78,40 @@ fn chunk_id_plans_cover_empty_boundary_and_batch_overflow() {
     );
 }
 
+/// 按文档顺序收集每个分块的 ID。
+///
+/// # 参数
+/// - `document`: 待遍历的文档。
+///
+/// # 返回值
+/// 按顺序排列的 `ChunkId` 列表。
 fn ids(document: &Document<'_>) -> Vec<ChunkId> {
     document.chunks().map(|chunk| chunk.id()).collect()
 }
 
+/// 按文档顺序收集每个分块的分块类型。
+///
+/// # 参数
+/// - `document`: 待遍历的文档。
+///
+/// # 返回值
+/// 按顺序排列的 `ChunkType` 列表。
 fn types(document: &Document<'_>) -> Vec<ChunkType> {
     document.chunks().map(|chunk| chunk.chunk_type()).collect()
 }
 
+/// 改写源文件中的主分块类型并重算头部校验和。
+///
+/// # 参数
+/// - `source`: 可变 MIRX 源字节，长度至少覆盖头部与校验和字段。
+/// - `chunk_type`: 新的主分块类型。
 fn set_primary(source: &mut [u8], chunk_type: ChunkType) {
     source[20..22].copy_from_slice(&chunk_type.raw().to_le_bytes());
     let checksum = crate::crc32(&source[..40]);
     source[40..44].copy_from_slice(&checksum.to_le_bytes());
 }
 
+/// 验证借用负载与拥有负载分别保留原始指针、容量与来源标记。
 #[test]
 fn borrowed_and_owned_inputs_retain_allocations_and_provenance() {
     let borrowed = [10, 20, 30];
@@ -124,6 +160,7 @@ fn borrowed_and_owned_inputs_retain_allocations_and_provenance() {
     assert_eq!(stored.capacity(), owned_capacity);
 }
 
+/// 验证打开文档后插入新分块不会改变已有分块的原始源来源标记与指针。
 #[test]
 fn opened_payloads_keep_original_source_provenance_after_insertions() {
     let source = encode_chunks(&[(chunk_type::META, 0, b"source")]);
@@ -151,6 +188,7 @@ fn opened_payloads_keep_original_source_provenance_after_insertions() {
     );
 }
 
+/// 验证从拥有字节打开的文档仍可追加借用负载并保留其指针与来源。
 #[test]
 fn owned_source_can_accept_a_later_borrowed_payload() {
     let source = encode_chunks(&[(chunk_type::META, 0, b"source")]);
@@ -176,6 +214,7 @@ fn owned_source_can_accept_a_later_borrowed_payload() {
     );
 }
 
+/// 验证前插、后插与追加在保留原有 ID、精确顺序和重复类型时的行为。
 #[test]
 fn positional_insertions_preserve_exact_order_duplicates_and_existing_ids() {
     let source = encode_chunks(&[(chunk_type::META, 0, b"a"), (chunk_type::FONT, 0, b"b")]);
@@ -237,6 +276,7 @@ fn positional_insertions_preserve_exact_order_duplicates_and_existing_ids() {
     );
 }
 
+/// 验证打开文档与新建文档都分配单调递增 ID 并标记为脏。
 #[test]
 fn opened_and_new_documents_assign_monotonic_ids_and_become_dirty() {
     let source = encode_chunks(&[(chunk_type::META, 0, b"a"), (chunk_type::FONT, 0, b"b")]);
@@ -277,6 +317,7 @@ fn opened_and_new_documents_assign_monotonic_ids_and_become_dirty() {
     assert_eq!(new.get(id).unwrap().payload_bytes(), Some(b"".as_slice()));
 }
 
+/// 验证边界分块类型值与标志位在写入后被原样保留。
 #[test]
 fn raw_type_boundaries_and_flags_are_retained() {
     let mut document = Document::new();
@@ -304,6 +345,7 @@ fn raw_type_boundaries_and_flags_are_retained() {
     }
 }
 
+/// 验证不透明分块必须显式给出重定位与关键语义假设，否则拒绝且不修改文档。
 #[test]
 fn opaque_payloads_require_explicit_relocation_and_critical_assumptions() {
     let custom = ChunkType::new(0xbeef).unwrap();
@@ -355,6 +397,7 @@ fn opaque_payloads_require_explicit_relocation_and_critical_assumptions() {
     assert!(node.capability.critical_understood());
 }
 
+/// 验证保留标志位按策略被拒绝、保留或归一化，并记录对应能力。
 #[test]
 fn reserved_flag_bits_reject_preserve_or_normalize_explicitly() {
     let custom = ChunkType::new(0xbeef).unwrap();
@@ -420,6 +463,7 @@ fn reserved_flag_bits_reject_preserve_or_normalize_explicitly() {
     assert!(!normalized_node.capability.preserves_reserved_bits());
 }
 
+/// 验证 IMAGE 负载自动推断契约、拒绝畸形字节且失败时不改变文档状态。
 #[test]
 fn image_payload_infers_contract_and_rejects_malformed_bytes() {
     let payload = valid_image_payload();
@@ -482,6 +526,7 @@ fn image_payload_infers_contract_and_rejects_malformed_bytes() {
     );
 }
 
+/// 验证替换负载不改分块 ID、顺序、主分块与 ID 计数器。
 #[test]
 fn replacement_preserves_descriptor_identity_order_primary_and_id_counter() {
     let mut source = encode_chunks(&[
@@ -522,6 +567,7 @@ fn replacement_preserves_descriptor_identity_order_primary_and_id_counter() {
     assert!(document.is_dirty());
 }
 
+/// 验证替换时拥有负载被移动复用，完全相同的替换保留已有存储与能力。
 #[test]
 fn replacement_moves_owned_allocation_and_exact_match_keeps_existing_storage() {
     let source = encode_chunks(&[(chunk_type::META, 0, b"same")]);
@@ -595,6 +641,7 @@ fn replacement_moves_owned_allocation_and_exact_match_keeps_existing_storage() {
     assert!(!document.is_dirty());
 }
 
+/// 验证替换时的策略、保留位与图像校验失败均为原子失败。
 #[test]
 fn replacement_policy_reserved_bits_and_image_validation_are_failure_atomic() {
     let reserved_flags = ChunkFlags::from_bits_retain(0xa500);
@@ -720,6 +767,7 @@ fn replacement_policy_reserved_bits_and_image_validation_are_failure_atomic() {
     assert!(!opened.is_dirty());
 }
 
+/// 验证删除仅清除被删除分块的主分块标记，且不回收 ID。
 #[test]
 fn removal_clears_only_removed_primary_and_keeps_ids_monotonic() {
     let mut source = encode_chunks(&[
@@ -761,6 +809,7 @@ fn removal_clears_only_removed_primary_and_keeps_ids_monotonic() {
     assert_eq!(ids(&document), [original_ids[2], new_id]);
 }
 
+/// 验证 `remove_to_vec` 对借用与源区间做拷贝，对拥有负载则移动原分配。
 #[test]
 fn remove_to_vec_copies_borrowed_and_source_ranges_but_moves_owned_allocation() {
     let borrowed = [1, 2, 3, 4];
@@ -827,6 +876,7 @@ fn remove_to_vec_copies_borrowed_and_source_ranges_but_moves_owned_allocation() 
     assert!(owned_source.remove_to_vec(empty_id).unwrap().is_empty());
 }
 
+/// 验证替换与删除在布局错误、ID 无效与拷贝/分配失败时保持原子性。
 #[test]
 fn replacement_and_removal_layout_id_and_copy_failures_are_atomic() {
     let flat_source = encode_flat(&FlatImageInput {
@@ -939,6 +989,7 @@ fn replacement_and_removal_layout_id_and_copy_failures_are_atomic() {
     assert_eq!(moved.capacity(), owned_capacity);
 }
 
+/// 验证无效锚点、ID 耗尽与节点预留失败都不会留下部分修改。
 #[test]
 fn invalid_layout_anchor_id_exhaustion_and_reserve_are_failure_atomic() {
     let flat_source = encode_flat(&FlatImageInput {
@@ -1025,6 +1076,7 @@ fn invalid_layout_anchor_id_exhaustion_and_reserve_are_failure_atomic() {
     assert!(!document.is_dirty());
 }
 
+/// 验证会遮蔽主分块的插入在检查负载策略和预留节点容量之前即被拒绝。
 #[test]
 fn primary_projection_precedes_payload_policy_and_node_reserve() {
     let primary_type = ChunkType::new(0xbeef).unwrap();
@@ -1106,6 +1158,7 @@ fn primary_projection_precedes_payload_policy_and_node_reserve() {
     }
 }
 
+/// 验证输入策略默认值保守、`From` 转换正确，且 `ChunkNode` 大小受限。
 #[test]
 fn input_policy_defaults_are_conservative_and_node_size_stays_bounded() {
     assert_eq!(RawChunkPolicy::default(), RawChunkPolicy::infer());

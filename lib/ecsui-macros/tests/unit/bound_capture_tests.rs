@@ -1,6 +1,7 @@
 use super::FreeCaptureUse;
 use proc_macro2::Span;
 
+/// 验证格式字符串字面量仅在引用外部命名变量时才被判定为捕获 `name`。
 #[test]
 fn format_literals_only_capture_free_named_references() {
     let name = syn::Ident::new("counter", Span::call_site());

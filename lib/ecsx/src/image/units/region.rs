@@ -4,12 +4,11 @@ use super::{DecodeUnitRef, Region, RegionError, TileGrid, UnitGroup};
 use crate::media::UnitSelection;
 
 impl<'a> UnitGroup<'a> {
-    /// Selects complete units intersecting a region in this group's grid space.
+    /// 选中与该组网格空间中某个区域相交的完整单元。
     ///
-    /// Joint groups use surface coordinates; planar groups use plane elements.
-    /// Queries check bounds without clipping. Sparse rank jumps skip absent rows
-    /// and columns; no unit array, sample decode or integrity scan is performed.
-    /// Returned units may extend beyond the requested rectangle.
+    /// 联合组使用表面坐标；平面组使用平面元素坐标。查询会检查边界而不裁剪。
+    /// 稀疏秩跳会跳过缺失的行与列；不执行单元数组遍历、采样解码或完整性扫描。
+    /// 返回的单元可能超出请求的矩形范围。
     ///
     /// ```
     /// use ecsx::{image::{ColorDescription, SampleLayout, SurfaceDescriptor, UnitGroup},
@@ -29,10 +28,10 @@ impl<'a> UnitGroup<'a> {
     }
 }
 
-/// Borrowed units in stored order, with bounded sparse spatial selection.
+/// 按存储顺序排列的借用单元，支持有界的稀疏空间选择。
 ///
-/// Size hints are upper bounds, not exact counts. Skipping returned units is
-/// sequential; rank jumps avoid scanning unrelated cells and empty grid rows.
+/// 大小提示是上界，不是精确数量。跳过已返回的单元是顺序进行的；
+/// 秩跳可避免扫描无关单元和空网格行。
 #[derive(Clone, Debug)]
 pub struct RegionUnits<'a> {
     group: UnitGroup<'a>,
@@ -40,12 +39,12 @@ pub struct RegionUnits<'a> {
 }
 
 impl RegionUnits<'_> {
-    /// Conservative selection-probe bound for a full traversal after construction.
+    /// 构造后完整遍历时保守的选择探测上界。
     ///
-    /// One probe performs a rank/select range lookup and may resolve a unit.
-    /// Each lookup retains the index's bounded binary-search/checkpoint cost.
-    /// Syntax, checksums, output and decoding are not included in this measure.
-    /// The bound does not decrease as the iterator is consumed.
+    /// 一次探测执行一次秩/选择范围查找，并可能解析出一个单元。
+    /// 每次查找保留索引的有界二分查找/检查点开销。
+    /// 此度量不包含语法、校验和、输出与解码。
+    /// 该上界不会随迭代器消耗而减小。
     pub const fn work_bound(&self) -> u64 {
         self.cells.work_bound
     }
@@ -54,12 +53,20 @@ impl RegionUnits<'_> {
 impl<'a> Iterator for RegionUnits<'a> {
     type Item = DecodeUnitRef<'a>;
 
+    /// 返回下一个选中的解码单元。
+    ///
+    /// # 返回值
+    /// 还有相交单元时返回 `Some`，否则返回 `None`。
     fn next(&mut self) -> Option<Self::Item> {
         self.cells
             .next()
             .map(|cell| self.group.cell(cell).expect("selected grid cell"))
     }
 
+    /// 返回剩余单元数量的上下界提示。
+    ///
+    /// # 返回值
+    /// 下界为 0，上界为当前尚未遍历单元的上界。
     fn size_hint(&self) -> (usize, Option<usize>) {
         self.cells.size_hint()
     }
@@ -82,6 +89,21 @@ pub(crate) struct RegionCells<'a> {
 }
 
 impl<'a> RegionCells<'a> {
+    /// 在网格与选择集合中创建限定于给定区域的单元游标。
+    ///
+    /// # 参数
+    /// - `grid`: 单元的瓦片网格布局。
+    /// - `selection`: 已编码的选择集合。
+    /// - `region`: 要查询相交单元的矩形区域。
+    ///
+    /// # 返回值
+    /// 返回用于遍历相交单元索引的 `RegionCells`。
+    ///
+    /// # 错误
+    /// 区域右边界或下边界超出网格范围时返回 `RegionError::OutOfBounds`。
+    ///
+    /// # Panic
+    /// 内部选择范围查询返回 `None` 时 panic。
     pub(crate) fn new(
         grid: TileGrid,
         selection: UnitSelection<'a>,
@@ -130,6 +152,10 @@ impl<'a> RegionCells<'a> {
 impl Iterator for RegionCells<'_> {
     type Item = u32;
 
+    /// 返回下一个与查询区域相交的选中网格单元索引。
+    ///
+    /// # 返回值
+    /// 还有相交单元时返回 `Some`，否则返回 `None`。
     fn next(&mut self) -> Option<Self::Item> {
         while self.next_cell < self.end_cell {
             #[cfg(test)]
@@ -163,6 +189,10 @@ impl Iterator for RegionCells<'_> {
         None
     }
 
+    /// 返回剩余单元数量的上下界提示。
+    ///
+    /// # 返回值
+    /// 下界为 0，上界为剩余可返回单元数的上界。
     fn size_hint(&self) -> (usize, Option<usize>) {
         (0, Some(self.upper))
     }

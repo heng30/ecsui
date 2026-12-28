@@ -4,9 +4,9 @@ use super::{
 };
 use crate::media::MediaSectionKind;
 
-/// Checked RAW plane geometry without retaining DATA bytes.
+/// 经过校验、不保留 DATA 字节的 RAW 平面几何信息。
 ///
-/// Only the optional PLANES records are borrowed. The supplied surface must come from a checked SURFACE record. Directory rules, color tables and checksums require separate validation before publishing an image.
+/// 仅借用可选的 PLANES 记录。传入的表面必须来自已校验的 SURFACE 记录。目录规则、颜色表与校验和需要另行校验后才能发布图像。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RawImageLayout<'a> {
     surface: SurfaceDescriptor,
@@ -14,7 +14,7 @@ pub struct RawImageLayout<'a> {
 }
 
 impl<'a> RawImageLayout<'a> {
-    /// Parse isolated SURFACE and optional PLANES windows. Their exact lengths are checked; DATA bytes are neither borrowed nor read.
+    /// 解析孤立的 SURFACE 窗口与可选的 PLANES 窗口。会检查二者的精确长度；不借用也不读取 DATA 字节。
     pub fn parse(
         surface_record: &[u8],
         records: Option<&'a [u8]>,
@@ -29,7 +29,7 @@ impl<'a> RawImageLayout<'a> {
         )
     }
 
-    /// Validate every plane against the declared DATA length and optional absolute DATA offset. No DATA storage is required or allocated.
+    /// 根据声明的 DATA 长度和可选的绝对 DATA 偏移校验每个平面。不需要也不分配 DATA 存储。
     pub fn new(
         surface: SurfaceDescriptor,
         records: Option<&'a [u8]>,
@@ -88,10 +88,12 @@ impl<'a> RawImageLayout<'a> {
         Ok(layout)
     }
 
+    /// 返回该布局对应的表面描述符。
     pub const fn surface(self) -> SurfaceDescriptor {
         self.surface
     }
 
+    /// 返回指定索引平面对应的物理内存布局，索引越界时返回 `None`。
     pub fn plane(self, index: u8) -> Option<PlaneMemoryLayout> {
         let geometry = self.surface.plane(index)?;
         Some(
@@ -100,6 +102,7 @@ impl<'a> RawImageLayout<'a> {
         )
     }
 
+    /// 结合可选 PLANES 记录计算指定平面的物理内存布局。
     pub(super) fn plane_memory(
         self,
         index: u8,
@@ -109,6 +112,7 @@ impl<'a> RawImageLayout<'a> {
     }
 }
 
+/// 校验 SURFACE 记录长度并解码为表面描述符。
 pub(super) fn parse_surface(record: &[u8]) -> Result<SurfaceDescriptor, RawImageViewError> {
     if record.len() != SURFACE_RECORD_LEN {
         return Err(RawImageViewError::SectionSizeMismatch {
@@ -120,6 +124,7 @@ pub(super) fn parse_surface(record: &[u8]) -> Result<SurfaceDescriptor, RawImage
     SurfaceDescriptor::from_record(record).map_err(RawImageViewError::Surface)
 }
 
+/// 从 PLANES 记录或规范紧凑布局推导指定平面的物理内存布局。
 pub(super) fn plane_memory(
     surface: SurfaceDescriptor,
     records: Option<&[u8]>,
@@ -144,6 +149,7 @@ pub(super) fn plane_memory(
     }
 }
 
+/// 按平面顺序计算紧凑且连续的规范物理布局，供缺少 PLANES 记录时使用。
 fn canonical_plane_memory(
     surface: SurfaceDescriptor,
     requested: u8,

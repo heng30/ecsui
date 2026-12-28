@@ -1,15 +1,15 @@
 use crate::coding::CodingId;
 use crate::wire::{read_u16_le, read_u32_le, write_u16_le, write_u32_le};
 
-/// Byte width of a coding table's record count.
+/// 编码表记录数字段的字节宽度。
 pub const CODING_TABLE_HEADER_LEN: usize = 4;
-/// Byte width of one coding identifier, revision, and parameter end.
+/// 单条编码记录的字节宽度（标识符、修订号与参数结束位）。
 pub const CODING_RECORD_LEN: usize = 8;
 
-/// One coding profile and its borrowed, profile-specific parameters.
+/// 单个编码配置及其借用的、配置专属参数。
 ///
-/// Empty parameters select the defaults of this exact identifier and revision.
-/// Representability does not imply that a decoder supports the profile.
+/// 空参数表示采用该标识符与修订号的默认配置。
+/// 可表示不代表解码器支持该配置。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CodingRecord<'a> {
     id: CodingId,
@@ -18,9 +18,10 @@ pub struct CodingRecord<'a> {
 }
 
 impl<'a> CodingRecord<'a> {
-    /// Tight logical samples in selected-plane order, without codec parameters.
+    /// 按选定平面顺序排列的紧凑逻辑采样，无编解码器参数。
     pub const RAW: Self = Self::new(CodingId::RAW, 1, &[]);
 
+    /// 用编码标识符、修订号与借用参数构造记录。
     pub const fn new(id: CodingId, revision: u16, params: &'a [u8]) -> Self {
         Self {
             id,
@@ -29,18 +30,22 @@ impl<'a> CodingRecord<'a> {
         }
     }
 
+    /// 返回编码标识符。
     pub const fn id(self) -> CodingId {
         self.id
     }
 
+    /// 返回编码修订号。
     pub const fn revision(self) -> u16 {
         self.revision
     }
 
+    /// 返回配置专属参数字节切片。
     pub const fn params(self) -> &'a [u8] {
         self.params
     }
 
+    /// 按给定参数结束位编码为 8 字节线格式记录。
     pub(crate) fn encode_entry(self, params_end: u32) -> [u8; CODING_RECORD_LEN] {
         let mut bytes = [0; CODING_RECORD_LEN];
         write_u16_le(&mut bytes, 0, self.id.raw());
@@ -50,11 +55,10 @@ impl<'a> CodingRecord<'a> {
     }
 }
 
-/// Validated, allocation-free ordinal access to a CODINGS section.
+/// 对 CODINGS 区段进行已校验、零分配的按序号访问。
 ///
-/// The section stores a little-endian count, fixed-size records, then parameter
-/// bytes. Each record stores a cumulative parameter end; adjacent ends delimit
-/// the borrowed parameters without duplicated offsets and sizes.
+/// 该区段依次存储小端计数、定长记录与参数字节。每条记录保存累积参数结束位；
+/// 相邻结束位界定借用参数，无需重复存储偏移与长度。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CodingTable<'a> {
     records: &'a [u8],
@@ -62,6 +66,7 @@ pub struct CodingTable<'a> {
 }
 
 impl<'a> CodingTable<'a> {
+    /// 解析并校验 CODINGS 区段字节，失败时返回对应错误。
     pub(crate) fn open(bytes: &'a [u8]) -> Result<Self, CodingTableError> {
         u32::try_from(bytes.len()).map_err(|_| CodingTableError::SizeOverflow)?;
         let count = read_u32_le(bytes, 0).ok_or(CodingTableError::Truncated)?;
@@ -94,20 +99,22 @@ impl<'a> CodingTable<'a> {
         Ok(Self { records, params })
     }
 
+    /// 返回记录数量。
     pub const fn len(self) -> usize {
         self.records.len() / CODING_RECORD_LEN
     }
 
+    /// 判断表是否为空。
     pub const fn is_empty(self) -> bool {
         self.records.is_empty()
     }
 
-    /// Byte count of the validated canonical coding body, including parameters.
+    /// 已校验规范化编码体的字节数，包含参数。
     pub const fn byte_len(self) -> usize {
         CODING_TABLE_HEADER_LEN + self.records.len() + self.params.len()
     }
 
-    /// Resolves a record in constant time, including its borrowed parameters.
+    /// 以常数时间解析一条记录及其借用参数。
     pub fn get(self, index: usize) -> Option<CodingRecord<'a>> {
         if index >= self.len() {
             return None;
@@ -126,6 +133,7 @@ impl<'a> CodingTable<'a> {
         ))
     }
 
+    /// 返回按序号遍历全部记录的精确长度迭代器。
     pub fn iter(
         self,
     ) -> impl ExactSizeIterator<Item = CodingRecord<'a>>
@@ -136,10 +144,12 @@ impl<'a> CodingTable<'a> {
         (0..self.len()).map(move |index| self.get(index).expect("validated coding ordinal"))
     }
 
+    /// 计算编码给定记录列表所需的字节数。
     pub(crate) fn encoded_len(records: &[CodingRecord<'_>]) -> Result<usize, CodingTableError> {
         Self::encoded_iter_len(records.iter().copied())
     }
 
+    /// 计算编码给定记录迭代器所需的字节数；空表或溢出返回错误。
     pub(crate) fn encoded_iter_len<'record>(
         records: impl ExactSizeIterator<Item = CodingRecord<'record>>,
     ) -> Result<usize, CodingTableError> {
@@ -160,6 +170,7 @@ impl<'a> CodingTable<'a> {
         Ok(size)
     }
 
+    /// 将记录切片编码到输出缓冲区，返回实际写入字节数。
     #[cfg(test)]
     pub(crate) fn encode_into(
         records: &[CodingRecord<'_>],
@@ -168,6 +179,7 @@ impl<'a> CodingTable<'a> {
         Self::encode_iter_into(records.iter().copied(), out)
     }
 
+    /// 将记录迭代器编码到输出缓冲区，返回实际写入字节数。
     pub(crate) fn encode_iter_into<'record>(
         records: impl ExactSizeIterator<Item = CodingRecord<'record>> + Clone,
         out: &mut [u8],
@@ -205,11 +217,13 @@ pub enum CodingTableError {
 mod tests {
     use super::*;
 
+    /// 独立的编码表测试字节序列。
     const PACKET: [u8; 32] = [
         3, 0, 0, 0, 0xef, 0xbe, 2, 0, 2, 0, 0, 0, 1, 0, 9, 0, 2, 0, 0, 0, 0xff, 0xff, 0xff, 0xff,
         4, 0, 0, 0, 10, 11, 12, 13,
     ];
 
+    /// 验证独立字节包可往返编码，并保留序号与参数边界。
     #[test]
     fn independent_packet_preserves_ordinal_identity_and_parameter_boundaries() {
         let table = CodingTable::open(&PACKET).unwrap();
@@ -234,6 +248,7 @@ mod tests {
         assert_eq!(&out[32..], &[0xa5; 3]);
     }
 
+    /// 验证每个截断前缀与未引用后缀都会被拒绝。
     #[test]
     fn every_truncated_prefix_and_unreferenced_suffix_is_rejected() {
         for end in 0..PACKET.len() {
@@ -252,6 +267,7 @@ mod tests {
         assert!(CodingTable::open(&[255; 4]).is_err());
     }
 
+    /// 验证参数结束位必须单调且恰好划分参数字节。
     #[test]
     fn parameter_ends_must_partition_the_body_monotonically() {
         for end in [1, 5, u32::MAX] {
@@ -264,6 +280,7 @@ mod tests {
         }
     }
 
+    /// 验证编码校验、默认参数不占参数字节且失败时不写入。
     #[test]
     fn encoding_validation_and_default_parameters_cost_no_body_bytes() {
         let defaults = [CodingRecord::new(CodingId::new(123), 7, &[])];

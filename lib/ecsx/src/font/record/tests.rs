@@ -1,5 +1,12 @@
 use super::*;
 
+/// 构造一个 5x3 的表面描述符：alpha 布局用无颜色描述，其余用 `SRGB`。
+///
+/// # 参数
+/// - `layout`: 期望的采样布局
+///
+/// # 返回值
+/// 宽度 5、高度 3，颜色描述根据布局是否为 alpha 选取的表面描述符。
 fn surface(layout: SampleLayout) -> SurfaceDescriptor {
     SurfaceDescriptor::new(
         5,
@@ -14,6 +21,7 @@ fn surface(layout: SampleLayout) -> SurfaceDescriptor {
     .unwrap()
 }
 
+/// 验证独立字节能保留字号默认值与显式引用的表面索引和图集映射范围，且编码可反向还原。
 #[test]
 fn independent_bytes_keep_size_defaults_and_references_explicit() {
     let surface = surface(SampleLayout::A4);
@@ -70,6 +78,7 @@ fn independent_bytes_keep_size_defaults_and_references_explicit() {
     assert_eq!(coverage.representation().max_ppem(), 16);
 }
 
+/// 验证采样位深与解码字节数只取自绑定的表面，并拒绝与之不符或非 alpha 的布局。
 #[test]
 fn sample_depth_and_cost_come_only_from_the_bound_surface() {
     let bytes = [0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
@@ -129,6 +138,7 @@ fn sample_depth_and_cost_come_only_from_the_bound_surface() {
     }
 }
 
+/// 验证非法类别、非规范覆盖率字段、保留字节、尺寸范围与截断记录均在访问前被拒绝。
 #[test]
 fn malformed_class_size_and_reserved_fields_are_rejected_before_access() {
     let surface = surface(SampleLayout::A8);
@@ -204,6 +214,7 @@ fn malformed_class_size_and_reserved_fields_are_rejected_before_access() {
     }
 }
 
+/// 验证应用自定义类型与极端表面尺寸下的编解码和内存错误判定仍然无歧义。
 #[test]
 fn application_kinds_and_extreme_surface_sizes_remain_unambiguous() {
     for kind in [0, 1, 2, 0x8000, u16::MAX] {

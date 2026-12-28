@@ -16,6 +16,7 @@ enum ReorderPlan {
 }
 
 impl ReorderPlan {
+    /// 根据源目标身份与相对位置规划旋转方案，并验证两个身份均存在。
     fn new(
         state: &DocumentState<'_>,
         id: ChunkId,
@@ -26,7 +27,7 @@ impl ReorderPlan {
             return Err(EditError::ChunkLayoutRequired);
         };
 
-        // Resolve both identities before accepting a self move as a no-op.
+        // 先将两个身份都解析为下标，再接受自移动作为无操作。
         let source_index = chunks
             .chunks
             .iter()
@@ -64,6 +65,7 @@ impl ReorderPlan {
         })
     }
 
+    /// 返回移动的源下标与目标下标，无操作时返回 `None`。
     const fn moved_indices(self) -> Option<(usize, usize)> {
         match self {
             Self::Noop => None,
@@ -72,6 +74,7 @@ impl ReorderPlan {
         }
     }
 
+    /// 将旋转方案应用到文档分块向量，发生移动时返回 `true`。
     fn apply(self, state: &mut DocumentState<'_>) -> bool {
         let Self::Noop = self else {
             let DocumentState::Chunk(chunks) = state else {
@@ -89,16 +92,17 @@ impl ReorderPlan {
 }
 
 impl Document<'_> {
-    /// Moves `id` immediately before `anchor` without changing either identity.
+    /// 将 `id` 移到 `anchor` 紧邻之前，不改变两者的身份。
     pub fn move_before(&mut self, id: ChunkId, anchor: ChunkId) -> Result<(), EditError> {
         self.reorder(id, anchor, RelativePosition::Before)
     }
 
-    /// Moves `id` immediately after `anchor` without changing either identity.
+    /// 将 `id` 移到 `anchor` 紧邻之后，不改变两者的身份。
     pub fn move_after(&mut self, id: ChunkId, anchor: ChunkId) -> Result<(), EditError> {
         self.reorder(id, anchor, RelativePosition::After)
     }
 
+    /// 按相对位置重排分块，并同步主分块投影与脏标记。
     fn reorder(
         &mut self,
         id: ChunkId,
@@ -161,6 +165,7 @@ mod tests {
         dirty: bool,
     }
 
+    /// 构造显式声明可重定位且理解关键负载语义的原始分块策略。
     const fn assumed_policy() -> RawChunkPolicy {
         RawChunkPolicy {
             relocation: RelocationAssumption::AssumeRelocatable,
@@ -169,6 +174,7 @@ mod tests {
         }
     }
 
+    /// 构造使用显式策略的原始分块输入。
     fn raw<'a>(
         chunk_type: ChunkType,
         flags: ChunkFlags,
@@ -182,6 +188,7 @@ mod tests {
         }
     }
 
+    /// 创建包含四个不同类型分块且处于干净状态的 CHUNK 文档。
     fn four_chunk_document() -> Document<'static> {
         let mut document = Document::new();
         for (chunk_type, payload) in [
@@ -202,14 +209,17 @@ mod tests {
         document
     }
 
+    /// 收集文档中所有分块的身份。
     fn ids(document: &Document<'_>) -> Vec<ChunkId> {
         document.chunks().map(|chunk| chunk.id()).collect()
     }
 
+    /// 将原始编号列表转换为预期的分块身份列表。
     fn expected_ids(indices: &[u32]) -> Vec<ChunkId> {
         indices.iter().copied().map(ChunkId::new).collect()
     }
 
+    /// 取出 CHUNK 文档的底层节点切片。
     fn chunk_nodes<'document, 'source>(
         document: &'document Document<'source>,
     ) -> &'document [super::super::ChunkNode<'source>] {
@@ -219,6 +229,7 @@ mod tests {
         chunks.chunks.as_slice()
     }
 
+    /// 提取指定下标的节点快照。
     fn node_snapshot(document: &Document<'_>, index: usize) -> NodeSnapshot {
         let node = &chunk_nodes(document)[index];
         let (storage_kind, source_range, bytes, owned_capacity) = match &node.payload {
@@ -247,6 +258,7 @@ mod tests {
         }
     }
 
+    /// 提取整个文档的节点、向量分配与状态快照。
     fn snapshot(document: &Document<'_>) -> DocumentSnapshot {
         let nodes = chunk_nodes(document);
         DocumentSnapshot {
@@ -264,6 +276,7 @@ mod tests {
         }
     }
 
+    /// 验证 `move_before` 与 `move_after` 覆盖正向、反向及端点位置。
     #[test]
     fn move_before_and_after_cover_both_directions_and_endpoints() {
         let id = ChunkId::new;
@@ -293,6 +306,7 @@ mod tests {
         assert_eq!(after_backward.next_id, 4);
     }
 
+    /// 验证自移动和已相邻移动均是无副作用的无操作。
     #[test]
     fn self_and_already_adjacent_moves_are_clean_noops() {
         let mut document = four_chunk_document();
@@ -310,6 +324,7 @@ mod tests {
         assert_eq!(snapshot(&document), original);
     }
 
+    /// 验证重排保留混合存储分配、描述符与主分块身份。
     #[test]
     fn reorder_preserves_mixed_storage_allocations_descriptors_and_primary_identity() {
         let mut source = encode_chunks(&[
@@ -387,6 +402,7 @@ mod tests {
         }
     }
 
+    /// 验证存在 ID 空洞时重排保持计数器与剩余节点身份。
     #[test]
     fn reordering_with_id_holes_keeps_the_counter_and_remaining_identities() {
         let mut document = four_chunk_document();
@@ -403,6 +419,7 @@ mod tests {
         assert!(document.is_dirty());
     }
 
+    /// 验证无效身份和 FLAT 布局下的重排失败不会修改文档。
     #[test]
     fn invalid_ids_and_flat_layout_leave_the_document_unchanged() {
         let mut document = four_chunk_document();

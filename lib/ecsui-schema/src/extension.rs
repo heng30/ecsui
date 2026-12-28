@@ -1,16 +1,15 @@
-//! Static schema descriptors for external widget/property/event extensions.
+//! 外部控件/属性/事件扩展的静态模式描述符。
 //!
-//! External crates (such as `ecsui-sprite-stack` or host engines) describe their
-//! widgets and properties through [`ExtensionSchema`] rather than hardcoding
-//! widget names into `ecsui-macros`, `mircc`, or `mirvm`.
+//! 外部 crate（例如 `ecsui-sprite-stack` 或宿主引擎）通过 [`ExtensionSchema`] 描述其
+//! 控件与属性，而不是把控件名称硬编码进 `ecsui-macros`、`mircc` 或 `mirvm`。
 
 use crate::enchant::EnchantArgDesc;
 use crate::event::EventRouteKind;
 use crate::prop::PropValueKind;
 use crate::widget::DefaultDirection;
 
-/// Base numeric ID reserved for external plugin widgets, properties, and events
-/// so extension IDs never collide with built-in schema IDs (`0..0x7FFF`).
+/// 为外部插件控件、属性和事件保留的数值 ID 基址，
+/// 使扩展 ID 不会与内置模式 ID（`0..0x7FFF`）冲突。
 pub const EXTENSION_ID_BASE: u16 = 0x8000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

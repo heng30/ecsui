@@ -11,6 +11,7 @@ use alloc::{vec, vec::Vec};
 #[repr(align(64))]
 struct Buffer([u8; 4096]);
 
+/// 验证所有采样布局与原始平面的组合只写入本单元拥有的采样位，且保留其他字节。
 #[test]
 fn every_layout_and_original_plane_places_only_owned_sample_bits() {
     let mut layouts = 0;
@@ -123,6 +124,7 @@ fn every_layout_and_original_plane_places_only_owned_sample_bits() {
     assert_eq!(layouts, 22);
 }
 
+/// 验证放置失败时目标缓冲区保持完全不变。
 #[test]
 fn placement_errors_preserve_the_complete_target() {
     let surface = SurfaceDescriptor::new(2, 1, SampleLayout::A8, ColorDescription::NONE).unwrap();

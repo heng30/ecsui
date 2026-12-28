@@ -4,6 +4,7 @@ use crate::image::{
 };
 use alloc::vec;
 
+/// 断言 LZ4 历史匹配可跨填充行与平面，对每种已知布局的解码结果与逐填充预期一致。
 #[test]
 fn history_spans_padded_rows_and_planes_for_every_known_layout() {
     let codec = Lz4::new();
@@ -77,6 +78,7 @@ fn history_spans_padded_rows_and_planes_for_every_known_layout() {
     assert!(visited >= 22);
 }
 
+/// 断言 A1 打包行的尾部历史字节只在重建完成后被掩码规范化。
 #[test]
 fn packed_tail_history_is_normalized_only_after_reconstruction() {
     let surface = SurfaceDescriptor::new(33, 8, SampleLayout::A1, ColorDescription::NONE).unwrap();
@@ -115,6 +117,7 @@ fn packed_tail_history_is_normalized_only_after_reconstruction() {
     assert!(output[64..].iter().all(|b| *b == 0xad));
 }
 
+/// 断言仅色度单元的平面索引、源区域与输出生命周期独立于编码输入。
 #[test]
 fn chroma_only_units_keep_indices_regions_and_source_independent_lifetimes() {
     let mut output = [0xad; 32];
@@ -160,6 +163,7 @@ fn chroma_only_units_keep_indices_regions_and_source_independent_lifetimes() {
     assert_eq!(&output[16..], &[0xad; 16]);
 }
 
+/// 断言非法的 LZ4 profile、历史与输出缓冲区会在写入前失败并保持输出不变。
 #[test]
 fn invalid_profile_history_and_output_fail_before_writes() {
     let surface = SurfaceDescriptor::new(13, 1, SampleLayout::A8, ColorDescription::NONE).unwrap();

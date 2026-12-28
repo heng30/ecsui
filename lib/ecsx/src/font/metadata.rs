@@ -10,6 +10,7 @@ use crate::{
     types::Fixed,
 };
 
+/// 字体媒体负载中已知字体区段的槽位数量。
 const FONT_SECTION_COUNT: usize = 9;
 
 #[derive(Clone, Copy, Debug)]
@@ -24,11 +25,29 @@ pub struct FontMetadata<'a> {
 }
 
 impl<'a> FontMetadata<'a> {
+    /// 打开并验证字体媒体负载，返回只读的字体元数据视图。
+    ///
+    /// # 参数
+    /// - `bytes`: 完整的字体媒体负载字节
+    /// - `limits`: 资源上限配置
+    ///
+    /// # 错误
+    /// 媒体负载解析、必需区段缺失/重复、字形与映射数量超限、前置校验失败等情况
+    /// 返回相应的 `FontMetadataError`。
     pub fn open(bytes: &'a [u8], limits: &PayloadLimits) -> Result<Self, FontMetadataError> {
         let media = MediaPayload::open(bytes).map_err(FontMetadataError::Media)?;
         Self::open_media(media, limits)
     }
 
+    /// 从已打开的媒体负载构造并校验字体元数据。
+    ///
+    /// # 参数
+    /// - `media`: 已解析的媒体负载
+    /// - `limits`: 资源上限配置
+    ///
+    /// # 错误
+    /// 区段缺失/重复/标志错误、计数或上限校验失败、前进量源冲突或缺失、
+    /// 整形数据或表示表无效时返回相应错误。
     pub(crate) fn open_media(
         media: MediaPayload<'a>,
         limits: &PayloadLimits,
@@ -137,34 +156,46 @@ impl<'a> FontMetadata<'a> {
         Ok(metadata)
     }
 
+    /// 返回字面记录。
     pub const fn face(self) -> FontFace {
         self.face
     }
 
+    /// 返回字符到字形的映射索引。
     pub const fn cmap(self) -> CmapIndex<'a> {
         self.cmap
     }
 
+    /// 返回稀疏字形 ID 表；未提供时为 `None`。
     pub const fn glyph_ids(self) -> Option<GlyphIds<'a>> {
         self.glyph_ids
     }
 
+    /// 返回直接前进量表；使用整形数据作为前进量源时为 `None`。
     pub const fn advances(self) -> Option<Advances<'a>> {
         self.advances
     }
 
+    /// 返回整形数据；使用直接前进量表时为 `None`。
     pub const fn shaping_data(self) -> Option<ShapingData<'a>> {
         self.shaping
     }
 
+    /// 返回表示表。
     pub const fn representations(self) -> RepresentationTable<'a> {
         self.representations
     }
 
+    /// 返回栅格度量表。
     pub(in crate::font) const fn raster_metrics_table(self) -> RasterMetricsTable<'a> {
         self.raster_metrics
     }
 
+    /// 从已校验的各组成部分组装元数据，不再重新验证。
+    ///
+    /// # 参数
+    /// 各参数依次为字面记录、映射索引、可选稀疏字形 ID、可选前进量表、
+    /// 可选整形数据、表示表与栅格度量表。
     pub(in crate::font) const fn from_validated_parts(
         face: FontFace,
         cmap: CmapIndex<'a>,
@@ -185,14 +216,17 @@ impl<'a> FontMetadata<'a> {
         }
     }
 
+    /// 返回已栅格化字形数量。
     pub const fn glyph_count(self) -> usize {
         self.face.raster_count() as usize
     }
 
+    /// 将 Unicode 标量值映射为字形 ID，未命中时返回 `None`。
     pub fn map_char(self, scalar: char) -> Option<GlyphId> {
         self.cmap.lookup(scalar)
     }
 
+    /// 将栅格序号映射为字形 ID，序号越界时返回 `None`。
     pub fn glyph_id(self, ordinal: usize) -> Option<GlyphId> {
         match self.glyph_ids {
             Some(glyph_ids) => glyph_ids.get(ordinal),
@@ -203,6 +237,7 @@ impl<'a> FontMetadata<'a> {
         }
     }
 
+    /// 将字形 ID 映射为栅格序号，字形不在栅格中时返回 `None`。
     pub fn raster_ordinal(self, glyph_id: GlyphId) -> Option<usize> {
         match self.glyph_ids {
             Some(glyph_ids) => glyph_ids.ordinal(glyph_id).ok(),
@@ -213,10 +248,12 @@ impl<'a> FontMetadata<'a> {
         }
     }
 
+    /// 返回字形的水平前进量，字形无栅格或未提供前进量源时返回 `None`。
     pub fn advance(self, glyph_id: GlyphId) -> Option<Fixed> {
         self.advances?.get(self.raster_ordinal(glyph_id)?)
     }
 
+    /// 返回指定表示与字形的栅格度量，索引越界或字形无栅格时返回 `None`。
     pub fn raster_metrics(self, representation: usize, glyph_id: GlyphId) -> Option<RasterMetrics> {
         let ordinal = self.raster_ordinal(glyph_id)?;
         let index = representation
@@ -225,6 +262,10 @@ impl<'a> FontMetadata<'a> {
         self.raster_metrics.get(index)
     }
 
+    /// 校验字形 ID 存在对应的栅格条目。
+    ///
+    /// # 错误
+    /// 字形没有栅格条目时返回 `FontMetadataError::MissingRasterGlyph`。
     fn require_raster(self, glyph_id: GlyphId) -> Result<(), FontMetadataError> {
         if self.raster_ordinal(glyph_id).is_some() {
             Ok(())
@@ -234,14 +275,23 @@ impl<'a> FontMetadata<'a> {
     }
 }
 
+/// `FACE` 区段在区段槽位中的下标。
 const FACE: usize = 0;
+/// `CMAP_INDEX` 区段在区段槽位中的下标。
 const CMAP: usize = 1;
+/// `REPRESENTATIONS` 区段在区段槽位中的下标。
 const REPRESENTATIONS: usize = 2;
+/// `ADVANCES` 区段在区段槽位中的下标。
 const ADVANCES: usize = 3;
+/// `ATLAS_MAPS` 区段在区段槽位中的下标。
 const ATLAS_MAPS: usize = 4;
+/// `SURFACE_GROUPS` 区段在区段槽位中的下标。
 const SURFACE_GROUPS: usize = 5;
+/// `GLYPH_IDS` 区段在区段槽位中的下标。
 const GLYPH_IDS: usize = 6;
+/// `RASTER_METRICS` 区段在区段槽位中的下标。
 const RASTER_METRICS: usize = 7;
+/// `SHAPING` 区段在区段槽位中的下标。
 const SHAPING: usize = 8;
 
 struct Sections<'a> {
@@ -249,6 +299,13 @@ struct Sections<'a> {
 }
 
 impl<'a> Sections<'a> {
+    /// 遍历媒体负载的区段并按类型归位到各槽位。
+    ///
+    /// # 参数
+    /// - `media`: 已解析的媒体负载
+    ///
+    /// # 错误
+    /// 已知区段带非常规标志、未知区段被标记为必需、或同一槽位重复出现时返回相应错误。
     fn open(media: MediaPayload<'a>) -> Result<Self, FontMetadataError> {
         let mut sections = Self {
             slots: [None; FONT_SECTION_COUNT],
@@ -284,15 +341,24 @@ impl<'a> Sections<'a> {
         Ok(sections)
     }
 
+    /// 返回必需区段的字节内容。
+    ///
+    /// # 参数
+    /// - `slot`: 区段槽位下标
+    ///
+    /// # 错误
+    /// 该槽位缺失时返回 `FontMetadataError::MissingSection`。
     fn required(&self, slot: usize) -> Result<&'a [u8], FontMetadataError> {
         self.optional(slot)
             .ok_or(FontMetadataError::MissingSection(section_kind(slot)))
     }
 
+    /// 返回可选区段的字节内容，缺失时返回 `None`。
     fn optional(&self, slot: usize) -> Option<&'a [u8]> {
         self.slots[slot].map(MediaSection::bytes)
     }
 
+    /// 判断区段类型是否属于存储/完整性区段（而非元数据区段）。
     fn is_storage(kind: MediaSectionKind) -> bool {
         matches!(
             kind,
@@ -306,6 +372,10 @@ impl<'a> Sections<'a> {
     }
 }
 
+/// 将槽位下标映射回对应的媒体区段类型。
+///
+/// # Panic
+/// `slot` 必须为 `0..FONT_SECTION_COUNT`，否则数组索引会 panic。
 fn section_kind(slot: usize) -> MediaSectionKind {
     [
         MediaSectionKind::FACE,
@@ -346,6 +416,7 @@ pub enum FontMetadataError {
     SizeOverflow,
 }
 
+/// 编译期断言记录长度常量与格式固定值一致，修改格式时在此处暴露不匹配。
 const _: () = {
     assert!(FACE_RECORD_LEN == 20);
     assert!(ADVANCE_RECORD_LEN == 4);

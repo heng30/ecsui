@@ -11,6 +11,7 @@ use crate::{
     media::CodingRecord,
 };
 
+/// 验证分离式 `ImageValidation` 与常驻 `Preflight` 在相同上限下产生一致的错误、工作量与单元计数。
 #[test]
 fn detached_unit_validation_shares_resident_limits_and_work_accounting() {
     let surface = SurfaceDescriptor::new(2, 2, SampleLayout::A8, ColorDescription::NONE).unwrap();
@@ -52,6 +53,7 @@ fn detached_unit_validation_shares_resident_limits_and_work_accounting() {
     }
 }
 
+/// 验证跨多次校验与短生命周期输入共享同一预算，且预算不足时返回 `BudgetExceeded`。
 #[test]
 fn detached_validation_keeps_one_budget_across_images_and_short_lived_inputs() {
     let surface = SurfaceDescriptor::new(2, 2, SampleLayout::A8, ColorDescription::NONE).unwrap();
@@ -88,6 +90,7 @@ fn detached_validation_keeps_one_budget_across_images_and_short_lived_inputs() {
     }
 }
 
+/// 验证共享 `Preflight` 累加组、单元与工作量上限，且 DATA 校验和仅计费一次。
 #[test]
 fn shared_surface_admission_accumulates_limits_and_checksums_once() {
     let surface = SurfaceDescriptor::new(2, 2, SampleLayout::A8, ColorDescription::NONE).unwrap();
@@ -159,6 +162,7 @@ fn shared_surface_admission_accumulates_limits_and_checksums_once() {
     assert_eq!(groups.total_groups, 1);
 }
 
+/// 验证校验和预算耗尽先于损坏 DATA 扫描返回 `Coverage`，预算充足时才暴露 `Media` 错误。
 #[test]
 fn checksum_budget_exhaustion_precedes_corrupt_data_scans() {
     let surface = SurfaceDescriptor::new(2, 2, SampleLayout::A8, ColorDescription::NONE).unwrap();
@@ -190,6 +194,7 @@ fn checksum_budget_exhaustion_precedes_corrupt_data_scans() {
     }
 }
 
+/// 验证预检同时要求标量语法合法与 DATA 完整性通过，任一项不满足都会失败。
 #[test]
 fn scalar_syntax_and_integrity_are_both_required() {
     let surface =
@@ -248,6 +253,7 @@ fn scalar_syntax_and_integrity_are_both_required() {
         .unwrap();
 }
 
+/// 验证上限约束独立单元而非整幅表面分配，并报告解码尺寸、单元、组与工作量限制。
 #[test]
 fn limits_bound_independent_units_instead_of_allocating_the_full_surface() {
     let surface = SurfaceDescriptor::new(8, 1, SampleLayout::A8, ColorDescription::NONE).unwrap();
@@ -313,6 +319,7 @@ fn limits_bound_independent_units_instead_of_allocating_the_full_surface() {
         .unwrap();
 }
 
+/// 验证空表面仍要求活动配置可被理解，并拒绝未知或不匹配的编码记录。
 #[test]
 fn empty_surfaces_still_require_an_understood_active_profile() {
     let surface =
@@ -363,6 +370,7 @@ fn empty_surfaces_still_require_an_understood_active_profile() {
         .unwrap();
 }
 
+/// 验证编码限制与错误归属正确的组和单元位置，并拒绝静态图像中的时间参考。
 #[test]
 fn coded_limits_and_errors_follow_group_and_unit_locations() {
     use crate::image::{GroupPlanes, ReferenceMode};

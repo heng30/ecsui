@@ -10,20 +10,25 @@ use crate::{
     TrailingBytesPolicy, crc32, encode_chunk_image, encode_chunks, encode_flat,
 };
 
+/// 用于测试的自定义分块类型 `0xa001`。
 const TYPE_A: ChunkType = match ChunkType::new(0xa001) {
     Some(chunk_type) => chunk_type,
     None => panic!("nonzero chunk type"),
 };
+/// 用于测试的自定义分块类型 `0xb001`。
 const TYPE_B: ChunkType = match ChunkType::new(0xb001) {
     Some(chunk_type) => chunk_type,
     None => panic!("nonzero chunk type"),
 };
+/// 用于测试的自定义分块类型 `0xc001`。
 const TYPE_C: ChunkType = match ChunkType::new(0xc001) {
     Some(chunk_type) => chunk_type,
     None => panic!("nonzero chunk type"),
 };
+/// 写入线格式头部的非默认主分块提示（样本布局 `0xa5`、宽 13、高 21、步长 55）。
 const WIRE_HINTS: PrimaryHints =
     PrimaryHints::new(crate::image::SampleLayout::new(0xa5), 13, 21, 55);
+/// 测试用的借用负载字节。
 const BORROWED_PAYLOAD: &[u8] = b"borrowed-payload";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -100,6 +105,7 @@ struct DocumentSnapshot {
     state: StateSnapshot,
 }
 
+/// 返回显式假定可重定位、关键语义已知并拒绝保留标志位的原始分块策略。
 const fn explicit_policy() -> RawChunkPolicy {
     RawChunkPolicy {
         relocation: RelocationAssumption::AssumeRelocatable,
@@ -108,6 +114,7 @@ const fn explicit_policy() -> RawChunkPolicy {
     }
 }
 
+/// 返回仅假定可重定位、关键语义按推断处理并拒绝保留标志位的原始分块策略。
 const fn relocation_only_policy() -> RawChunkPolicy {
     RawChunkPolicy {
         relocation: RelocationAssumption::AssumeRelocatable,
@@ -116,6 +123,13 @@ const fn relocation_only_policy() -> RawChunkPolicy {
     }
 }
 
+/// 构造一个原始分块编辑输入。
+///
+/// # 参数
+/// - `chunk_type`: 分块类型。
+/// - `flags`: 分块标志。
+/// - `payload`: 负载输入。
+/// - `policy`: 原始分块处理策略。
 fn raw<'a>(
     chunk_type: ChunkType,
     flags: ChunkFlags,
@@ -130,10 +144,18 @@ fn raw<'a>(
     }
 }
 
+/// 用给定计数值构造分块 ID。
+///
+/// # 参数
+/// - `counter`: 分块 ID 的原始计数。
 fn id(counter: u32) -> ChunkId {
     ChunkId::new(counter)
 }
 
+/// 捕获文档来源的类别、指针、长度与底层字节。
+///
+/// # 参数
+/// - `origin`: 文档来源引用。
 fn origin_snapshot(origin: &Origin<'_>) -> OriginSnapshot {
     match origin {
         Origin::New => OriginSnapshot {
@@ -160,6 +182,11 @@ fn origin_snapshot(origin: &Origin<'_>) -> OriginSnapshot {
     }
 }
 
+/// 捕获负载存储的类别、指针、长度、容量与字节内容。
+///
+/// # 参数
+/// - `document`: 所属文档，用于解析源范围。
+/// - `payload`: 负载存储引用。
 fn storage_snapshot(document: &Document<'_>, payload: &PayloadStorage<'_>) -> StorageSnapshot {
     let (kind, bytes, capacity) = match payload {
         PayloadStorage::SourceRange(range) => (
@@ -185,6 +212,11 @@ fn storage_snapshot(document: &Document<'_>, payload: &PayloadStorage<'_>) -> St
     }
 }
 
+/// 捕获平面存储的类别、指针、长度、容量与字节内容。
+///
+/// # 参数
+/// - `document`: 所属文档，用于解析源范围。
+/// - `plane`: 平面存储引用。
 fn plane_snapshot(document: &Document<'_>, plane: &PlaneStorage<'_>) -> StorageSnapshot {
     let (kind, bytes, capacity) = match plane {
         PlaneStorage::SourceRange(range) => (
@@ -209,6 +241,15 @@ fn plane_snapshot(document: &Document<'_>, plane: &PlaneStorage<'_>) -> StorageS
     }
 }
 
+/// 捕获由负载后备存储切出的平面范围快照。
+///
+/// # 参数
+/// - `document`: 所属文档，用于解析后备存储范围。
+/// - `backing`: 负载后备存储。
+/// - `range`: 平面在后备存储中的源范围。
+///
+/// # Panic
+/// 若后备存储不可解析或范围越界则 panic。
 fn payload_plane_snapshot(
     document: &Document<'_>,
     backing: &PayloadStorage<'_>,
@@ -233,6 +274,11 @@ fn payload_plane_snapshot(
     }
 }
 
+/// 把 FLAT 记录转换为包含后备与主/扩展平面信息的快照。
+///
+/// # 参数
+/// - `document`: 所属文档。
+/// - `record`: FLAT 记录引用。
 fn flat_state_snapshot(document: &Document<'_>, record: &FlatRecord<'_>) -> StateSnapshot {
     let (backing, main, extra) = match &record.storage {
         FlatStorage::Planes { main, extra } => (
@@ -258,6 +304,10 @@ fn flat_state_snapshot(document: &Document<'_>, record: &FlatRecord<'_>) -> Stat
     }
 }
 
+/// 捕获整个文档的完整可比较快照，包括来源、布局、状态与节点。
+///
+/// # 参数
+/// - `document`: 要快照的文档。
 fn snapshot(document: &Document<'_>) -> DocumentSnapshot {
     let state = match &document.state {
         DocumentState::Flat(record) => flat_state_snapshot(document, record),
@@ -296,6 +346,7 @@ fn snapshot(document: &Document<'_>) -> DocumentSnapshot {
     }
 }
 
+/// 验证提升后的快照包含提升标签以及完整的 FLAT 平面附带信息。
 #[test]
 fn promoted_snapshot_includes_the_tag_and_complete_plane_sidecar() {
     let source = encode_flat(&FlatImageInput {
@@ -340,6 +391,7 @@ fn promoted_snapshot_includes_the_tag_and_complete_plane_sidecar() {
     assert_eq!(extra, None);
 }
 
+/// 验证提升文档上的编辑失败会原子地保留完整快照。
 #[test]
 fn promoted_mutation_failures_preserve_the_complete_snapshot() {
     let source = encode_flat(&FlatImageInput {
@@ -375,6 +427,13 @@ fn promoted_mutation_failures_preserve_the_complete_snapshot() {
     );
 }
 
+/// 断言编辑操作失败时返回预期错误，且文档快照与操作前完全一致。
+///
+/// # 参数
+/// - `document`: 操作后的文档。
+/// - `before`: 操作前的文档快照。
+/// - `result`: 被检查的编辑结果。
+/// - `expected`: 预期的错误值。
 fn assert_atomic_error<T>(
     document: &Document<'_>,
     before: &DocumentSnapshot,
@@ -385,6 +444,10 @@ fn assert_atomic_error<T>(
     assert_eq!(snapshot(document), *before);
 }
 
+/// 根据布局重算头部校验和并写回对应字段。
+///
+/// # 参数
+/// - `source`: 包含完整头部的文档字节切片。
 fn refresh_header_crc(source: &mut [u8]) {
     let (covered, stored) = match Layout::from_u8(source[6]).unwrap() {
         Layout::Flat => (24, 24),
@@ -394,6 +457,12 @@ fn refresh_header_crc(source: &mut [u8]) {
     source[stored..stored + 4].copy_from_slice(&checksum.to_le_bytes());
 }
 
+/// 在头部线格式字段中写入主分块类型与提示并刷新校验和。
+///
+/// # 参数
+/// - `source`: 包含完整头部的文档字节切片。
+/// - `chunk_type`: 要写入的主分块类型。
+/// - `hints`: 要写入的主分块提示。
 fn set_wire_primary(source: &mut [u8], chunk_type: ChunkType, hints: PrimaryHints) {
     source[20..22].copy_from_slice(&chunk_type.raw().to_le_bytes());
     source[22..24].copy_from_slice(&hints.sample_layout().raw().to_le_bytes());
@@ -403,6 +472,7 @@ fn set_wire_primary(source: &mut [u8], chunk_type: ChunkType, hints: PrimaryHint
     refresh_header_crc(source);
 }
 
+/// 构造包含显式策略原始分块、借用负载与拥有负载的混合 CHUNK 文档。
 fn mixed_document() -> Document<'static> {
     let mut source = encode_chunks(&[
         (TYPE_A.raw(), 0, b"source-primary"),
@@ -432,6 +502,7 @@ fn mixed_document() -> Document<'static> {
     document
 }
 
+/// 构造包含重复主分块类型且线格式主类型为 `TYPE_A` 的 CHUNK 文档。
 fn duplicate_primary_document() -> Document<'static> {
     let mut source = encode_chunks(&[
         (TYPE_B.raw(), 0, b"before"),
@@ -443,6 +514,14 @@ fn duplicate_primary_document() -> Document<'static> {
     Document::from_vec(source).unwrap()
 }
 
+/// 生成指定尺寸的 A8 编码 IMAGE 负载字节。
+///
+/// # 参数
+/// - `width`: 图像宽度（像素）。
+/// - `height`: 图像高度（像素）。
+///
+/// # Panic
+/// 宽度过大导致最小步长或长度计算溢出时会 panic。
 fn image_payload(width: u32, height: u32) -> Vec<u8> {
     let format = ColorFormat::A8;
     let stride = format.minimum_stride(width).unwrap();
@@ -462,6 +541,14 @@ fn image_payload(width: u32, height: u32) -> Vec<u8> {
     encoded[start..start + len].to_vec()
 }
 
+/// 生成指定尺寸 A8 图像的主分块提示。
+///
+/// # 参数
+/// - `width`: 图像宽度（像素）。
+/// - `height`: 图像高度（像素）。
+///
+/// # Panic
+/// 宽度无法计算最小步长时会 panic。
 fn image_hints(width: u32, height: u32) -> PrimaryHints {
     PrimaryHints::new(
         crate::image::SampleLayout::from_color_format(ColorFormat::A8),
@@ -471,6 +558,7 @@ fn image_hints(width: u32, height: u32) -> PrimaryHints {
     )
 }
 
+/// 验证完整快照能区分不同来源类别与文档状态变体。
 #[test]
 fn complete_snapshot_distinguishes_origin_and_document_state_variants() {
     let new_document = Document::new();
@@ -509,6 +597,7 @@ fn complete_snapshot_distinguishes_origin_and_document_state_variants() {
     ));
 }
 
+/// 验证尾随字节只读阻止会先于精确空操作返回，且不改变状态。
 #[test]
 fn trailing_edit_blocker_precedes_exact_noops_without_state_changes() {
     let options = OpenOptions::new().with_trailing_bytes(TrailingBytesPolicy::Preserve);
@@ -531,6 +620,7 @@ fn trailing_edit_blocker_precedes_exact_noops_without_state_changes() {
     );
 }
 
+/// 验证无效分块 ID 与 ID 耗尽错误先于负载策略校验报告。
 #[test]
 fn identity_failures_and_exhaustion_precede_payload_policy() {
     let mut document = mixed_document();
@@ -583,6 +673,7 @@ fn identity_failures_and_exhaustion_precede_payload_policy() {
     assert_atomic_error(&document, &before, result, EditError::ChunkIdExhausted);
 }
 
+/// 验证主分块遮蔽错误先于负载策略校验与重排失败报告。
 #[test]
 fn primary_shadowing_fails_before_payload_policy_or_reordering() {
     let mut exhausted = duplicate_primary_document();
@@ -617,6 +708,7 @@ fn primary_shadowing_fails_before_payload_policy_or_reordering() {
     assert_atomic_error(&document, &before, result, EditError::WouldShadowPrimary);
 }
 
+/// 验证主分块提示错误先于重复主分块轮换报告。
 #[test]
 fn primary_hint_failures_precede_duplicate_rotation() {
     let mut opaque = duplicate_primary_document();
@@ -648,6 +740,7 @@ fn primary_hint_failures_precede_duplicate_rotation() {
     );
 }
 
+/// 验证原始描述符、容量预留与能力校验失败时保留完整状态。
 #[test]
 fn raw_descriptor_reserve_and_capability_failures_preserve_full_state() {
     let mut document = mixed_document();
@@ -738,6 +831,7 @@ fn raw_descriptor_reserve_and_capability_failures_preserve_full_state() {
     assert_atomic_error(&document, &before, result, EditError::AllocationFailed);
 }
 
+/// 验证 FLAT 文档上仅限 CHUNK 的操作失败时保留平面与源数据。
 #[test]
 fn current_flat_chunk_only_failures_preserve_planes_and_source() {
     let source = encode_flat(&FlatImageInput {
@@ -779,6 +873,7 @@ fn current_flat_chunk_only_failures_preserve_planes_and_source() {
     assert_atomic_error(&document, &before, result, EditError::ChunkLayoutRequired);
 }
 
+/// 验证替换 FLAT 图像的各类错误与空操作都保留完整快照。
 #[test]
 fn flat_replacement_errors_and_noops_preserve_the_complete_snapshot() {
     let source = encode_flat(&FlatImageInput {
@@ -852,6 +947,7 @@ fn flat_replacement_errors_and_noops_preserve_the_complete_snapshot() {
     assert_eq!(snapshot(&document), before);
 }
 
+/// 验证负载支撑的 FLAT 文档失败时保留后备存储与平面范围。
 #[test]
 fn payload_backed_flat_failures_preserve_backing_and_plane_ranges() {
     let payload = crate::image::test_support::pad_data(image_payload(2, 2), 3, 0);
@@ -889,6 +985,7 @@ fn payload_backed_flat_failures_preserve_backing_and_plane_ranges() {
     );
 }
 
+/// 验证 FLAT 替换的布局与状态阻止先于负载校验且原子生效。
 #[test]
 fn flat_replacement_blockers_precede_payload_validation_atomically() {
     let bad_asset = || ImageAsset::new(2, 2, ColorFormat::A8, 2, Cow::Owned(vec![0; 3]));
@@ -919,6 +1016,7 @@ fn flat_replacement_blockers_precede_payload_validation_atomically() {
     );
 }
 
+/// 验证类型化图像推入失败时保留完整状态。
 #[test]
 fn typed_image_push_failures_preserve_complete_state() {
     let stride = ColorFormat::A8.minimum_stride(2).unwrap();
@@ -955,6 +1053,7 @@ fn typed_image_push_failures_preserve_complete_state() {
     );
 }
 
+/// 验证类型化图像替换失败与空操作时保留完整状态。
 #[test]
 fn typed_image_replace_failures_and_noops_preserve_complete_state() {
     let stride = ColorFormat::A8.minimum_stride(2).unwrap();
@@ -1007,6 +1106,7 @@ fn typed_image_replace_failures_and_noops_preserve_complete_state() {
     );
 }
 
+/// 验证丢弃尾随字节后仍保留原有的拥有源分配。
 #[test]
 fn discarding_trailing_bytes_retains_the_owned_source_allocation() {
     let mut source = encode_chunks(&[(TYPE_A.raw(), 0, b"source")]);

@@ -3,11 +3,9 @@ use super::{
     SurfaceRequirements, samples,
 };
 
-/// Exact source region and a checked, independently aligned cropped allocation.
+/// 精确源区域以及经过校验、独立对齐的裁剪分配。
 ///
-/// Sample layout, color, flags and pixel aspect are preserved. Interior YUV
-/// boundaries cannot split a chroma sample; packed samples need not start at
-/// byte boundaries. The plan never silently expands the requested region.
+/// 保持采样布局、颜色、标志位与像素宽高比。YUV 内部边界不能切开一个色度样本；打包样本不必从字节边界开始。该计划绝不会静默扩大请求的区域。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RegionMemoryPlan {
     source: SurfaceDescriptor,
@@ -16,7 +14,7 @@ pub struct RegionMemoryPlan {
 }
 
 impl SurfaceDescriptor {
-    /// Plans storage for an exact region in logical surface coordinates.
+    /// 在逻辑表面坐标中为精确区域规划存储。
     ///
     /// ```
     /// use ecsx::{types::ByteAlignment, image::{ColorDescription, SampleLayout, SurfaceDescriptor, SurfaceRequirements}};
@@ -53,24 +51,27 @@ impl SurfaceDescriptor {
 }
 
 impl RegionMemoryPlan {
+    /// 返回裁剪来源的原始表面描述符。
     pub const fn source_surface(self) -> SurfaceDescriptor {
         self.source
     }
 
+    /// 返回要裁剪的源表面区域。
     pub const fn region(self) -> Region {
         self.region
     }
 
-    /// Describes cropped output at local origin, including its physical padding.
+    /// 描述以局部原点开始的裁剪输出，包括其物理填充。
     pub const fn memory_plan(self) -> SurfaceMemoryPlan {
         self.memory
     }
 
-    /// Returns original plane coordinates, without renumbering chroma planes.
+    /// 返回原始平面坐标中的区域，不重新编号色度平面。
     pub fn plane_region(self, index: u8) -> Option<Region> {
         self.region.for_plane(self.source, index).ok()
     }
 
+    /// 构造覆盖整个表面区域的计划。
     pub(super) fn whole(memory: SurfaceMemoryPlan) -> Self {
         let source = memory.surface();
         Self {
@@ -82,7 +83,7 @@ impl RegionMemoryPlan {
         }
     }
 
-    /// Copies validated linear samples; callers check source identity and output.
+    /// 复制经过校验的线性样本；调用方负责检查源身份与输出缓冲区。
     pub(super) fn copy_plane(
         self,
         source: SurfacePlane<'_>,

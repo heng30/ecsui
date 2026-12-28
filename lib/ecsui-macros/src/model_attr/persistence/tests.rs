@@ -1,5 +1,6 @@
 use super::*;
 
+/// 验证持久化选项与字段标记中的非法、重复元数据都会被拒绝。
 #[test]
 fn persistence_declarations_reject_ambiguous_metadata() {
     for options in [
@@ -55,6 +56,7 @@ fn persistence_declarations_reject_ambiguous_metadata() {
     );
 }
 
+/// 验证展开结果不直接判断 `persistence` feature，而把特性选择交给依赖宏。
 #[test]
 fn feature_selection_is_delegated_to_the_dependency() {
     let output = super::super::expand(

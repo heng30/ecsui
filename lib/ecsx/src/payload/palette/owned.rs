@@ -8,13 +8,13 @@ use crate::{
     types::Color,
 };
 
-/// Editable ordered PALETTE color table.
+/// 可编辑的有序 PALETTE 颜色表。
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Palette {
     pub colors: Vec<Color>,
 }
 
-/// Failure from a positional in-memory PALETTE mutation.
+/// 按位置修改内存中 PALETTE 时的失败。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum PaletteMutationError {
@@ -22,7 +22,7 @@ pub enum PaletteMutationError {
     AllocationFailed,
 }
 
-/// Failure while validating or encoding an editable PALETTE value.
+/// 校验或编码可编辑 PALETTE 值时发生的失败。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum PaletteEncodeError {
@@ -33,25 +33,41 @@ pub enum PaletteEncodeError {
 }
 
 impl From<PaletteDecodeError> for PaletteEncodeError {
+    /// 将 `PaletteDecodeError` 包装为 `PaletteEncodeError::InvalidPayload`。
+    ///
+    /// # 参数
+    /// - `value`: 底层解码错误。
+    ///
+    /// # 返回值
+    /// 对应的编码错误。
     fn from(value: PaletteDecodeError) -> Self {
         Self::InvalidPayload(value)
     }
 }
 
 impl Palette {
+    /// 创建一个不含任何颜色的调色板。
+    ///
+    /// # 返回值
+    /// 颜色表为空的 `Palette`。
     pub const fn new() -> Self {
         Self { colors: Vec::new() }
     }
 
+    /// 用给定颜色表构造一个调色板。
+    ///
+    /// # 参数
+    /// - `colors`: 按线格式顺序排列的颜色。
+    ///
+    /// # 返回值
+    /// 直接持有该颜色表的 `Palette`。
     pub fn from_colors(colors: Vec<Color>) -> Self {
         Self { colors }
     }
 
-    /// Decodes one complete PALETTE payload with one bounded, fallible color
-    /// allocation.
+    /// 在一次受限、可失败的颜色分配下解码一份完整的 PALETTE 负载。
     ///
-    /// Structural, resource, exact-end, and decoded-byte checks complete before
-    /// CRC validation and the first reserve.
+    /// 结构、资源、精确结尾与解码字节检查都在 CRC 校验与首次预留之前完成。
     pub fn decode_with_limits(
         payload: &[u8],
         limits: &PayloadLimits,
@@ -59,6 +75,17 @@ impl Palette {
         decode_payload_with_allocator(payload, limits, &mut CheckedDecodeAllocator)
     }
 
+    /// 从已校验的 `PaletteView` 解码拥有的 `Palette`，并检查解码字节预算。
+    ///
+    /// # 参数
+    /// - `view`: 通过布局与 CRC 校验的调色板视图。
+    /// - `limits`: 负载上限，提供解码字节预算。
+    ///
+    /// # 返回值
+    /// 成功时返回包含视图全部颜色的 `Palette`。
+    ///
+    /// # 错误
+    /// 解码字节超限返回 `DecodedBytesLimitExceeded`，分配失败返回 `AllocationFailed`。
     pub(crate) fn decode_view_with_limits(
         view: PaletteView<'_>,
         limits: &PayloadLimits,
@@ -67,12 +94,12 @@ impl Palette {
         decode_view_with_allocator(view, &mut CheckedDecodeAllocator)
     }
 
-    /// Appends a color after reserving its slot fallibly.
+    /// 可失败地预留槽位后追加一个颜色。
     pub fn push(&mut self, color: Color) -> Result<(), PaletteMutationError> {
         self.insert(self.colors.len(), color)
     }
 
-    /// Inserts a color at an exact position, including `len()` for append.
+    /// 在精确位置插入一个颜色，位置允许等于 `len()` 表示追加。
     pub fn insert(&mut self, index: usize, color: Color) -> Result<(), PaletteMutationError> {
         self.insert_with(index, color, |colors| {
             colors
@@ -81,7 +108,7 @@ impl Palette {
         })
     }
 
-    /// Replaces one color and returns the previous value.
+    /// 替换一个颜色并返回原值。
     pub fn replace(&mut self, index: usize, color: Color) -> Result<Color, PaletteMutationError> {
         let len = self.colors.len();
         let current = self
@@ -91,7 +118,7 @@ impl Palette {
         Ok(mem::replace(current, color))
     }
 
-    /// Removes and returns one color at an exact position.
+    /// 移除并返回精确位置上的颜色。
     pub fn remove(&mut self, index: usize) -> Result<Color, PaletteMutationError> {
         let len = self.colors.len();
         if index >= len {
@@ -100,7 +127,7 @@ impl Palette {
         Ok(self.colors.remove(index))
     }
 
-    /// Moves one color to its final ordinal without allocating.
+    /// 不分配内存地将一个颜色移到目标序号位置。
     pub fn move_color(&mut self, from: usize, to: usize) -> Result<(), PaletteMutationError> {
         let len = self.colors.len();
         if from >= len {
@@ -117,28 +144,43 @@ impl Palette {
         Ok(())
     }
 
-    /// Returns the exact size of this value's canonical PALETTE payload.
+    /// 返回该值规范 PALETTE 负载的精确字节数。
     pub fn encoded_payload_len(&self) -> Result<usize, PaletteEncodeError> {
         Ok(self.payload_plan()?.encoded_len())
     }
 
-    /// Encodes a canonical PALETTE payload into the start of `out`.
+    /// 将规范 PALETTE 负载编码写入 `out` 开头。
     ///
-    /// Complete sizing precedes the capacity check. Errors leave all of `out`
-    /// unchanged, and success preserves its unused suffix.
+    /// 完整尺寸计算先于容量检查。出错时不修改 `out` 的任何字节，成功时保留未使用的后缀。
     pub fn encode_payload_into(&self, out: &mut [u8]) -> Result<usize, PaletteEncodeError> {
         self.payload_plan()?.copy_payload_into(out)
     }
 
-    /// Allocates and encodes one exact-length canonical PALETTE payload.
+    /// 分配并编码一份精确长度的规范 PALETTE 负载。
     pub fn encode_payload(&self) -> Result<Vec<u8>, PaletteEncodeError> {
         self.payload_plan()?.payload_to_vec()
     }
 
+    /// 构造用于计算编码长度与写出负载的编码计划。
+    ///
+    /// # 返回值
+    /// 成功时返回借用 `self` 的 `PalettePayloadPlan`。
+    ///
+    /// # 错误
+    /// 颜色数量超限或长度计算溢出时返回对应的 `PaletteEncodeError`。
     pub(crate) fn payload_plan(&self) -> Result<PalettePayloadPlan<'_>, PaletteEncodeError> {
         PalettePayloadPlan::new(self)
     }
 
+    /// 用调用方提供的预留策略在指定位置插入颜色。
+    ///
+    /// # 参数
+    /// - `index`: 插入位置，允许等于当前长度表示追加。
+    /// - `color`: 要插入的颜色。
+    /// - `reserve`: 插入前为颜色数组预留空间的可失败回调。
+    ///
+    /// # 错误
+    /// 位置越界或预留失败时返回 `PaletteMutationError`，且不修改颜色表。
     fn insert_with(
         &mut self,
         index: usize,
@@ -154,6 +196,16 @@ impl Palette {
         Ok(())
     }
 
+    /// 使用自定义预留策略编码规范 PALETTE 负载。
+    ///
+    /// # 参数
+    /// - `reserve`: 接收输出缓冲与所需字节数的预留回调。
+    ///
+    /// # 返回值
+    /// 成功时返回恰好 `encoded_payload_len()` 字节的负载。
+    ///
+    /// # 错误
+    /// 校验或分配失败时返回 `PaletteEncodeError`。
     #[cfg(test)]
     fn encode_payload_with(
         &self,
@@ -164,6 +216,14 @@ impl Palette {
 }
 
 trait DecodeAllocator {
+    /// 为颜色数组预留精确容量。
+    ///
+    /// # 参数
+    /// - `colors`: 待预留的颜色数组。
+    /// - `count`: 需要预留的颜色数。
+    ///
+    /// # 错误
+    /// 分配失败时返回 `PaletteDecodeError::AllocationFailed`。
     fn reserve_colors(
         &mut self,
         colors: &mut Vec<Color>,
@@ -174,6 +234,14 @@ trait DecodeAllocator {
 struct CheckedDecodeAllocator;
 
 impl DecodeAllocator for CheckedDecodeAllocator {
+    /// 用 `try_reserve_exact` 为颜色数组预留容量。
+    ///
+    /// # 参数
+    /// - `colors`: 待预留的颜色数组。
+    /// - `count`: 需要预留的颜色数。
+    ///
+    /// # 错误
+    /// 分配失败时返回 `PaletteDecodeError::AllocationFailed`。
     fn reserve_colors(
         &mut self,
         colors: &mut Vec<Color>,
@@ -185,6 +253,18 @@ impl DecodeAllocator for CheckedDecodeAllocator {
     }
 }
 
+/// 校验负载布局、解码预算与 CRC 后，用指定分配器复制调色板颜色。
+///
+/// # 参数
+/// - `payload`: 完整的 PALETTE 负载字节。
+/// - `limits`: 颜色数量与解码字节上限。
+/// - `allocator`: 负责预留与复制的分配器。
+///
+/// # 返回值
+/// 成功时返回拥有的 `Palette`。
+///
+/// # 错误
+/// 布局、预算、CRC 校验或分配失败时返回对应的 `PaletteDecodeError`。
 fn decode_payload_with_allocator<A: DecodeAllocator>(
     payload: &[u8],
     limits: &PayloadLimits,
@@ -196,6 +276,17 @@ fn decode_payload_with_allocator<A: DecodeAllocator>(
     decode_view_with_allocator(view, allocator)
 }
 
+/// 用指定分配器将已校验的调色板视图复制为拥有的 `Palette`。
+///
+/// # 参数
+/// - `view`: 通过布局与 CRC 校验的调色板视图。
+/// - `allocator`: 负责预留与复制的分配器。
+///
+/// # 返回值
+/// 成功时返回拥有的 `Palette`。
+///
+/// # 错误
+/// 预留颜色存储失败时返回 `PaletteDecodeError::AllocationFailed`。
 fn decode_view_with_allocator<A: DecodeAllocator>(
     view: PaletteView<'_>,
     allocator: &mut A,
@@ -206,6 +297,14 @@ fn decode_view_with_allocator<A: DecodeAllocator>(
     Ok(Palette { colors })
 }
 
+/// 检查解码后的颜色数组是否超出解码字节预算。
+///
+/// # 参数
+/// - `color_count`: 颜色数量。
+/// - `limits`: 提供 `max_decoded_bytes` 上限的负载限制。
+///
+/// # 错误
+/// 超出预算返回 `DecodedBytesLimitExceeded`，大小计算溢出返回 `SizeOverflow`。
 fn validate_decoded_budget(
     color_count: usize,
     limits: &PayloadLimits,
@@ -218,6 +317,16 @@ fn validate_decoded_budget(
     Ok(())
 }
 
+/// 计算解码后颜色数组的字节需求。
+///
+/// # 参数
+/// - `color_count`: 颜色数量。
+///
+/// # 返回值
+/// 成功时返回 `color_count * size_of::<Color>()`。
+///
+/// # 错误
+/// 乘法溢出时返回 `PaletteDecodeError::SizeOverflow`。
 fn checked_decoded_bytes(color_count: usize) -> Result<usize, PaletteDecodeError> {
     color_count
         .checked_mul(size_of::<Color>())
@@ -233,6 +342,13 @@ pub(crate) struct PalettePayloadPlan<'a> {
 }
 
 impl<'a> PalettePayloadPlan<'a> {
+    /// 为给定调色板计算颜色数量与编码长度。
+    ///
+    /// # 参数
+    /// - `palette`: 要编码的调色板。
+    ///
+    /// # 错误
+    /// 颜色数量或长度计算溢出时返回 `PaletteEncodeError`。
     fn new(palette: &'a Palette) -> Result<Self, PaletteEncodeError> {
         let color_count = checked_color_count(palette.colors.len())?;
         let colors_len = palette
@@ -252,10 +368,18 @@ impl<'a> PalettePayloadPlan<'a> {
         })
     }
 
+    /// 返回已计算的完整规范负载字节数，包含头部、颜色数据与 CRC 尾部。
     pub(crate) const fn encoded_len(self) -> usize {
         self.payload_len
     }
 
+    /// 检查该计划的最大颜色数上限与解码字节预算。
+    ///
+    /// # 参数
+    /// - `limits`: 负载上限。
+    ///
+    /// # 错误
+    /// 颜色数或解码字节超限时返回对应的 `PaletteDecodeError`。
     pub(crate) fn validate_limits(self, limits: &PayloadLimits) -> Result<(), PaletteDecodeError> {
         if self.color_count > limits.max_palette_colors() {
             return Err(PaletteDecodeError::TooManyColors {
@@ -266,6 +390,15 @@ impl<'a> PalettePayloadPlan<'a> {
         validate_decoded_budget(self.palette.colors.len(), limits)
     }
 
+    /// 判断候选字节是否与计划的完整规范负载逐字节一致。
+    ///
+    /// 校验头部、每个颜色、精确长度与 CRC 尾部。
+    ///
+    /// # 参数
+    /// - `candidate`: 待比较的负载字节。
+    ///
+    /// # 返回值
+    /// 完全一致时返回 `true`。
     pub(crate) fn equals_payload(self, candidate: &[u8]) -> bool {
         if candidate.len() != self.payload_len {
             return false;
@@ -297,6 +430,19 @@ impl<'a> PalettePayloadPlan<'a> {
         candidate[self.covered_len..] == expected_crc
     }
 
+    /// 将规范负载写入 `out` 前缀并返回写入字节数。
+    ///
+    /// # 参数
+    /// - `out`: 输出缓冲区，长度不足时不会被修改。
+    ///
+    /// # 返回值
+    /// 成功时返回写入的负载字节数。
+    ///
+    /// # 错误
+    /// 缓冲区不足时返回 `PaletteEncodeError::BufferTooSmall`。
+    ///
+    /// # Panic
+    /// 若内部长度计算不一致导致尾部转换失败，`expect` 会 panic。
     fn copy_payload_into(self, out: &mut [u8]) -> Result<usize, PaletteEncodeError> {
         if out.len() < self.payload_len {
             return Err(PaletteEncodeError::BufferTooSmall {
@@ -326,6 +472,13 @@ impl<'a> PalettePayloadPlan<'a> {
         Ok(self.payload_len)
     }
 
+    /// 分配并写出恰好长度的规范负载。
+    ///
+    /// # 返回值
+    /// 成功时返回编码后的负载字节向量。
+    ///
+    /// # 错误
+    /// 分配失败时返回 `PaletteEncodeError::AllocationFailed`。
     pub(crate) fn payload_to_vec(self) -> Result<Vec<u8>, PaletteEncodeError> {
         self.payload_to_vec_with(|bytes, needed| {
             bytes
@@ -334,6 +487,16 @@ impl<'a> PalettePayloadPlan<'a> {
         })
     }
 
+    /// 使用自定义预留策略分配并写出规范负载。
+    ///
+    /// # 参数
+    /// - `reserve`: 接收输出缓冲与所需字节数的预留回调。
+    ///
+    /// # 返回值
+    /// 成功时返回编码后的负载字节向量。
+    ///
+    /// # 错误
+    /// 预留失败时原样返回回调给出的 `PaletteEncodeError`。
     fn payload_to_vec_with(
         self,
         reserve: impl FnOnce(&mut Vec<u8>, usize) -> Result<(), PaletteEncodeError>,
@@ -346,10 +509,21 @@ impl<'a> PalettePayloadPlan<'a> {
     }
 }
 
+/// 将颜色数量转换为线格式使用的 `u32`。
+///
+/// # 参数
+/// - `actual`: 实际颜色数量。
+///
+/// # 返回值
+/// 不超过 `u32::MAX` 时返回 `Ok(count)`。
+///
+/// # 错误
+/// 超出范围时返回 `PaletteEncodeError::ColorCountOverflow`。
 fn checked_color_count(actual: usize) -> Result<u32, PaletteEncodeError> {
     u32::try_from(actual).map_err(|_| PaletteEncodeError::ColorCountOverflow { actual })
 }
 
+/// 构造表示长度计算溢出的编码错误。
 const fn size_overflow() -> PaletteEncodeError {
     PaletteEncodeError::InvalidPayload(PaletteDecodeError::SizeOverflow)
 }
@@ -359,6 +533,10 @@ mod tests {
     use super::*;
     use alloc::vec;
 
+    /// 构造包含三个颜色（首尾重复）的测试用调色板。
+    ///
+    /// # 返回值
+    /// 颜色表为 `[0x10203040, 0xaabbccdd, 0x10203040]` 的 `Palette`。
     fn sample() -> Palette {
         Palette::from_colors(vec![
             Color::rgba(0x10, 0x20, 0x30, 0x40),
@@ -370,6 +548,7 @@ mod tests {
     struct RejectDecodeReserve;
 
     impl DecodeAllocator for RejectDecodeReserve {
+        /// 总是返回 `AllocationFailed`，用于验证预留失败路径。
         fn reserve_colors(
             &mut self,
             _: &mut Vec<Color>,
@@ -379,6 +558,10 @@ mod tests {
         }
     }
 
+    /// 断言拥有的解码与规范编码保持颜色顺序和重复项。
+    ///
+    /// # Panic
+    /// 编码成功路径均以 `unwrap` 取值，若编码失败会 panic。
     #[test]
     fn owned_decode_and_canonical_encode_preserve_order_and_duplicates() {
         let palette = sample();
@@ -406,6 +589,7 @@ mod tests {
         );
     }
 
+    /// 断言解码预算检查先于 CRC 校验与解码预留。
     #[test]
     fn owned_budget_precedes_crc_and_decode_reserve() {
         let payload = sample().encode_payload().unwrap();
@@ -438,6 +622,7 @@ mod tests {
         );
     }
 
+    /// 断言按位置增删改与移动颜色是精确的，且失败时不修改颜色表。
     #[test]
     fn positional_crud_and_move_are_exact_and_failure_atomic() {
         let a = Color::rgba(1, 2, 3, 4);
@@ -487,6 +672,7 @@ mod tests {
         assert_eq!(palette, snapshot);
     }
 
+    /// 断言写入编码保持失败原子性、保留未用后缀，且分配可失败。
     #[test]
     fn encode_into_is_atomic_suffix_safe_and_reserve_fallible() {
         let palette = sample();
@@ -516,6 +702,7 @@ mod tests {
         );
     }
 
+    /// 断言尺寸与上限辅助函数覆盖线格式边界。
     #[test]
     fn sizing_and_limit_helpers_cover_wire_boundaries() {
         assert_eq!(checked_color_count(u32::MAX as usize), Ok(u32::MAX));

@@ -2,7 +2,7 @@ use super::{ContainerHeader, ReadError, Reader};
 use crate::{ChunkRef, PrimaryHints};
 
 impl<'a> Reader<'a> {
-    /// Resolves the first table entry matching the wire primary type.
+    /// 解析分块表中第一个与线格式 primary 类型匹配的条目。
     pub fn primary(&self) -> Result<Option<ChunkRef<'a>>, ReadError> {
         let Some(chunk_type) = self.header.primary_type() else {
             return Ok(None);
@@ -10,8 +10,7 @@ impl<'a> Reader<'a> {
         Ok(self.chunks().find(|chunk| chunk.chunk_type() == chunk_type))
     }
 
-    /// Returns the raw primary display hints without normalizing legacy or
-    /// future values.
+    /// 返回原始 primary 显示提示，不对旧版或未来取值做归一化。
     pub const fn primary_hints(&self) -> PrimaryHints {
         match self.header {
             ContainerHeader::Flat(header) => PrimaryHints::new(
@@ -38,6 +37,7 @@ mod tests {
     use crate::header::{CHUNK_FILE_HEADER_LEN, VERSION_MINOR, chunk_type};
     use crate::{ChunkType, ColorFormat, Layout, crc32, encode_chunks};
 
+    /// 写入 primary 类型与提示字段并刷新头部校验和。
     fn set_primary(
         bytes: &mut [u8],
         chunk_type: u16,
@@ -55,6 +55,7 @@ mod tests {
         bytes[40..44].copy_from_slice(&checksum.to_le_bytes());
     }
 
+    /// 构造一个最小的 A8 格式 FLAT 图像字节缓冲区。
     fn flat_a8() -> alloc::vec::Vec<u8> {
         let mut bytes = vec![0; crate::FLAT_HEADER_LEN + 1];
         bytes[..4].copy_from_slice(b"MIRX");
@@ -70,6 +71,7 @@ mod tests {
         bytes
     }
 
+    /// 验证 FLAT 容器没有分块 primary，但保留图像提示。
     #[test]
     fn flat_has_image_hints_but_no_chunk_primary() {
         let bytes = flat_a8();
@@ -86,6 +88,7 @@ mod tests {
         );
     }
 
+    /// 验证 primary 类型为零时仍原样保留提示字段。
     #[test]
     fn primary_type_zero_preserves_raw_hints() {
         let mut bytes = encode_chunks(&[]);
@@ -99,6 +102,7 @@ mod tests {
         assert_eq!(reader.primary_hints().known_color_format(), None);
     }
 
+    /// 验证样例布局同时使用头部中的两个字节。
     #[test]
     fn primary_layout_uses_both_header_bytes() {
         for layout in [
@@ -115,6 +119,7 @@ mod tests {
         }
     }
 
+    /// 验证按条目表顺序解析第一个匹配的 primary 条目。
     #[test]
     fn resolves_the_first_matching_entry_in_table_order() {
         let mut bytes = encode_chunks(&[
@@ -137,6 +142,7 @@ mod tests {
         assert_eq!(primary.chunk_type(), ChunkType::FONT);
     }
 
+    /// 验证能解析自定义分块类型并保留旧版全零提示。
     #[test]
     fn resolves_custom_types_and_keeps_legacy_zero_hints() {
         let mut bytes = encode_chunks(&[(0xbeef, 0, b"custom")]);
@@ -148,6 +154,7 @@ mod tests {
         assert_eq!(reader.primary_hints(), PrimaryHints::ZERO);
     }
 
+    /// 验证过期的 primary 类型仍可查询且不影响普通分块遍历。
     #[test]
     fn stale_type_remains_queryable() {
         let mut bytes = encode_chunks(&[(chunk_type::META, 0, b"meta")]);
@@ -161,6 +168,7 @@ mod tests {
         assert_eq!(reader.chunks().next().unwrap().payload(), b"meta");
     }
 
+    /// 验证匹配 primary 的负载借用自读取器源缓冲区。
     #[test]
     fn matching_primary_payload_is_bound_to_the_reader_source() {
         let mut bytes = encode_chunks(&[(chunk_type::IMAGE, 0, b"image")]);

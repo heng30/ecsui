@@ -7,19 +7,25 @@ use crate::header::{CHUNK_FILE_HEADER_LEN, chunk_type};
 use crate::image::{ColorDescription, SampleLayout, SurfaceDescriptor};
 use crate::{ColorFormat, ImageChunkInput, crc32, encode_chunk_image, encode_chunks};
 
+/// 测试用自定义分块类型（`0xbeef`），不属于已知内置类型。
 const CUSTOM: ChunkType = match ChunkType::new(0xbeef) {
     Some(chunk_type) => chunk_type,
     None => panic!("nonzero chunk type"),
 };
+/// 第二个测试用自定义分块类型（`0xcafe`），用于类型变更场景。
 const OTHER_CUSTOM: ChunkType = match ChunkType::new(0xcafe) {
     Some(chunk_type) => chunk_type,
     None => panic!("nonzero chunk type"),
 };
+/// 线格式中写入的一组主节点提示，用于验证冒泡与保留行为。
 const WIRE_HINTS: PrimaryHints =
     PrimaryHints::new(crate::image::SampleLayout::new(0xa5), 13, 21, 55);
+/// 与 [`WIRE_HINTS`] 不同的另一组提示，用于验证显式替换提示。
 const OTHER_HINTS: PrimaryHints =
     PrimaryHints::new(crate::image::SampleLayout::new(0x5a), 34, 12, 68);
+/// 非图像主节点在默认情况下应得到的空提示。
 const NON_IMAGE_HINTS: PrimaryHints = PrimaryHints::new(crate::image::SampleLayout::NONE, 0, 0, 0);
+/// 非图像主节点可选携带的建议提示（尺寸均为非零）。
 const SUGGESTED_HINTS: PrimaryHints =
     PrimaryHints::new(crate::image::SampleLayout::NONE, 20, 30, 0);
 
@@ -53,6 +59,7 @@ struct DocumentSnapshot {
     nodes: Vec<NodeSnapshot>,
 }
 
+/// 返回显式声明可重定位、关键语义已知且拒绝未知保留位的原始分块策略。
 const fn explicit_policy() -> RawChunkPolicy {
     RawChunkPolicy {
         relocation: RelocationAssumption::AssumeRelocatable,
@@ -61,6 +68,12 @@ const fn explicit_policy() -> RawChunkPolicy {
     }
 }
 
+/// 生成一个按给定尺寸填充指定字节的 A8 图像，返回其已编码的负载字节。
+///
+/// # 参数
+/// - `width`: 图像宽度（像素）
+/// - `height`: 图像高度（像素）
+/// - `fill`: 填充到每个采样字节的值
 fn image_payload(width: u32, height: u32, fill: u8) -> Vec<u8> {
     let format = ColorFormat::A8;
     let stride = format.minimum_stride(width).unwrap();
@@ -80,6 +93,11 @@ fn image_payload(width: u32, height: u32, fill: u8) -> Vec<u8> {
     encoded[start..start + len].to_vec()
 }
 
+/// 构造与给定尺寸的 A8 图像匹配的派生主节点提示。
+///
+/// # 参数
+/// - `width`: 图像宽度（像素）
+/// - `height`: 图像高度（像素）
 fn image_hints(width: u32, height: u32) -> PrimaryHints {
     PrimaryHints::new(
         crate::image::SampleLayout::from_color_format(ColorFormat::A8),
@@ -89,6 +107,11 @@ fn image_hints(width: u32, height: u32) -> PrimaryHints {
     )
 }
 
+/// 构造指定尺寸的已编码帧序列，每帧以零填充。
+///
+/// # 参数
+/// - `width`: 帧宽度（像素）
+/// - `height`: 帧高度（像素）
 fn encoded_frames(width: u32, height: u32) -> EncodedFrames {
     let sequence = FrameSequence::new(1, 1_000, 40).unwrap();
     let surface =
@@ -98,6 +121,12 @@ fn encoded_frames(width: u32, height: u32) -> EncodedFrames {
     encoder.finish().unwrap()
 }
 
+/// 以无分块标志的方式组装一条原始分块写入请求。
+///
+/// # 参数
+/// - `chunk_type`: 分块类型
+/// - `payload`: 负载输入
+/// - `policy`: 原始分块策略
 fn raw<'a>(
     chunk_type: ChunkType,
     payload: PayloadInput<'a>,
@@ -111,6 +140,12 @@ fn raw<'a>(
     }
 }
 
+/// 修改 CHUNK 文件头中的主节点类型与主节点提示字段，并刷新文件头 CRC32。
+///
+/// # 参数
+/// - `source`: 可变的 CHUNK 文件字节
+/// - `chunk_type`: 要写入的主节点类型原始值
+/// - `hints`: 要写入的主节点提示
 fn set_wire_primary(source: &mut [u8], chunk_type: u16, hints: PrimaryHints) {
     source[20..22].copy_from_slice(&chunk_type.to_le_bytes());
     source[22..24].copy_from_slice(&hints.sample_layout().raw().to_le_bytes());
@@ -120,11 +155,16 @@ fn set_wire_primary(source: &mut [u8], chunk_type: u16, hints: PrimaryHints) {
     refresh_header_crc(source);
 }
 
+/// 重新计算 `source[..40]` 的 CRC32 并写入文件头校验和字段。
+///
+/// # 参数
+/// - `source`: 可变的 CHUNK 文件字节
 fn refresh_header_crc(source: &mut [u8]) {
     let checksum = crc32(&source[..40]);
     source[40..44].copy_from_slice(&checksum.to_le_bytes());
 }
 
+/// 取出文档内部跟踪的主节点提示状态；非 CHUNK 布局会触发 panic。
 fn chunk_hint_state(document: &Document<'_>) -> PrimaryHintState {
     let DocumentState::Chunk(chunks) = &document.state else {
         panic!("expected CHUNK document");
@@ -132,6 +172,7 @@ fn chunk_hint_state(document: &Document<'_>) -> PrimaryHintState {
     chunks.primary_hints
 }
 
+/// 采集文档当前存储、分配与提示状态的完整快照，用于断言操作前后不变。
 fn snapshot(document: &Document<'_>) -> DocumentSnapshot {
     let (origin_kind, origin_pointer, origin_len, origin_capacity) = match &document.origin {
         Origin::New => (0, 0, 0, None),
@@ -205,6 +246,7 @@ fn snapshot(document: &Document<'_>) -> DocumentSnapshot {
     }
 }
 
+/// 验证打开文档时对派生、默认、显式与不透明保留提示的分类，且借用与拥有源一致。
 #[test]
 fn open_classifies_derived_default_and_opaque_hints_for_borrowed_and_owned_sources() {
     let image = image_payload(3, 2, 7);
@@ -274,6 +316,7 @@ fn open_classifies_derived_default_and_opaque_hints_for_borrowed_and_owned_sourc
     }
 }
 
+/// 验证 FRAMES 主节点提示由表面几何派生，且替换帧序列后会重新派生。
 #[test]
 fn frames_primary_hints_follow_surface_geometry() {
     let mut authored = Document::new();
@@ -305,6 +348,7 @@ fn frames_primary_hints_follow_surface_geometry() {
     );
 }
 
+/// 验证合法的 FRAMES 分块可在不提供显式提示的情况下被选为主节点。
 #[test]
 fn valid_frames_can_be_selected_as_primary_without_explicit_hints() {
     let mut document = Document::new();
@@ -327,6 +371,7 @@ fn valid_frames_can_be_selected_as_primary_without_explicit_hints() {
     );
 }
 
+/// 验证零提示、过期类型、缺失主节点与 FLAT 源在打开后语义明确、无歧义。
 #[test]
 fn legacy_zero_stale_none_and_flat_sources_remain_unambiguous() {
     let mut custom_zero = encode_chunks(&[(CUSTOM.raw(), 0, b"custom")]);
@@ -359,6 +404,7 @@ fn legacy_zero_stale_none_and_flat_sources_remain_unambiguous() {
     assert_eq!(flat.primary_hints(), image_hints(3, 2));
 }
 
+/// 验证主节点选择会按需要求或记录提示，且不改变任何已有分配。
 #[test]
 fn primary_selection_requires_or_records_hints_without_changing_allocations() {
     let image = image_payload(2, 1, 3);
@@ -512,6 +558,7 @@ fn primary_selection_requires_or_records_hints_without_changing_allocations() {
     assert_eq!(snapshot(&document), before_clear_noop);
 }
 
+/// 验证不透明主节点在未被改动时保留线格式提示，变动后正确重置提示状态。
 #[test]
 fn opaque_primary_transitions_preserve_only_untouched_wire_hints() {
     let mut source = encode_chunks(&[(CUSTOM.raw(), 0, b"source")]);
@@ -610,6 +657,7 @@ fn opaque_primary_transitions_preserve_only_untouched_wire_hints() {
     assert_eq!(document.primary_hints(), PrimaryHints::ZERO);
 }
 
+/// 验证图像替换与类型变更仅对合法负载重新派生提示，非法负载则清空提示。
 #[test]
 fn image_replacement_and_type_changes_rederive_only_valid_payload_hints() {
     let first = image_payload(2, 2, 1);
@@ -652,6 +700,7 @@ fn image_replacement_and_type_changes_rederive_only_valid_payload_hints() {
     assert_eq!(document.primary_hints(), PrimaryHints::ZERO);
 }
 
+/// 验证主节点标志位变更要么原子地保留显式/不透明提示，要么在失败时保持文档不变。
 #[test]
 fn primary_flag_changes_preserve_explicit_and_opaque_hints_atomically() {
     let reserved = 0x8000;
@@ -740,6 +789,7 @@ fn primary_flag_changes_preserve_explicit_and_opaque_hints_atomically() {
     assert_eq!(document.primary_hints(), OTHER_HINTS);
 }
 
+/// 验证对非主节点的负载、类型与标志编辑不会改变主节点提示状态。
 #[test]
 fn non_primary_edits_do_not_change_primary_hint_state() {
     let mut source = encode_chunks(&[

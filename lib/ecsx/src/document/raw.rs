@@ -10,7 +10,7 @@ use super::{
 use crate::payload::image::ImagePayloadError;
 use crate::{ChunkFlags, ChunkId, ChunkType};
 
-/// Encoded payload bytes supplied to a raw document mutation.
+/// 提供给原始文档变更操作的编码后负载字节。
 #[derive(Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub(crate) enum PayloadInput<'a> {
@@ -19,24 +19,28 @@ pub(crate) enum PayloadInput<'a> {
 }
 
 impl<'a> From<&'a [u8]> for PayloadInput<'a> {
+    /// 将字节切片包装为借用负载。
     fn from(bytes: &'a [u8]) -> Self {
         Self::Borrowed(bytes)
     }
 }
 
 impl<'a, const N: usize> From<&'a [u8; N]> for PayloadInput<'a> {
+    /// 将固定长度字节数组引用包装为借用负载。
     fn from(bytes: &'a [u8; N]) -> Self {
         Self::Borrowed(bytes)
     }
 }
 
 impl<'a> From<Vec<u8>> for PayloadInput<'a> {
+    /// 将拥有所有权的字节向量转换为拥有负载。
     fn from(bytes: Vec<u8>) -> Self {
         Self::Owned(bytes)
     }
 }
 
 impl<'a> PayloadInput<'a> {
+    /// 以切片形式查看底层负载字节。
     pub(crate) fn as_bytes(&self) -> &[u8] {
         match self {
             Self::Borrowed(bytes) => bytes,
@@ -44,6 +48,7 @@ impl<'a> PayloadInput<'a> {
         }
     }
 
+    /// 将输入转换为对应的负载存储形式。
     fn into_storage(self) -> PayloadStorage<'a> {
         match self {
             Self::Borrowed(bytes) => PayloadStorage::Borrowed(bytes),
@@ -52,7 +57,7 @@ impl<'a> PayloadInput<'a> {
     }
 }
 
-/// Raw chunk fields supplied to an insertion operation.
+/// 提供给插入操作的原始分块字段。
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) struct RawChunkInput<'a> {
     pub(crate) chunk_type: ChunkType,
@@ -62,7 +67,7 @@ pub(crate) struct RawChunkInput<'a> {
 }
 
 impl<'a> RawChunkInput<'a> {
-    /// Creates a raw chunk input with no flags and conservative inference.
+    /// 创建无标志位且使用保守推断的原始分块输入。
     pub(crate) fn new(chunk_type: ChunkType, payload: impl Into<PayloadInput<'a>>) -> Self {
         Self {
             chunk_type,
@@ -72,12 +77,14 @@ impl<'a> RawChunkInput<'a> {
         }
     }
 
+    /// 设置分块标志位并返回自身，仅用于测试。
     #[cfg(test)]
     pub(crate) const fn with_flags(mut self, flags: ChunkFlags) -> Self {
         self.flags = flags;
         self
     }
 
+    /// 设置原始分块策略并返回自身，仅用于测试。
     #[cfg(test)]
     pub(crate) const fn with_policy(mut self, policy: RawChunkPolicy) -> Self {
         self.policy = policy;
@@ -85,7 +92,7 @@ impl<'a> RawChunkInput<'a> {
     }
 }
 
-/// Whether raw payload bytes may move when the document is encoded.
+/// 文档编码时原始负载字节是否允许移动。
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum RelocationAssumption {
@@ -94,7 +101,7 @@ pub enum RelocationAssumption {
     AssumeRelocatable,
 }
 
-/// Whether the caller understands an opaque critical payload contract.
+/// 调用方是否理解不透明关键负载的契约。
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum CriticalAssumption {
@@ -103,7 +110,7 @@ pub enum CriticalAssumption {
     AssumeCriticalUnderstood,
 }
 
-/// Handling of MIRX 1.0 chunk flag bits whose meaning is reserved.
+/// 对 MIRX 1.0 中含义保留的分块标志位的处理方式。
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum ReservedBitsPolicy {
@@ -114,6 +121,7 @@ pub enum ReservedBitsPolicy {
 }
 
 impl ReservedBitsPolicy {
+    /// 按策略处理标志位中的保留位，返回评估后的标志与保留位状态。
     pub(super) fn apply(self, flags: ChunkFlags) -> Result<EvaluatedFlags, EditError> {
         let reserved_bits = flags.bits() & !ChunkFlags::CRITICAL.bits();
         let (flags, preserve_reserved_bits) = match (reserved_bits, self) {
@@ -136,7 +144,7 @@ impl ReservedBitsPolicy {
     }
 }
 
-/// Safety policy for accepting an encoded raw payload.
+/// 接受编码后原始负载时的安全策略。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RawChunkPolicy {
     pub relocation: RelocationAssumption,
@@ -145,6 +153,7 @@ pub struct RawChunkPolicy {
 }
 
 impl RawChunkPolicy {
+    /// 构造全部采用保守推断、拒绝保留位的默认策略。
     pub const fn infer() -> Self {
         Self {
             relocation: RelocationAssumption::Infer,
@@ -153,16 +162,19 @@ impl RawChunkPolicy {
         }
     }
 
+    /// 设置重定位假设并返回自身。
     pub const fn with_relocation(mut self, relocation: RelocationAssumption) -> Self {
         self.relocation = relocation;
         self
     }
 
+    /// 设置关键负载语义假设并返回自身。
     pub const fn with_critical_semantics(mut self, critical_semantics: CriticalAssumption) -> Self {
         self.critical_semantics = critical_semantics;
         self
     }
 
+    /// 设置保留位处理策略并返回自身。
     pub const fn with_reserved_bits(mut self, reserved_flag_bits: ReservedBitsPolicy) -> Self {
         self.reserved_flag_bits = reserved_flag_bits;
         self
@@ -170,6 +182,7 @@ impl RawChunkPolicy {
 }
 
 impl Default for RawChunkPolicy {
+    /// 返回默认的保守策略。
     fn default() -> Self {
         Self::infer()
     }
@@ -190,6 +203,7 @@ pub(super) struct ChunkIdPlan {
 }
 
 impl ChunkIdPlan {
+    /// 从 `next_id` 开始规划 `count` 个连续分块 ID，溢出时返回错误。
     pub(super) const fn new(next_id: u32, count: u32) -> Result<Self, EditError> {
         let next_counter = match next_id.checked_add(count) {
             Some(counter) => counter,
@@ -202,6 +216,7 @@ impl ChunkIdPlan {
         })
     }
 
+    /// 返回相对起始位置 `offset` 处的计划 ID，越界或溢出时返回 `None`。
     pub(super) const fn get(self, offset: u32) -> Option<ChunkId> {
         if offset >= self.count {
             return None;
@@ -212,12 +227,14 @@ impl ChunkIdPlan {
         }
     }
 
+    /// 返回完成本批规划后下一个可用的计数器值。
     pub(super) const fn next_counter(self) -> u32 {
         self.next_counter
     }
 }
 
 impl<'a> PreparedRaw<'a> {
+    /// 将准备好的字段与指定身份组装为分块节点。
     fn into_node(self, id: ChunkId) -> ChunkNode<'a> {
         ChunkNode {
             id,
@@ -237,6 +254,7 @@ enum InsertPosition {
 }
 
 impl<'a> Document<'a> {
+    /// 替换指定分块的原始负载与策略，仅用于测试。
     #[cfg(test)]
     pub(super) fn replace_raw(
         &mut self,
@@ -249,10 +267,10 @@ impl<'a> Document<'a> {
         self.replace_raw_at(index, payload, policy)
     }
 
-    /// Appends one validated chunk from a [`crate::ChunkRef`] without decoding
-    /// or re-encoding its payload, preserving its exact payload bytes and flags.
+    /// 从 [`crate::ChunkRef`] 追加一个已验证分块，不解码也不重编码其负载，
+    /// 保留原始负载字节与标志位。
     ///
-    /// A FLAT document is promoted atomically before the append.
+    /// 若文档为 FLAT 布局，会在追加前原子地提升为 CHUNK 布局。
     pub fn push_chunk_ref(&mut self, chunk: crate::ChunkRef<'a>) -> Result<ChunkId, EditError> {
         self.push_raw(RawChunkInput {
             chunk_type: chunk.chunk_type(),
@@ -262,16 +280,15 @@ impl<'a> Document<'a> {
         })
     }
 
-    /// Appends one encoded chunk without copying its payload bytes.
+    /// 追加一个编码后的分块，不复制其负载字节。
     ///
-    /// A FLAT document is promoted atomically before the append. The returned
-    /// identity belongs to the appended node; use [`Document::promote_to_chunk`]
-    /// when the promoted IMAGE identity is also needed.
+    /// 若文档为 FLAT 布局，会在追加前原子地提升为 CHUNK 布局。返回的身份属于新追加的节点；
+    /// 若同时需要提升后的 IMAGE 身份，请使用 [`Document::promote_to_chunk`]。
     pub(crate) fn push_raw(&mut self, input: RawChunkInput<'a>) -> Result<ChunkId, EditError> {
         self.insert_raw_at(InsertPosition::End, input)
     }
 
-    /// Inserts one encoded chunk immediately before `anchor`.
+    /// 在 `anchor` 紧邻之前插入一个编码后的分块。
     pub(crate) fn insert_raw_before(
         &mut self,
         anchor: ChunkId,
@@ -280,7 +297,7 @@ impl<'a> Document<'a> {
         self.insert_raw_at(InsertPosition::Before(anchor), input)
     }
 
-    /// Inserts one encoded chunk immediately after `anchor`.
+    /// 在 `anchor` 紧邻之后插入一个编码后的分块。
     pub(crate) fn insert_raw_after(
         &mut self,
         anchor: ChunkId,
@@ -289,6 +306,7 @@ impl<'a> Document<'a> {
         self.insert_raw_at(InsertPosition::After(anchor), input)
     }
 
+    /// 按下标替换指定分块的原始负载与策略，仅用于测试。
     #[cfg(test)]
     pub(super) fn replace_raw_at(
         &mut self,
@@ -306,6 +324,7 @@ impl<'a> Document<'a> {
         )
     }
 
+    /// 按下标替换扩展分块的类型、标志与负载，负载相同时不产生修改。
     pub(super) fn replace_extension_at(
         &mut self,
         index: usize,
@@ -345,6 +364,7 @@ impl<'a> Document<'a> {
         self.commit_prepared_replacement(index, is_primary, prepared)
     }
 
+    /// 按身份替换指定类型分块的拥有负载，并先比较现有负载以判断是否无需修改。
     pub(super) fn replace_typed_owned_with<P, Plan, Equal, Encode, ResolveError>(
         &mut self,
         id: ChunkId,
@@ -414,6 +434,7 @@ impl<'a> Document<'a> {
         )
     }
 
+    /// 按下标替换负载，先比较现有字节，再在提交前准备新节点，仅用于测试。
     #[cfg(test)]
     fn replace_payload_at_with<C, P>(
         &mut self,
@@ -451,6 +472,7 @@ impl<'a> Document<'a> {
         self.commit_prepared_replacement(index, is_primary, prepared)
     }
 
+    /// 提交准备好的分块替换，必要时同步更新主分块提示并清除提升伴生记录。
     fn commit_prepared_replacement(
         &mut self,
         index: usize,
@@ -501,7 +523,7 @@ impl<'a> Document<'a> {
         Ok(())
     }
 
-    /// Removes `id` without materializing its payload bytes.
+    /// 移除 `id` 对应的分块，不物化其负载字节。
     pub fn remove(&mut self, id: ChunkId) -> Result<(), EditError> {
         self.ensure_mutable()?;
         let index = chunk_index(&self.state, id)?;
@@ -509,15 +531,15 @@ impl<'a> Document<'a> {
         Ok(())
     }
 
-    /// Removes `id` and returns an owned copy of its encoded payload.
+    /// 移除 `id` 对应的分块并返回其编码后负载的拥有副本。
     ///
-    /// An already-owned payload is moved without changing its allocation.
-    /// Borrowed and source-backed payloads are copied before the document is
-    /// changed, so allocation failure leaves the document untouched.
+    /// 已拥有的负载会直接移动而不改变内存分配；借用与源内负载会在修改文档前先复制，
+    /// 因此分配失败时文档保持不变。
     pub fn remove_to_vec(&mut self, id: ChunkId) -> Result<Vec<u8>, EditError> {
         self.remove_to_vec_with(id, copy_payload)
     }
 
+    /// 在指定位置插入原始分块，使用默认的单节点预留策略。
     fn insert_raw_at(
         &mut self,
         position: InsertPosition,
@@ -526,6 +548,7 @@ impl<'a> Document<'a> {
         self.insert_raw_at_with(position, input, reserve_one_node)
     }
 
+    /// 在指定位置插入原始分块，并允许调用方自定义向量预留方式。
     fn insert_raw_at_with<R>(
         &mut self,
         position: InsertPosition,
@@ -540,6 +563,7 @@ impl<'a> Document<'a> {
         self.insert_prepared_at_with(position, chunk_type, || prepare_raw(input, limits), reserve)
     }
 
+    /// 在指定位置插入已准备的分块，处理 FLAT 提升与主分块投影，并允许自定义预留。
     fn insert_prepared_at_with<P, R>(
         &mut self,
         position: InsertPosition,
@@ -583,6 +607,7 @@ impl<'a> Document<'a> {
         Ok(id)
     }
 
+    /// 追加一个由编码函数生成的类型化拥有分块。
     pub(super) fn push_typed_owned_with<F>(
         &mut self,
         chunk_type: ChunkType,
@@ -600,6 +625,7 @@ impl<'a> Document<'a> {
         )
     }
 
+    /// 在文档末尾插入原始分块并允许自定义预留，仅用于测试。
     #[cfg(test)]
     pub(super) fn insert_raw_at_end_with<R>(
         &mut self,
@@ -612,6 +638,7 @@ impl<'a> Document<'a> {
         self.insert_raw_at_with(InsertPosition::End, input, reserve)
     }
 
+    /// 向 FLAT 文档末尾插入分块，同时提升原图像并规划两个新 ID。
     fn insert_prepared_into_flat_with<P, R>(
         &mut self,
         prepare: P,
@@ -649,6 +676,7 @@ impl<'a> Document<'a> {
         Ok(inserted_id)
     }
 
+    /// 移除分块并返回负载拥有副本，允许调用方自定义负载复制方式。
     pub(super) fn remove_to_vec_with<C>(
         &mut self,
         id: ChunkId,
@@ -685,6 +713,7 @@ impl<'a> Document<'a> {
         }
     }
 
+    /// 按下标移除节点，清理提升伴生记录并在必要时重置主分块状态。
     fn remove_at(&mut self, index: usize) -> ChunkNode<'a> {
         let DocumentState::Chunk(chunks) = &mut self.state else {
             unreachable!("layout checked before committing removal");
@@ -706,6 +735,7 @@ impl<'a> Document<'a> {
     }
 }
 
+/// 在 CHUNK 状态中查找指定分块身份对应的下标。
 fn chunk_index(state: &DocumentState<'_>, id: ChunkId) -> Result<usize, EditError> {
     let DocumentState::Chunk(chunks) = state else {
         return Err(EditError::ChunkLayoutRequired);
@@ -717,6 +747,7 @@ fn chunk_index(state: &DocumentState<'_>, id: ChunkId) -> Result<usize, EditErro
         .ok_or(EditError::InvalidChunkId)
 }
 
+/// 根据插入位置计算新节点应插入的向量下标。
 fn insertion_index(
     state: &DocumentState<'_>,
     position: InsertPosition,
@@ -740,6 +771,7 @@ fn insertion_index(
     }
 }
 
+/// 根据策略评估原始分块输入，生成待插入的节点数据。
 fn prepare_raw(
     input: RawChunkInput<'_>,
     limits: crate::PayloadLimits,
@@ -759,6 +791,7 @@ fn prepare_raw(
     })
 }
 
+/// 评估替换分块的策略与标志位，拒绝规范化后发生变化的保留位。
 #[cfg(test)]
 fn prepare_replacement(
     chunk_type: ChunkType,
@@ -784,6 +817,7 @@ fn prepare_replacement(
     })
 }
 
+/// 拒绝保留位并调用编码函数生成拥有负载的待插入节点。
 fn prepare_typed_owned_with<'a, F>(
     chunk_type: ChunkType,
     flags: ChunkFlags,
@@ -802,6 +836,7 @@ where
     })
 }
 
+/// 将已解析负载复制为拥有字节向量，并将编码错误映射为编辑错误。
 fn copy_payload(payload: ResolvedNodePayload<'_>) -> Result<Vec<u8>, EditError> {
     payload.to_vec().map_err(|error| match error {
         EncodeError::AllocationFailed => EditError::AllocationFailed,
@@ -809,6 +844,7 @@ fn copy_payload(payload: ResolvedNodePayload<'_>) -> Result<Vec<u8>, EditError> 
     })
 }
 
+/// 为节点向量精确预留额外容量，分配失败时返回错误。
 fn reserve_one_node(chunks: &mut Vec<ChunkNode<'_>>, additional: usize) -> Result<(), EditError> {
     chunks
         .try_reserve_exact(additional)

@@ -15,6 +15,16 @@ pub struct DsAttrs {
 }
 
 impl Parse for DsAttr {
+    /// 解析单条属性：可选的 `name:` 前缀后跟一个值表达式。
+    ///
+    /// # 参数
+    /// - `input`: 待解析的 `ParseStream`
+    ///
+    /// # 返回值
+    /// 带可选字段名、值表达式与响应式标记的 `DsAttr`
+    ///
+    /// # 错误
+    /// 值不是合法的 `syn::Expr` 时返回错误
     fn parse(input: ParseStream) -> syn::Result<Self> {
         if input.peek(syn::Ident) && input.peek2(syn::Token![:]) {
             let name = input.parse::<syn::Ident>()?;
@@ -37,6 +47,16 @@ impl Parse for DsAttr {
 }
 
 impl Parse for DsAttrs {
+    /// 解析可选的括号属性列表，无括号时得到空列表。
+    ///
+    /// # 参数
+    /// - `input`: 待解析的 `ParseStream`
+    ///
+    /// # 返回值
+    /// 包含所有解析出的 `DsAttr` 的 `DsAttrs`
+    ///
+    /// # 错误
+    /// 任一属性解析失败或括号内出现非法 token 时返回错误
     fn parse(input: ParseStream) -> syn::Result<Self> {
         let mut attrs = Vec::new();
         if input.peek(syn::token::Paren) {

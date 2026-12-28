@@ -8,7 +8,7 @@ use crate::header::{
     FILE_HEADER_LEN, FLAT_HEADER_LEN, FileHeader, Layout, VERSION_MAJOR, VERSION_MINOR,
 };
 
-/// Borrows pixel data from the input buffer; no allocations.
+/// 从输入缓冲区借用像素数据，不进行内存分配。
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg(test)]
 pub struct FlatImage<'a> {
@@ -16,10 +16,10 @@ pub struct FlatImage<'a> {
     pub height: u32,
     pub stride: u32,
     pub format: ColorFormat,
-    /// Main pixel stream (`stride * height` bytes); for RGB565A8 this is
-    /// just the RGB565 stream and the A8 plane lives in `extra`.
+    /// 主像素流（`stride * height` 字节）；对于 RGB565A8，这里仅是 RGB565 流，
+    /// A8 平面位于 `extra`。
     pub main: &'a [u8],
-    /// Palette for indexed formats, A8 plane for RGB565A8, `None` otherwise.
+    /// 索引格式的调色板、RGB565A8 的 A8 平面，其它格式为 `None`。
     pub extra: Option<&'a [u8]>,
 }
 
@@ -33,6 +33,7 @@ pub(crate) struct FlatImageInput<'a> {
     pub extra: Option<&'a [u8]>,
 }
 
+/// 解析 FLAT 布局的容器字节，返回借用的图像视图，结构非法时返回解析错误。
 #[cfg(test)]
 pub fn parse_flat(buf: &[u8]) -> Result<FlatImage<'_>, ParseError> {
     let file = FileHeader::parse(buf)?;
@@ -43,7 +44,7 @@ pub fn parse_flat(buf: &[u8]) -> Result<FlatImage<'_>, ParseError> {
         return Err(ParseError::Truncated);
     }
 
-    // Reserved bytes must be zero per spec.
+    // 按规范，保留字节必须为零。
     if buf[9] != 0 || buf[10] != 0 || buf[11] != 0 {
         return Err(ParseError::ReservedNonZero);
     }
@@ -96,6 +97,7 @@ pub fn parse_flat(buf: &[u8]) -> Result<FlatImage<'_>, ParseError> {
     })
 }
 
+/// 将图像平面编码为 FLAT 布局的字节缓冲区。
 pub(crate) fn encode_flat(input: &FlatImageInput<'_>) -> Vec<u8> {
     let main_size = (input.stride as usize) * (input.height as usize);
     let expected_extra_size = input
@@ -150,8 +152,10 @@ mod tests {
     use super::*;
     use alloc::vec;
 
+    /// 一个 2x1 像素的 RGB565 原始图像测试数据。
     static RGB565_2X1: [u8; 4] = [0x00, 0xF8, 0xE0, 0x07];
 
+    /// 构造对应的 RGB565 测试输入。
     fn rgb565_2x1_input() -> FlatImageInput<'static> {
         FlatImageInput {
             width: 2,
@@ -163,6 +167,7 @@ mod tests {
         }
     }
 
+    /// 验证 RGB565 图像经过编码与解析后字段与像素保持一致。
     #[test]
     fn flat_round_trip_rgb565() {
         let input = rgb565_2x1_input();
@@ -176,9 +181,10 @@ mod tests {
         assert!(parsed.extra.is_none());
     }
 
+    /// 验证带调色板的 I4 索引图像往返后像素与调色板保持一致。
     #[test]
     fn flat_round_trip_indexed_with_palette() {
-        // I4: 4-bit indices, 16-entry palette, 8 pixels in 4 bytes
+        // I4：4 位索引、16 项调色板，8 个像素占 4 字节
         static PIXELS: [u8; 4] = [0x12, 0x34, 0x56, 0x78];
         static PALETTE: [u8; 64] = [0xFF; 64];
 
@@ -197,9 +203,10 @@ mod tests {
         assert_eq!(parsed.extra, Some(&PALETTE[..]));
     }
 
+    /// 验证 RGB565A8 图像往返后主平面与 alpha 平面保持一致。
     #[test]
     fn flat_round_trip_rgb565a8() {
-        // 4x2 image: RGB565 main is stride*h = 8*2 = 16, alpha plane is w*h = 8
+        // 4x2 图像：RGB565 主平面大小为 stride*h = 8*2 = 16，alpha 平面为 w*h = 8
         let main = vec![0xAAu8; 16];
         let alpha = vec![0x80u8; 8];
 
@@ -218,18 +225,20 @@ mod tests {
         assert_eq!(parsed.extra, Some(alpha.as_slice()));
     }
 
+    /// 验证解析出的 `main` 直接借用编码缓冲区而非重新分配。
     #[test]
     fn flat_zero_copy_main_borrow() {
         let input = rgb565_2x1_input();
         let encoded = encode_flat(&input);
         let parsed = parse_flat(&encoded).unwrap();
-        // Parsed `main` must be a slice into `encoded`, not a fresh Vec.
+        // 解析出的 `main` 必须是指向 `encoded` 的切片，而不是新建的 `Vec`。
         let main_ptr = parsed.main.as_ptr();
         let buf_start = encoded.as_ptr();
         let offset = main_ptr as usize - buf_start as usize;
         assert_eq!(offset, FLAT_HEADER_LEN);
     }
 
+    /// 验证截断的缓冲区会被拒绝。
     #[test]
     fn truncated_buffer_is_rejected() {
         let input = rgb565_2x1_input();
@@ -238,11 +247,12 @@ mod tests {
         assert!(matches!(parse_flat(truncated), Err(ParseError::Truncated)));
     }
 
+    /// 验证文件头 CRC 不匹配时会被拒绝。
     #[test]
     fn header_crc_mismatch_is_rejected() {
         let input = rgb565_2x1_input();
         let mut encoded = encode_flat(&input);
-        // Flip a header bit before the CRC field — CRC will mismatch
+        // 在 CRC 字段之前翻转一个文件头位，CRC 将不匹配
         encoded[12] ^= 0xFF;
         assert!(matches!(
             parse_flat(&encoded),
@@ -250,12 +260,13 @@ mod tests {
         ));
     }
 
+    /// 验证未知颜色格式字节会被拒绝。
     #[test]
     fn unknown_color_format_is_rejected() {
         let input = rgb565_2x1_input();
         let mut encoded = encode_flat(&input);
         encoded[8] = 0x99;
-        // Recompute CRC so we hit the format check, not the CRC check
+        // 重新计算 CRC，以便命中格式检查而不是 CRC 检查
         let crc = crc32(&encoded[..24]);
         encoded[24..28].copy_from_slice(&crc.to_le_bytes());
         assert!(matches!(
@@ -264,6 +275,7 @@ mod tests {
         ));
     }
 
+    /// 验证保留字节非零时会被拒绝。
     #[test]
     fn reserved_bytes_must_be_zero() {
         let input = rgb565_2x1_input();
@@ -277,12 +289,13 @@ mod tests {
         ));
     }
 
+    /// 验证非 FLAT 布局会被拒绝。
     #[test]
     fn wrong_layout_is_rejected() {
         let input = rgb565_2x1_input();
         let mut encoded = encode_flat(&input);
         encoded[6] = 0x01;
-        // Recompute CRC after layout change so we hit the layout check
+        // 在布局变更后重新计算 CRC，以便命中布局检查
         let crc = crc32(&encoded[..24]);
         encoded[24..28].copy_from_slice(&crc.to_le_bytes());
         assert!(matches!(

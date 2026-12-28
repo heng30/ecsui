@@ -16,6 +16,7 @@ use ecsx::{
 };
 use support::encode_chunks;
 
+/// 验证可逆与量化频率编码经容器往返后仍满足预检、解码计划与工作区预算约束。
 #[test]
 fn frequency_profiles_round_trip_through_container_preflight_and_decode() {
     let surface =
@@ -84,6 +85,7 @@ fn frequency_profiles_round_trip_through_container_preflight_and_decode() {
     }
 }
 
+/// 验证分组编码在类型化编辑、独立对齐分块与区域裁剪解码下的往返与布局行为。
 #[test]
 fn grouped_profiles_round_trip_typed_edits_and_independent_aligned_tiles() {
     use ecsx::image::Region;
@@ -237,6 +239,7 @@ fn grouped_profiles_round_trip_typed_edits_and_independent_aligned_tiles() {
     assert_eq!(document.primary_hints().stride(), 0);
 }
 
+/// 验证文档重定位后保留编码输入的存储对齐方式与派生主块提示信息。
 #[test]
 fn document_relocation_preserves_encoded_storage_alignment_and_derived_hints() {
     let surface = SurfaceDescriptor::new(8, 1, SampleLayout::A8, ColorDescription::NONE).unwrap();
@@ -320,6 +323,7 @@ fn document_relocation_preserves_encoded_storage_alignment_and_derived_hints() {
     }
 }
 
+/// 验证文档在变更前依据编码语法与资源上限推断图像负载，失败时保持文档不变。
 #[test]
 fn document_inference_checks_encoded_syntax_and_limits_before_mutation() {
     use ecsx::image::ImagePayloadError;
@@ -353,6 +357,7 @@ fn document_inference_checks_encoded_syntax_and_limits_before_mutation() {
     }
 }
 
+/// 验证不透明编码负载的重定位必须显式声明策略，并在往返后保留输入对齐。
 #[test]
 fn opaque_encoded_relocation_remains_an_explicit_policy_and_keeps_alignment() {
     let surface = SurfaceDescriptor::new(8, 1, SampleLayout::A8, ColorDescription::NONE).unwrap();
@@ -410,6 +415,7 @@ fn opaque_encoded_relocation_remains_an_explicit_policy_and_keeps_alignment() {
     );
 }
 
+/// 验证临界标量图像经文档与读取器解码后写入调用方对齐输出缓冲。
 #[test]
 fn critical_scalar_images_reach_aligned_caller_output_through_document_and_reader() {
     let surface =
@@ -480,6 +486,7 @@ fn critical_scalar_images_reach_aligned_caller_output_through_document_and_reade
     }
 }
 
+/// 验证惰性编码检查不会绕过临界负载校验或显式预检。
 #[test]
 fn lazy_encoded_inspection_does_not_bypass_critical_or_explicit_preflight() {
     let surface = SurfaceDescriptor::new(4, 1, SampleLayout::A8, ColorDescription::NONE).unwrap();
@@ -540,6 +547,7 @@ fn lazy_encoded_inspection_does_not_bypass_critical_or_explicit_preflight() {
     ));
 }
 
+/// 验证读取器在判定临界负载成功前强制执行各项资源上限与数据完整性校验。
 #[test]
 fn reader_limits_and_data_integrity_are_enforced_before_critical_success() {
     let surface = SurfaceDescriptor::new(8, 1, SampleLayout::A8, ColorDescription::NONE).unwrap();
@@ -562,7 +570,7 @@ fn reader_limits_and_data_integrity_are_enforced_before_critical_success() {
             Err(ReadError::CriticalPayload(_))
         ));
     }
-    // A literal value changes without invalidating the stream's shape.
+    // 修改某个字面值不会使流的形状失效。
     let data = payload.len() - 5;
     payload[data] ^= 1;
     let bytes = encode_chunks(&[(
@@ -581,6 +589,7 @@ fn reader_limits_and_data_integrity_are_enforced_before_critical_success() {
     ));
 }
 
+/// 验证编码输入的对齐要求按块在文件中的实际位置检查。
 #[test]
 fn encoded_input_alignment_uses_the_chunk_position() {
     let surface = SurfaceDescriptor::new(4, 1, SampleLayout::A8, ColorDescription::NONE).unwrap();
@@ -618,6 +627,7 @@ fn encoded_input_alignment_uses_the_chunk_position() {
     assert!(image.image().unwrap().unwrap().encoded().is_some());
 }
 
+/// 验证类型化编码替换会刷新主块提示并修正源负载的放置方式。
 #[test]
 fn typed_encoded_replacement_refreshes_primary_and_repairs_source_placement() {
     use ecsx::image::RawImageAsset;
@@ -625,7 +635,7 @@ fn typed_encoded_replacement_refreshes_primary_and_repairs_source_placement() {
     let asset = EncodedImageAsset::new(surface, Rle::new().record(), &[0x87, 42])
         .with_input_alignment(ecsx::types::ByteAlignment::new(64).unwrap());
     let payload = asset.encode().unwrap();
-    // This low-level container has not satisfied the IMAGE alignment promise.
+    // 这个底层容器尚未满足 IMAGE 块的对齐承诺。
     let bytes = encode_chunks(&[(ChunkType::IMAGE.raw(), 0, &payload)]);
     let mut document = Document::open(&bytes).unwrap();
     let id = document.chunks().next().unwrap().id();
@@ -689,6 +699,7 @@ fn typed_encoded_replacement_refreshes_primary_and_repairs_source_placement() {
     assert_eq!(document.primary_hints().stride(), 8);
 }
 
+/// 验证类型化编码编辑失败时不会改动 Flat 布局与主块存储状态。
 #[test]
 fn typed_encoded_edit_failures_leave_flat_and_primary_storage_unchanged() {
     use ecsx::Layout;

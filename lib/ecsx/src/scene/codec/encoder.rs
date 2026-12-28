@@ -12,47 +12,70 @@ use crate::scene::{
     VectorReadError,
 };
 
-/// Failure while encoding a canonical MIRX VECTOR payload.
+/// 编码规范 MIRX VECTOR 载荷失败。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum VectorEncodeError {
-    /// The scene cannot produce a structurally valid VECTOR payload.
+    /// 场景无法生成结构合法的 VECTOR 载荷。
     InvalidPayload(VectorReadError),
-    /// The caller-provided output slice cannot hold the complete payload.
+    /// 调用方提供的输出切片容纳不下完整载荷。
     BufferTooSmall { needed: usize, available: usize },
-    /// The exact output allocation could not be reserved.
+    /// 无法预留精确大小的输出分配。
     AllocationFailed,
 }
 
 impl From<VectorReadError> for VectorEncodeError {
+    /// 把 `VectorReadError` 包装为 `VectorEncodeError::InvalidPayload`。
+    ///
+    /// # 参数
+    /// - `value`: 底层读取错误
+    ///
+    /// # 返回值
+    /// 包装后的编码错误
     fn from(value: VectorReadError) -> Self {
         Self::InvalidPayload(value)
     }
 }
 
 impl Scene {
-    /// Returns the exact size of this scene's canonical VECTOR payload.
+    /// 返回该场景规范 VECTOR 载荷的精确字节数。
     pub fn encoded_payload_len(&self) -> Result<usize, VectorEncodeError> {
         Ok(self.payload_plan()?.encoded_len())
     }
 
-    /// Encodes a canonical VECTOR payload into the start of `out`.
+    /// 把规范 VECTOR 载荷编码到 `out` 的起始位置。
     ///
-    /// The complete scene is validated before output capacity is inspected.
-    /// Errors leave `out` unchanged, and success preserves any unused suffix.
+    /// 在检查输出容量之前会完整校验场景。出错时 `out` 保持不变，成功时保留未使用的尾部字节。
     pub fn encode_payload_into(&self, out: &mut [u8]) -> Result<usize, VectorEncodeError> {
         self.payload_plan()?.copy_payload_into(out)
     }
 
-    /// Allocates and encodes one exact-length canonical VECTOR payload.
+    /// 分配并编码一份长度精确的规范 VECTOR 载荷。
     pub fn encode_payload(&self) -> Result<Vec<u8>, VectorEncodeError> {
         self.payload_plan()?.payload_to_vec()
     }
 
+    /// 校验场景并计算长度，返回可复用的载荷编码计划。
+    ///
+    /// # 返回值
+    /// 包含场景引用、操作体长度与载荷总长度的 `VectorPayloadPlan`
+    ///
+    /// # 错误
+    /// 场景结构非法（如分组不平衡、`ppem` 为 0、字形方向非法）或长度溢出时返回对应的 `VectorEncodeError`
     pub(crate) fn payload_plan(&self) -> Result<VectorPayloadPlan<'_>, VectorEncodeError> {
         VectorPayloadPlan::new(self)
     }
 
+    /// 使用可注入的预留回调编码一份精确长度的 VECTOR 载荷。
+    ///
+    /// # 参数
+    /// - `reserve`: 接收输出向量与所需字节数的预留回调
+    ///
+    /// # 返回值
+    /// 编码完成的载荷字节向量
+    ///
+    /// # 错误
+    /// 场景规划失败或预留回调返回错误时返回对应的 `VectorEncodeError`
     #[cfg(test)]
     fn encode_payload_with(
         &self,
@@ -70,6 +93,13 @@ pub(crate) struct VectorPayloadPlan<'a> {
 }
 
 impl<'a> VectorPayloadPlan<'a> {
+    /// 校验场景操作并计算操作体与载荷长度。
+    ///
+    /// # 参数
+    /// - `scene`: 待编码的场景
+    ///
+    /// # 错误
+    /// 场景结构非法或长度溢出时返回对应的 `VectorEncodeError`
     fn new(scene: &'a Scene) -> Result<Self, VectorEncodeError> {
         let body_len = checked_body_len(scene)?;
         let payload_len = checked_payload_len(body_len)?;
@@ -80,10 +110,21 @@ impl<'a> VectorPayloadPlan<'a> {
         })
     }
 
+    /// 返回规划阶段计算好的载荷总字节数。
     pub(crate) const fn encoded_len(self) -> usize {
         self.payload_len
     }
 
+    /// 把载荷写入 `out` 的起始位置并返回写入的字节数。
+    ///
+    /// # 参数
+    /// - `out`: 目标字节切片
+    ///
+    /// # 返回值
+    /// 写入的载荷字节数
+    ///
+    /// # 错误
+    /// `out` 长度不足时返回 `VectorEncodeError::BufferTooSmall`
     pub(crate) fn copy_payload_into(self, out: &mut [u8]) -> Result<usize, VectorEncodeError> {
         let needed = self.encoded_len();
         if out.len() < needed {
@@ -96,6 +137,13 @@ impl<'a> VectorPayloadPlan<'a> {
         Ok(needed)
     }
 
+    /// 分配精确长度的向量并写入载荷。
+    ///
+    /// # 返回值
+    /// 完整的载荷字节向量
+    ///
+    /// # 错误
+    /// 容量预留失败时返回 `VectorEncodeError::AllocationFailed`
     pub(crate) fn payload_to_vec(self) -> Result<Vec<u8>, VectorEncodeError> {
         self.payload_to_vec_with(|out, needed| {
             out.try_reserve_exact(needed)
@@ -103,6 +151,16 @@ impl<'a> VectorPayloadPlan<'a> {
         })
     }
 
+    /// 使用自定义预留回调分配精确长度的向量并写入载荷。
+    ///
+    /// # 参数
+    /// - `reserve`: 接收输出向量与所需字节数的预留回调
+    ///
+    /// # 返回值
+    /// 完整的载荷字节向量
+    ///
+    /// # 错误
+    /// 预留回调返回的错误会原样向上传播
     fn payload_to_vec_with(
         self,
         reserve: impl FnOnce(&mut Vec<u8>, usize) -> Result<(), VectorEncodeError>,
@@ -115,6 +173,13 @@ impl<'a> VectorPayloadPlan<'a> {
         Ok(out)
     }
 
+    /// 把头部与操作体写入已按载荷长度准备好的输出切片。
+    ///
+    /// # 参数
+    /// - `out`: 长度恰好为载荷总字节数的输出切片
+    ///
+    /// # Panic
+    /// `out` 长度与计划不符时触发 `debug_assert_eq!`；内部 `expect` 依赖前置的长度校验与分组平衡校验，违反时 panic
     fn emit_payload(self, out: &mut [u8]) {
         debug_assert_eq!(out.len(), self.payload_len);
         out.fill(0);
@@ -206,25 +271,52 @@ impl<'a> VectorPayloadPlan<'a> {
 struct CheckedLen(usize);
 
 impl CheckedLen {
+    /// 用初始累计字节数创建长度累加器。
     const fn new(value: usize) -> Self {
         Self(value)
     }
 
+    /// 累加字节数。
+    ///
+    /// # 参数
+    /// - `bytes`: 追加的字节数
+    ///
+    /// # 错误
+    /// 加法溢出时返回表示尺寸溢出的 `VectorEncodeError`
     fn add(&mut self, bytes: usize) -> Result<(), VectorEncodeError> {
         self.0 = self.0.checked_add(bytes).ok_or_else(size_overflow)?;
         Ok(())
     }
 
+    /// 累加 `count * item_size` 字节。
+    ///
+    /// # 参数
+    /// - `count`: 元素个数
+    /// - `item_size`: 单个元素字节数
+    ///
+    /// # 错误
+    /// 乘法或加法溢出时返回表示尺寸溢出的 `VectorEncodeError`
     fn add_product(&mut self, count: usize, item_size: usize) -> Result<(), VectorEncodeError> {
         let bytes = count.checked_mul(item_size).ok_or_else(size_overflow)?;
         self.add(bytes)
     }
 
+    /// 返回累计的字节数。
     const fn get(self) -> usize {
         self.0
     }
 }
 
+/// 计算场景操作体编码后的精确字节数并校验结构合法。
+///
+/// # 参数
+/// - `scene`: 待测量场景
+///
+/// # 返回值
+/// 包含结束标记在内的操作体字节数
+///
+/// # 错误
+/// 分组不平衡时返回 `CodecError::UnbalancedGroup` 对应的编码错误；操作长度计算失败时传播对应错误
 fn checked_body_len(scene: &Scene) -> Result<usize, VectorEncodeError> {
     let mut len = CheckedLen::default();
     let mut depth = 0usize;
@@ -251,6 +343,13 @@ fn checked_body_len(scene: &Scene) -> Result<usize, VectorEncodeError> {
     Ok(len.get())
 }
 
+/// 在操作体长度基础上加上头部并校验不超过 `u32` 表示范围。
+///
+/// # 参数
+/// - `body_len`: 操作体字节数
+///
+/// # 错误
+/// 加法溢出或长度超出 `u32` 时返回尺寸溢出错误
 fn checked_payload_len(body_len: usize) -> Result<usize, VectorEncodeError> {
     let payload_len = VectorChunkHeader::SIZE
         .checked_add(body_len)
@@ -259,6 +358,16 @@ fn checked_payload_len(body_len: usize) -> Result<usize, VectorEncodeError> {
     Ok(payload_len)
 }
 
+/// 计算单个分组开始操作编码后的字节数。
+///
+/// # 参数
+/// - `op`: 分组开始操作
+///
+/// # 错误
+/// 资源引用或长度计算溢出时返回尺寸溢出错误
+///
+/// # Panic
+/// 传入非 `GroupBegin` 操作时触发 `unreachable!`
 fn group_begin_len(op: &SceneOp) -> Result<usize, VectorEncodeError> {
     let SceneOp::GroupBegin {
         transform,
@@ -303,6 +412,16 @@ fn group_begin_len(op: &SceneOp) -> Result<usize, VectorEncodeError> {
     Ok(len.get())
 }
 
+/// 计算单个非分组操作编码后的字节数。
+///
+/// # 参数
+/// - `op`: 待测量的场景操作
+///
+/// # 错误
+/// `ppem` 为 0 时返回 `InvalidPpem`；字形方向非法时返回 `InvalidGlyphDirection`；长度溢出时返回尺寸溢出错误
+///
+/// # Panic
+/// 传入分组操作时触发 `unreachable!`
 fn op_len(op: &SceneOp) -> Result<usize, VectorEncodeError> {
     let mut len = CheckedLen::new(2);
     match op {
@@ -454,6 +573,13 @@ fn op_len(op: &SceneOp) -> Result<usize, VectorEncodeError> {
     Ok(len.get())
 }
 
+/// 计算路径编码后的字节数（变量长度前缀加各命令）。
+///
+/// # 参数
+/// - `path`: 待测量路径
+///
+/// # 错误
+/// 命令数量或长度超出 `u32` 表示范围时返回尺寸溢出错误
 fn path_len(path: &Path) -> Result<usize, VectorEncodeError> {
     let count = checked_wire_len(path.cmds.len())?;
     let mut len = CheckedLen::new(varuint_len(count));
@@ -468,6 +594,13 @@ fn path_len(path: &Path) -> Result<usize, VectorEncodeError> {
     Ok(len.get())
 }
 
+/// 计算绘制属性编码后的字节数。
+///
+/// # 参数
+/// - `paint`: 待测量绘制属性
+///
+/// # 错误
+/// 渐变色标数量或长度超出 `u32` 表示范围时返回尺寸溢出错误
 fn paint_len(paint: &Paint) -> Result<usize, VectorEncodeError> {
     match paint {
         Paint::Color(_) => Ok(5),
@@ -484,6 +617,13 @@ fn paint_len(paint: &Paint) -> Result<usize, VectorEncodeError> {
     }
 }
 
+/// 计算资源引用编码后的字节数。
+///
+/// # 参数
+/// - `resource`: 待测量资源引用
+///
+/// # 错误
+/// 令牌或内联路径长度计算溢出时返回尺寸溢出错误
 fn resource_ref_len(resource: &ResourceRef) -> Result<usize, VectorEncodeError> {
     match resource {
         ResourceRef::Index(_) => Ok(5),
@@ -500,6 +640,13 @@ fn resource_ref_len(resource: &ResourceRef) -> Result<usize, VectorEncodeError> 
     }
 }
 
+/// 计算带变长长度前缀的字符串编码字节数。
+///
+/// # 参数
+/// - `bytes`: 字符串的 UTF-8 字节数
+///
+/// # 错误
+/// 字节数超出 `u32` 表示范围或长度溢出时返回尺寸溢出错误
 fn string_len(bytes: usize) -> Result<usize, VectorEncodeError> {
     let bytes_u32 = checked_wire_len(bytes)?;
     let mut len = CheckedLen::new(varuint_len(bytes_u32));
@@ -507,6 +654,15 @@ fn string_len(bytes: usize) -> Result<usize, VectorEncodeError> {
     Ok(len.get())
 }
 
+/// 计算集合编码后的字节数（固定前缀加 `count * item_size`）。
+///
+/// # 参数
+/// - `count`: 集合元素个数
+/// - `prefix_len`: 前缀字节数
+/// - `item_size`: 单个元素字节数
+///
+/// # 错误
+/// 数量超出 `u32` 表示范围或乘积溢出时返回尺寸溢出错误
 fn wire_collection_len(
     count: usize,
     prefix_len: usize,
@@ -518,10 +674,24 @@ fn wire_collection_len(
     Ok(len.get())
 }
 
+/// 把元素数量转换为 `u32`。
+///
+/// # 参数
+/// - `len`: 待转换的计数值
+///
+/// # 错误
+/// 无法用 `u32` 表示时返回尺寸溢出错误
 fn checked_wire_len(len: usize) -> Result<u32, VectorEncodeError> {
     u32::try_from(len).map_err(|_| size_overflow())
 }
 
+/// 计算 `u32` 按变长编码所需的字节数。
+///
+/// # 参数
+/// - `value`: 待编码整数
+///
+/// # 返回值
+/// 1 至 5 字节之间的编码长度
 fn varuint_len(mut value: u32) -> usize {
     let mut len = 1;
     while value >= 0x80 {
@@ -531,6 +701,13 @@ fn varuint_len(mut value: u32) -> usize {
     len
 }
 
+/// 按字段位掩码计算可选字段占用的字节数。
+///
+/// # 参数
+/// - `bits`: 操作字段位掩码
+///
+/// # 返回值
+/// 变换 24 字节、四边形 32 字节与圆角半径 4 字节的总和
 fn optional_len(bits: u8) -> usize {
     let mut len = 0;
     if bits & FIELD_TRANSFORM != 0 {
@@ -545,6 +722,19 @@ fn optional_len(bits: u8) -> usize {
     len
 }
 
+/// 根据分组可选字段计算分组位标志。
+///
+/// # 参数
+/// - `transform`: 可选 2D 仿射变换
+/// - `projective`: 可选 3D 透视变换
+/// - `opacity`: 可选不透明度
+/// - `clip`: 可选裁剪资源引用
+/// - `mask`: 可选蒙版资源引用
+/// - `filter`: 可选滤镜资源引用
+/// - `disjoint_hint`: 子操作互不相交提示
+///
+/// # 返回值
+/// 置位的 `SLOT_*` 位标志组合
 fn group_bits(
     transform: &Option<crate::types::Transform>,
     projective: &Option<crate::types::Transform3D>,
@@ -579,10 +769,15 @@ fn group_bits(
     bits
 }
 
+/// 把编解码错误包装为场景非法的编码错误。
+///
+/// # 参数
+/// - `error`: 底层编解码错误
 fn invalid_scene(error: CodecError) -> VectorEncodeError {
     VectorReadError::Codec(error).into()
 }
 
+/// 构造表示长度溢出的编码错误。
 fn size_overflow() -> VectorEncodeError {
     VectorReadError::SizeOverflow.into()
 }
@@ -593,14 +788,23 @@ struct SliceWriter<'a> {
 }
 
 impl<'a> SliceWriter<'a> {
+    /// 在输出切片上创建写入位置为 0 的写入器。
     fn new(out: &'a mut [u8]) -> Self {
         Self { out, pos: 0 }
     }
 
+    /// 返回当前写入位置。
     const fn position(&self) -> usize {
         self.pos
     }
 
+    /// 在指定偏移读取小端 `u32`。
+    ///
+    /// # 参数
+    /// - `offset`: 操作体偏移
+    ///
+    /// # Panic
+    /// 偏移范围不足 4 字节时 `expect` panic（只应由已验证的补丁偏移调用）
     fn read_u32(&self, offset: usize) -> u32 {
         let bytes: [u8; 4] = self.out[offset..offset + 4]
             .try_into()
@@ -608,17 +812,36 @@ impl<'a> SliceWriter<'a> {
         u32::from_le_bytes(bytes)
     }
 
+    /// 在指定偏移写入小端 `u32`，用于回填分组偏移。
+    ///
+    /// # 参数
+    /// - `offset`: 操作体偏移
+    /// - `value`: 待写入的值
+    ///
+    /// # Panic
+    /// 偏移范围不足 4 字节时切片区间 panic（由前置校验保证）
     fn patch_u32(&mut self, offset: usize, value: u32) {
         self.out[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
     }
 }
 
 impl ByteSink for SliceWriter<'_> {
+    /// 在当前位置写入一个字节并推进写入位置。
+    ///
+    /// # 参数
+    /// - `byte`: 待写入字节
     fn push(&mut self, byte: u8) {
         self.out[self.pos] = byte;
         self.pos += 1;
     }
 
+    /// 从当前位置写入字节切片并推进写入位置。
+    ///
+    /// # 参数
+    /// - `bytes`: 待写入字节
+    ///
+    /// # Panic
+    /// 输出切片剩余空间不足时 `expect` panic（容量由规划阶段保证）
     fn extend_from_slice(&mut self, bytes: &[u8]) {
         let end = self
             .pos
@@ -645,10 +868,22 @@ mod tests {
     };
     use crate::types::{Color, Fixed, Fixed64, Point, Rect, Transform, Transform3D};
 
+    /// 把整数转换为定点数。
+    ///
+    /// # 参数
+    /// - `value`: 整数数值
+    ///
+    /// # 返回值
+    /// 对应的 `Fixed`
     fn fixed(value: i32) -> Fixed {
         Fixed::from_int(value)
     }
 
+    /// 用两个整数坐标构造点。
+    ///
+    /// # 参数
+    /// - `x`: 横坐标整数
+    /// - `y`: 纵坐标整数
     fn point(x: i32, y: i32) -> Point {
         Point {
             x: fixed(x),
@@ -656,14 +891,20 @@ mod tests {
         }
     }
 
+    /// 用通道递增的不透明颜色构造测试用 `Color`。
+    ///
+    /// # 参数
+    /// - `value`: 红色通道值
     fn color(value: u8) -> Color {
         Color::rgba(value, value.wrapping_add(1), value.wrapping_add(2), 255)
     }
 
+    /// 构造只含闭合命令的路径。
     fn close_path() -> Path {
         Path::from_cmds(vec![PathCmd::Close])
     }
 
+    /// 构造不带可选字段的分组开始操作。
     fn empty_group() -> SceneOp {
         SceneOp::GroupBegin {
             transform: None,
@@ -676,6 +917,10 @@ mod tests {
         }
     }
 
+    /// 构造覆盖全部操作类型与可选字段的代表性场景。
+    ///
+    /// # 返回值
+    /// 包含所有操作形状的 `Scene`
     fn representative_scene() -> Scene {
         let transform = Transform::translate(fixed(1), fixed(2));
         let quad = Some([point(0, 0), point(2, 0), point(2, 2), point(0, 2)]);
@@ -837,10 +1082,15 @@ mod tests {
         ])
     }
 
+    /// 断言新编码路径与旧 `Scene::encode` 输出字节一致。
+    ///
+    /// # 参数
+    /// - `scene`: 待比较场景
     fn assert_same_bytes(scene: &Scene) {
         assert_eq!(scene.encode_payload().unwrap(), scene.encode().unwrap());
     }
 
+    /// 验证精确长度、定长与切片编码路径对所有操作形状都与旧编码字节一致。
     #[test]
     fn checked_encoder_matches_legacy_for_every_wire_shape() {
         let scene = representative_scene();
@@ -861,6 +1111,7 @@ mod tests {
         assert_eq!(Scene::decode(&legacy).unwrap(), scene);
     }
 
+    /// 验证单位 3D 变换被省略，非单位透视矩阵只增加一个 `Transform3D::WIRE_SIZE`。
     #[test]
     fn projective_group_costs_one_shared_matrix_and_omits_identity() {
         let without = Scene::from_ops(vec![empty_group(), SceneOp::GroupEnd]);
@@ -906,6 +1157,7 @@ mod tests {
         );
     }
 
+    /// 验证朝向字形记录为固定大小，方向非法时在输出前失败且不改动缓冲。
     #[test]
     fn posed_records_are_fixed_size_and_validate_directions_before_output() {
         let make_scene = |glyphs| {
@@ -947,6 +1199,7 @@ mod tests {
         assert_eq!(output, before);
     }
 
+    /// 验证空场景的精确长度与独立的 golden 字节一致。
     #[test]
     fn empty_scene_checked_bytes_have_an_independent_golden() {
         let expected = [
@@ -965,6 +1218,7 @@ mod tests {
         assert_eq!(scene.encode_payload().as_deref(), Ok(expected.as_slice()));
     }
 
+    /// 验证所有枚举取值在新编码路径下与旧编码字节一致。
     #[test]
     fn enum_values_keep_the_canonical_legacy_encoding() {
         for fill_rule in [FillRule::EvenOdd, FillRule::NonZero] {
@@ -1040,6 +1294,7 @@ mod tests {
         }
     }
 
+    /// 验证嵌套分组偏移相对操作体，且 CRC 覆盖最终回填结果。
     #[test]
     fn nested_group_targets_are_body_relative_and_crc_covers_final_patches() {
         let scene = Scene::from_ops(vec![
@@ -1066,6 +1321,7 @@ mod tests {
         assert_eq!(payload, scene.encode().unwrap());
     }
 
+    /// 验证规划与容量错误时输出缓冲区完全不变。
     #[test]
     fn planning_and_capacity_failures_leave_the_complete_backing_unchanged() {
         let group_error =
@@ -1116,6 +1372,7 @@ mod tests {
         assert_eq!(&backing[3 + needed..], &[0xa5; 5]);
     }
 
+    /// 验证预留回调在精确计算长度后调用，且分配失败向上传播。
     #[test]
     fn allocation_failure_is_reported_after_exact_sizing() {
         let scene = representative_scene();
@@ -1133,6 +1390,7 @@ mod tests {
         assert!(reserve_called);
     }
 
+    /// 验证变长整数与线格式边界长度计算不分配内存且结果正确。
     #[test]
     fn sizing_helpers_cover_varuint_and_wire_boundaries_without_allocating() {
         for (value, expected) in [

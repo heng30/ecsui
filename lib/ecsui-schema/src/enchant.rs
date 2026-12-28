@@ -1,4 +1,4 @@
-//! Built-in component attachment descriptors.
+//! 内置组件挂载描述符。
 
 use crate::prop::PropValueKind;
 
@@ -18,6 +18,14 @@ pub struct EnchantDesc {
     pub run_before_props: bool,
 }
 
+/// 构造必填的挂载参数描述符。
+///
+/// # 参数
+/// - `name`: 参数在宏与线格式中的名称。
+/// - `kind`: 参数值类型。
+///
+/// # 返回值
+/// `optional` 为 `false` 的 `EnchantArgDesc`。
 const fn arg(name: &'static str, kind: PropValueKind) -> EnchantArgDesc {
     EnchantArgDesc {
         name,
@@ -26,6 +34,14 @@ const fn arg(name: &'static str, kind: PropValueKind) -> EnchantArgDesc {
     }
 }
 
+/// 构造可选的挂载参数描述符。
+///
+/// # 参数
+/// - `name`: 参数在宏与线格式中的名称。
+/// - `kind`: 参数值类型。
+///
+/// # 返回值
+/// `optional` 为 `true` 的 `EnchantArgDesc`。
 const fn optional(name: &'static str, kind: PropValueKind) -> EnchantArgDesc {
     EnchantArgDesc {
         name,
@@ -171,6 +187,13 @@ enchant_table! {
     ),
 }
 
+/// 按数值 ID 查找内置挂载描述符。
+///
+/// # 参数
+/// - `id`: 挂载项数值 ID，必须在 `BUILTIN_ENCHANTS` 范围内。
+///
+/// # 返回值
+/// ID 小于内置表长度时返回对应描述符的引用，否则返回 `None`。
 pub const fn enchant_by_id(id: u16) -> Option<&'static EnchantDesc> {
     if (id as usize) < BUILTIN_ENCHANTS.len() {
         Some(&BUILTIN_ENCHANTS[id as usize])
@@ -179,10 +202,18 @@ pub const fn enchant_by_id(id: u16) -> Option<&'static EnchantDesc> {
     }
 }
 
+/// 按声明名称查找内置挂载描述符。
+///
+/// # 参数
+/// - `name`: 挂载项名称，例如 `"DropShadow"`。
+///
+/// # 返回值
+/// 找到名称完全匹配的描述符时返回 `Some`，否则返回 `None`。
 pub fn enchant_by_name(name: &str) -> Option<&'static EnchantDesc> {
     BUILTIN_ENCHANTS.iter().find(|desc| desc.name == name)
 }
 
+/// 编译期断言：内置挂载表的 ID 与下标一致、参数不超过 6 个，且 ID 引用与前置执行互斥。
 const _: () = {
     let mut i = 0;
     while i < BUILTIN_ENCHANTS.len() {
@@ -198,6 +229,7 @@ const _: () = {
 mod tests {
     use super::*;
 
+    /// 断言挂载项的名称与 ID 唯一且与枚举顺序一致。
     #[test]
     fn enchant_names_and_ids_are_unique() {
         assert_eq!(EnchantId::COUNT, BUILTIN_ENCHANTS.len());

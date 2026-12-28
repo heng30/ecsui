@@ -10,10 +10,12 @@ pub use owned::{Palette, PaletteEncodeError, PaletteMutationError};
 use crate::payload::envelope::{Envelope, EnvelopeError, ExactEnvelope};
 use crate::{ColorFormat, reader::PayloadLimits, wire::read_u32_le};
 
+/// PALETTE 负载头部长度（字节）。
 const HEADER_LEN: usize = 8;
+/// 单个 RGBA8888 颜色在线格式中的字节数。
 const COLOR_LEN: usize = 4;
 
-/// Failure while validating or opening a PALETTE payload.
+/// 校验或打开 PALETTE 负载时的失败。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum PaletteDecodeError {
@@ -29,14 +31,14 @@ pub enum PaletteDecodeError {
     SizeOverflow,
 }
 
-/// Zero-allocation view over one validated ordered PALETTE payload.
+/// 对一份已校验有序 PALETTE 负载的零分配视图。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PaletteView<'a> {
     colors: ColorTableView<'a>,
 }
 
 impl<'a> PaletteView<'a> {
-    /// Opens and validates one complete PALETTE payload without allocating.
+    /// 不分配内存地打开并校验一份完整的 PALETTE 负载。
     pub fn open_payload(
         payload: &'a [u8],
         limits: &PayloadLimits,
@@ -44,17 +46,17 @@ impl<'a> PaletteView<'a> {
         validate_payload_layout(payload, limits)?.validate_crc()
     }
 
-    /// Returns the number of colors in wire order.
+    /// 返回按线格式顺序排列的颜色数量。
     pub const fn len(&self) -> usize {
         self.colors.len()
     }
 
-    /// Returns whether this PALETTE contains no colors.
+    /// 返回该 PALETTE 是否不包含任何颜色。
     pub const fn is_empty(&self) -> bool {
         self.colors.is_empty()
     }
 
-    /// Returns the borrowed ordered straight-alpha RGBA color table.
+    /// 返回借用的有序直通 alpha RGBA 颜色表。
     pub const fn colors(&self) -> ColorTableView<'a> {
         self.colors
     }
@@ -66,10 +68,18 @@ pub(crate) struct ValidatedPaletteLayout<'a> {
 }
 
 impl<'a> ValidatedPaletteLayout<'a> {
+    /// 返回已验证布局中的颜色数量。
     pub(crate) const fn color_count(&self) -> usize {
         self.colors.len()
     }
 
+    /// 校验头部覆盖区域的 CRC，并构造借用的 `PaletteView`。
+    ///
+    /// # 返回值
+    /// 成功时返回已校验 CRC 的调色板视图。
+    ///
+    /// # 错误
+    /// CRC 不匹配或封装错误时返回对应的 `PaletteDecodeError`。
     pub(crate) fn validate_crc(self) -> Result<PaletteView<'a>, PaletteDecodeError> {
         self.exact.validate_crc().map_err(map_envelope_error)?;
         Ok(PaletteView {
@@ -78,6 +88,17 @@ impl<'a> ValidatedPaletteLayout<'a> {
     }
 }
 
+/// 校验 PALETTE 负载的封装、头部、颜色格式、flags、数量上限与精确长度。
+///
+/// # 参数
+/// - `payload`: 完整的 PALETTE 负载字节。
+/// - `limits`: 负载上限，提供最大颜色数。
+///
+/// # 返回值
+/// 成功时返回带有精确长度封装的已验证布局。
+///
+/// # 错误
+/// 封装、格式、flags、数量、长度或大小溢出不合规定时返回对应的 `PaletteDecodeError`。
 pub(crate) fn validate_payload_layout<'a>(
     payload: &'a [u8],
     limits: &PayloadLimits,
@@ -123,6 +144,13 @@ pub(crate) fn validate_payload_layout<'a>(
     Ok(ValidatedPaletteLayout { exact, colors })
 }
 
+/// 将通用封装错误转换为调色板解码错误。
+///
+/// # 参数
+/// - `error`: 封装层返回的错误。
+///
+/// # 返回值
+/// 变体对应的 `PaletteDecodeError`。
 fn map_envelope_error(error: EnvelopeError) -> PaletteDecodeError {
     match error {
         EnvelopeError::Truncated { needed, available } => {
@@ -150,6 +178,16 @@ mod tests {
     use crate::header::chunk_type;
     use crate::{ChunkType, Reader, crc32, encode_chunks};
 
+    /// 根据原始 RGBA 字节构造一份带头部与 CRC 尾部的 PALETTE 负载。
+    ///
+    /// # 参数
+    /// - `colors`: 按 RGBA 四字节分组排列的颜色字节，长度必须为 4 的倍数。
+    ///
+    /// # 返回值
+    /// 带版本、颜色格式、颜色数量与 CRC 校验和的完整负载。
+    ///
+    /// # Panic
+    /// `colors` 长度不是 `COLOR_LEN` 的整数倍时 `assert!` 会 panic。
     fn palette_payload(colors: &[u8]) -> Vec<u8> {
         assert!(colors.chunks_exact(COLOR_LEN).remainder().is_empty());
         let mut covered = vec![0; HEADER_LEN];
@@ -166,12 +204,20 @@ mod tests {
         covered
     }
 
+    /// 重新计算并覆写负载末尾四字节 CRC。
+    ///
+    /// # 参数
+    /// - `payload`: 长度至少为 4 字节的完整负载。
+    ///
+    /// # Panic
+    /// 当 `payload` 长度小于 4 时，减法会下溢 panic。
     fn refresh_crc(payload: &mut [u8]) {
         let crc_offset = payload.len() - 4;
         let checksum = crc32(&payload[..crc_offset]);
         payload[crc_offset..].copy_from_slice(&checksum.to_le_bytes());
     }
 
+    /// 断言可打开空颜色表与含重复项的有序直通 RGBA 颜色表。
     #[test]
     fn opens_empty_and_ordered_duplicate_straight_rgba_tables() {
         let empty_payload = palette_payload(&[]);
@@ -204,6 +250,7 @@ mod tests {
         assert!(size_of::<PaletteView<'_>>() <= 16);
     }
 
+    /// 断言色数预算会被执行，且不占用拥有解码的字节预算。
     #[test]
     fn enforces_color_budget_without_charging_owned_decode_bytes() {
         let payload = palette_payload(&[0; 12]);
@@ -217,6 +264,7 @@ mod tests {
         );
     }
 
+    /// 断言头部与颜色数量校验先于 CRC 校验。
     #[test]
     fn validates_header_and_count_before_crc() {
         let complete = palette_payload(&[]);
@@ -272,6 +320,7 @@ mod tests {
         );
     }
 
+    /// 断言精确长度校验先于 CRC，且 CRC 覆盖头部与颜色数据。
     #[test]
     fn exact_length_precedes_crc_and_crc_covers_header_and_colors() {
         let payload = palette_payload(&[1, 2, 3, 4]);
@@ -330,6 +379,7 @@ mod tests {
         );
     }
 
+    /// 断言分块访问器是类型化的，并保留指向源负载的借用身份。
     #[test]
     fn chunk_accessor_is_typed_and_preserves_source_identity() {
         let payload = palette_payload(&[1, 2, 3, 4, 5, 6, 7, 8]);

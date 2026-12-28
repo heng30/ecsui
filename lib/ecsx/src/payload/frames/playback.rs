@@ -9,12 +9,11 @@ use crate::{
     },
 };
 
-/// Validated reconstruction of one presentation frame into a caller-owned canvas.
+/// 将单个展示帧重构到调用方所有画布中的已校验计划。
 ///
-/// The canvas is initialized for an independent frame and retained for a
-/// previous-reference frame. One caller-owned unit workspace is reused for all
-/// selected units. Disposal is applied explicitly after presentation so its
-/// lifetime cannot be hidden inside decoding.
+/// 独立帧会初始化画布，引用前一帧的帧则保留画布内容。所有被选中的单元复用
+/// 同一块调用方所有的单元工作区。清除操作在展示之后显式执行，因此其生命周期
+/// 不会被隐藏在解码过程内部。
 #[derive(Debug)]
 pub struct FrameDecodePlan<'a, 'g> {
     groups: FrameGroups<'a, 'g>,
@@ -32,7 +31,7 @@ pub struct FrameDecodePlan<'a, 'g> {
     checksum_bytes: u64,
 }
 
-/// Checked post-presentation operation for one frame.
+/// 单帧展示后的已校验清理操作。
 #[derive(Debug)]
 pub struct FrameDisposalPlan<'a, 'g> {
     groups: FrameGroups<'a, 'g>,
@@ -43,7 +42,7 @@ pub struct FrameDisposalPlan<'a, 'g> {
 }
 
 impl<'a, 'g> FrameGroups<'a, 'g> {
-    /// Plans disposal without scanning or decoding the frame payload.
+    /// 在不扫描或解码帧负载的前提下规划清理操作。
     pub fn disposal_plan(
         self,
         requirements: SurfaceRequirements,
@@ -51,6 +50,14 @@ impl<'a, 'g> FrameGroups<'a, 'g> {
         self.disposal_plan_with(requirements, ByteAlignment::ONE)
     }
 
+    /// 按给定的备份缓冲区对齐要求规划清理操作。
+    ///
+    /// # 参数
+    /// - `requirements`: 画布表面的内存要求。
+    /// - `backup_alignment`: 备份缓冲区要求的最小对齐。
+    ///
+    /// # 返回值
+    /// 返回清理计划；内存规划失败或备份大小溢出时返回 `Err`。
     fn disposal_plan_with(
         self,
         requirements: SurfaceRequirements,
@@ -75,7 +82,7 @@ impl<'a, 'g> FrameGroups<'a, 'g> {
 }
 
 impl<'a, 'g> FrameGroups<'a, 'g> {
-    /// Preflights scalar syntax, selected DATA integrity and caller memory needs.
+    /// 预检标量语法、选中 DATA 的完整性以及调用方内存需求。
     pub fn decode_plan(
         self,
         requirements: SurfaceRequirements,
@@ -84,7 +91,7 @@ impl<'a, 'g> FrameGroups<'a, 'g> {
         self.decode_plan_for(DecodeRequest::new(requirements), limits)
     }
 
-    /// Preflights one frame for explicit execution and memory policy.
+    /// 按显式执行与内存策略预检单帧。
     pub fn decode_plan_for(
         self,
         request: DecodeRequest,
@@ -199,67 +206,80 @@ impl<'a, 'g> FrameGroups<'a, 'g> {
 }
 
 impl<'a> FrameDecodePlan<'a, '_> {
+    /// 返回规划时使用的解码请求。
     pub const fn request(&self) -> DecodeRequest {
         self.request
     }
 
+    /// 返回输入侧缓存同步策略。
     pub const fn input_sync(&self) -> CacheSync {
         self.request.input_sync()
     }
 
+    /// 返回输出侧缓存同步策略。
     pub const fn output_sync(&self) -> CacheSync {
         self.request.output_sync()
     }
 
+    /// 返回画布表面的内存计划。
     pub const fn memory_plan(&self) -> SurfaceMemoryPlan {
         self.memory
     }
 
+    /// 返回单元工作区的缓冲区要求。
     pub const fn workspace_requirements(&self) -> BufferRequirements {
         self.workspace
     }
 
-    /// Retained storage needed until disposal; zero unless restore-previous is used.
+    /// 清理前需保留的存储要求；除非使用恢复前一帧，否则为零。
     pub const fn backup_requirements(&self) -> BufferRequirements {
         self.backup
     }
 
+    /// 返回该帧的合成方式与清理模式。
     pub const fn composition(&self) -> super::FrameComposition {
         self.composition
     }
 
+    /// 返回该帧是否会初始化画布。
     pub const fn initializes_canvas(&self) -> bool {
         self.initialize_canvas
     }
 
+    /// 返回该帧包含的单元总数。
     pub const fn unit_count(&self) -> u64 {
         self.units
     }
 
+    /// 返回预检计入的工作量。
     pub const fn work(&self) -> u64 {
         self.work
     }
 
+    /// 返回该帧编码数据的输入字节总数。
     pub const fn input_byte_len(&self) -> u64 {
         self.input_bytes
     }
 
+    /// 返回输入数据要求的对齐。
     pub const fn input_alignment(&self) -> ByteAlignment {
         self.input_alignment
     }
 
+    /// 返回所有输入数据地址是否已满足对齐要求。
     pub const fn input_addresses_are_aligned(&self) -> bool {
         self.input_addresses_aligned
     }
 
+    /// 返回该帧校验和覆盖的字节总数。
     pub const fn checksum_byte_len(&self) -> u64 {
         self.checksum_bytes
     }
 
-    /// Applies this frame after validating both caller buffers.
+    /// 在验证两个调用方缓冲区后应用本帧。
     ///
-    /// A previous-reference frame requires `canvas` to contain the preceding
-    /// presented frame. Binding errors leave both buffers unchanged.
+    /// 引用前一帧的帧要求 `canvas` 保存上一个展示帧的内容。绑定失败时
+    /// 两个缓冲区都保持不变。
     pub fn decode_into<'output>(
         &self,
         canvas: &'output mut [u8],
@@ -325,7 +345,7 @@ impl<'a> FrameDecodePlan<'a, '_> {
         ))
     }
 
-    /// Applies this frame's post-presentation disposal to the retained canvas.
+    /// 将本帧展示后的清理操作应用到保留的画布上。
     pub fn dispose_into(&self, canvas: &mut [u8], backup: &[u8]) -> Result<(), FrameDecodeError> {
         FrameDisposalPlan {
             groups: self.groups.clone(),
@@ -339,6 +359,15 @@ impl<'a> FrameDecodePlan<'a, '_> {
 }
 
 impl FrameDisposalPlan<'_, '_> {
+    /// 根据清理模式计算备份缓冲区要求与清理工作量。
+    ///
+    /// # 参数
+    /// - `memory`: 画布表面的内存计划。
+    /// - `composition`: 帧合成方式与清理模式。
+    /// - `backup_alignment`: 备份缓冲区要求的最小对齐。
+    ///
+    /// # 返回值
+    /// 返回备份缓冲区要求与清理工作量的二元组；内存规划失败或大小溢出时返回 `Err`。
     fn requirements(
         memory: SurfaceMemoryPlan,
         composition: super::FrameComposition,
@@ -365,15 +394,17 @@ impl FrameDisposalPlan<'_, '_> {
         }
     }
 
+    /// 返回清理所需的备份缓冲区要求。
     pub const fn backup_requirements(&self) -> BufferRequirements {
         self.backup
     }
 
+    /// 返回预检计入的清理工作量。
     pub const fn work(&self) -> u64 {
         self.work
     }
 
-    /// Applies this frame's disposal without reading its encoded unit bytes.
+    /// 在不读取编码单元字节的情况下执行本帧的清理。
     pub fn dispose_into(&self, canvas: &mut [u8], backup: &[u8]) -> Result<(), FrameDecodeError> {
         self.memory
             .buffer_requirements()
@@ -408,11 +439,10 @@ impl FrameDisposalPlan<'_, '_> {
     }
 }
 
-/// Stateful, allocation-free playback over a sectioned frame sequence.
+/// 在分段帧序列上进行的有状态、零分配回放。
 ///
-/// All mutable storage is borrowed for the session lifetime. This keeps the
-/// canvas and restore-previous snapshot paired across sequential calls while
-/// allowing random seeks to restart from the closest recovery frame.
+/// 所有可变存储都在会话生命周期内借用。这样在连续调用之间保持画布与
+/// 恢复前一帧快照的配对，同时允许随机定位时从最近的恢复帧重新开始。
 #[derive(Debug)]
 pub struct FrameSession<'a, 'storage> {
     frames: FramesView<'a>,
@@ -435,6 +465,7 @@ enum GroupWorkspace<'a, 'storage> {
 }
 
 impl<'a> GroupWorkspace<'a, '_> {
+    /// 返回组工作区的槽位数量。
     fn len(&self) -> usize {
         match self {
             Self::Borrowed(slots) => slots.len(),
@@ -442,6 +473,15 @@ impl<'a> GroupWorkspace<'a, '_> {
         }
     }
 
+    /// 将指定帧的组解析到工作区并返回组视图。
+    ///
+    /// # 参数
+    /// - `frames`: 源帧序列视图。
+    /// - `frame`: 目标帧序号。
+    /// - `budget`: 覆盖率预算。
+    ///
+    /// # 返回值
+    /// 返回解析得到的组视图；解析失败或超出预算时返回 `Err`。
     fn resolve<'g>(
         &'g mut self,
         frames: FramesView<'a>,
@@ -455,11 +495,10 @@ impl<'a> GroupWorkspace<'a, '_> {
     }
 }
 
-/// Preflighted storage contract for allocation-free frame playback.
+/// 零分配帧回放的预检存储契约。
 ///
-/// Planning validates every frame representation once and retains only the
-/// largest caller-buffer requirements. Binding does not read encoded DATA or
-/// allocate; the returned session reuses the supplied storage for every frame.
+/// 规划阶段一次性校验每个帧的表示，并只保留最大的调用方缓冲区需求。绑定阶段
+/// 不读取编码后的 DATA，也不进行分配；返回的会话对每一帧复用提供的存储。
 #[derive(Clone, Copy, Debug)]
 pub struct FramesPlaybackPlan<'a> {
     frames: FramesView<'a>,
@@ -478,7 +517,7 @@ struct PlaybackLayout {
     input_addresses_aligned: bool,
 }
 
-/// Caller-owned storage retained by a frame playback session.
+/// 帧回放会话保留的调用方所有存储。
 pub struct PlaybackStorage<'a, 'storage> {
     pub groups: &'storage mut [Option<UnitGroup<'a>>],
     pub canvas: &'storage mut [u8],
@@ -486,7 +525,7 @@ pub struct PlaybackStorage<'a, 'storage> {
     pub backup: &'storage mut [u8],
 }
 
-/// Owned bytes and preflighted storage requirements for a FRAMES sequence.
+/// FRAMES 序列的自有字节与预检存储需求。
 #[derive(Debug)]
 pub struct OwnedFramesPlaybackPlan {
     payload: alloc::boxed::Box<[u8]>,
@@ -494,11 +533,15 @@ pub struct OwnedFramesPlaybackPlan {
 }
 
 impl OwnedFramesPlaybackPlan {
+    /// 根据预检时保存的上限重新打开序列视图。
+    ///
+    /// # 返回值
+    /// 重新打开成功时返回 `Ok`；负载无效时返回 `Err`。
     fn frames(&self) -> Result<FramesView<'_>, FramesError> {
         FramesView::reopen_preflighted(&self.payload, &self.layout.limits)
     }
 
-    /// Borrows reusable storage for a playback operation.
+    /// 为回放操作借用可复用存储。
     pub fn bind<'a, 'storage>(
         &'a self,
         groups: &'storage mut [FrameGroupSlot],
@@ -521,18 +564,19 @@ impl OwnedFramesPlaybackPlan {
     }
 }
 
-/// The presentation retained in a playback canvas and its disposal backup.
+/// 回放画布及其清理备份中保留的展示位置。
 #[derive(Default)]
 pub struct FrameCursor(Option<u32>);
 
 impl FrameCursor {
+    /// 返回当前展示的帧序号；尚未展示任何帧时为 `None`。
     pub const fn current_frame(&self) -> Option<u32> {
         self.0
     }
 }
 
 impl<'a> FramesView<'a> {
-    /// Returns the largest group table needed to inspect one frame.
+    /// 返回检查单个帧所需的最大组表长度。
     pub fn group_workspace_len(self) -> usize {
         self.frame_map()
             .into_iter()
@@ -541,11 +585,10 @@ impl<'a> FramesView<'a> {
             .unwrap_or(0)
     }
 
-    /// Preflights every frame and returns exact reusable storage requirements.
+    /// 预检每个帧并返回精确的可复用存储需求。
     ///
-    /// `group_workspace` is temporary planning storage. Its required length is
-    /// the largest number of groups referenced by one frame, not the total
-    /// number of groups in the sequence.
+    /// `group_workspace` 是临时规划存储。它所需长度是单个帧引用的最大组数，
+    /// 而非序列中的组总数。
     pub fn playback_plan(
         self,
         requirements: SurfaceRequirements,
@@ -555,7 +598,7 @@ impl<'a> FramesView<'a> {
         self.playback_plan_for(DecodeRequest::new(requirements), limits, group_workspace)
     }
 
-    /// Preflights every frame for explicit execution and memory policy.
+    /// 按显式执行与内存策略预检每个帧。
     pub fn playback_plan_for(
         self,
         request: DecodeRequest,
@@ -603,6 +646,18 @@ impl<'a> FramesView<'a> {
         })
     }
 
+    /// 测试用：直接规划并绑定一个回放会话。
+    ///
+    /// # 参数
+    /// - `requirements`: 画布表面要求。
+    /// - `limits`: 负载与光栅化工作量上限。
+    /// - `group_workspace`: 组工作区槽位。
+    /// - `canvas`: 画布缓冲区。
+    /// - `unit_workspace`: 单元工作区。
+    /// - `backup`: 恢复前一帧备份缓冲区。
+    ///
+    /// # 返回值
+    /// 返回绑定成功的会话；规划或绑定失败时返回 `Err`。
     #[cfg(test)]
     pub(crate) fn test_session<'storage>(
         self,
@@ -624,56 +679,67 @@ impl<'a> FramesView<'a> {
 }
 
 impl<'a> FramesPlaybackPlan<'a> {
-    /// Reports access proven by complete sequence preflight.
+    /// 报告完整序列预检已证明的访问能力。
     pub const fn access_capabilities(self) -> AccessCapabilities {
         AccessCapabilities::frames()
     }
 
+    /// 返回被规划的帧序列视图。
     pub const fn frames(self) -> FramesView<'a> {
         self.frames
     }
 
+    /// 返回画布表面的内存计划。
     pub const fn memory_plan(self) -> SurfaceMemoryPlan {
         self.layout.memory
     }
 
+    /// 返回规划时使用的解码请求。
     pub const fn request(self) -> DecodeRequest {
         self.layout.request
     }
 
+    /// 返回输入侧缓存同步策略。
     pub const fn input_sync(self) -> CacheSync {
         self.layout.request.input_sync()
     }
 
+    /// 返回输出侧缓存同步策略。
     pub const fn output_sync(self) -> CacheSync {
         self.layout.request.output_sync()
     }
 
+    /// 返回组工作区所需的槽位数量。
     pub const fn group_workspace_len(self) -> usize {
         self.layout.group_workspace_len
     }
 
+    /// 返回画布缓冲区的存储要求。
     pub const fn canvas_requirements(self) -> BufferRequirements {
         self.layout.memory.buffer_requirements()
     }
 
+    /// 返回单元工作区的缓冲区要求。
     pub const fn workspace_requirements(self) -> BufferRequirements {
         self.layout.workspace
     }
 
+    /// 返回恢复前一帧备份的缓冲区要求。
     pub const fn backup_requirements(self) -> BufferRequirements {
         self.layout.backup
     }
 
+    /// 返回输入数据要求的最小对齐。
     pub const fn input_alignment(self) -> ByteAlignment {
         self.layout.input_alignment
     }
 
+    /// 返回所有输入数据地址是否已满足对齐要求。
     pub const fn input_addresses_are_aligned(self) -> bool {
         self.layout.input_addresses_aligned
     }
 
-    /// Binds the preflighted contract to storage retained for the session.
+    /// 将预检契约绑定到会话期间保留的存储。
     pub fn bind<'storage>(
         self,
         storage: PlaybackStorage<'a, 'storage>,
@@ -693,7 +759,7 @@ impl<'a> FramesPlaybackPlan<'a> {
         )
     }
 
-    /// Retains the encoded payload and its preflighted storage requirements.
+    /// 保留编码后的负载及其预检存储需求。
     pub fn to_owned(self) -> OwnedFramesPlaybackPlan {
         OwnedFramesPlaybackPlan {
             payload: alloc::boxed::Box::from(self.frames.payload_bytes()),
@@ -701,6 +767,17 @@ impl<'a> FramesPlaybackPlan<'a> {
         }
     }
 
+    /// 校验各组工作区与缓冲区并创建回放会话。
+    ///
+    /// # 参数
+    /// - `group_workspace`: 组工作区（借用槽位或记录）。
+    /// - `canvas`: 调用方画布缓冲区。
+    /// - `unit_workspace`: 单元工作区缓冲区。
+    /// - `backup`: 恢复前一帧备份缓冲区。
+    /// - `current`: 初始展示位置，无则为 `None`。
+    ///
+    /// # 返回值
+    /// 返回绑定成功的会话；组工作区过小或任一缓冲区不满足要求时返回 `Err`。
     fn bind_workspace<'storage>(
         self,
         group_workspace: GroupWorkspace<'a, 'storage>,
@@ -753,6 +830,7 @@ struct ReplayRequirements {
 }
 
 impl ReplayRequirements {
+    /// 创建初始为空的需求汇总。
     const fn new() -> Self {
         Self {
             workspace_bytes: 0,
@@ -764,6 +842,10 @@ impl ReplayRequirements {
         }
     }
 
+    /// 将单个帧的解码计划合并进需求汇总。
+    ///
+    /// # 参数
+    /// - `plan`: 待合并的帧解码计划。
     fn include(&mut self, plan: &FrameDecodePlan<'_, '_>) {
         let workspace = plan.workspace_requirements();
         self.workspace_bytes = self.workspace_bytes.max(workspace.byte_len());
@@ -775,20 +857,31 @@ impl ReplayRequirements {
         self.input_addresses_aligned &= plan.input_addresses_are_aligned();
     }
 
+    /// 将单个帧的清理计划合并进需求汇总。
+    ///
+    /// # 参数
+    /// - `plan`: 待合并的帧清理计划。
     fn include_disposal(&mut self, plan: &FrameDisposalPlan<'_, '_>) {
         let backup = plan.backup_requirements();
         self.backup_bytes = self.backup_bytes.max(backup.byte_len());
         self.backup_alignment = self.backup_alignment.max(backup.base_alignment());
     }
 
+    /// 返回汇总后的单元工作区缓冲区要求。
     fn workspace(self) -> BufferRequirements {
         Self::buffer(self.workspace_bytes, self.workspace_alignment)
     }
 
+    /// 返回汇总后的备份缓冲区要求。
     fn backup(self) -> BufferRequirements {
         Self::buffer(self.backup_bytes, self.backup_alignment)
     }
 
+    /// 用已汇总的长度与对齐构造缓冲区要求。
+    ///
+    /// # 参数
+    /// - `byte_len`: 缓冲区字节长度。
+    /// - `alignment`: 缓冲区最小对齐。
     fn buffer(byte_len: usize, alignment: ByteAlignment) -> BufferRequirements {
         BufferRequirements::new(
             u32::try_from(byte_len).expect("planned buffer length originates as u32"),
@@ -799,54 +892,60 @@ impl ReplayRequirements {
 }
 
 impl<'a> FrameSession<'a, '_> {
+    /// 返回该会话使用的帧序列视图。
     pub const fn frames(&self) -> FramesView<'a> {
         self.frames
     }
 
-    /// The frame currently presented on the retained canvas.
+    /// 返回当前保留在画布上的帧。
     pub const fn current_frame(&self) -> Option<u32> {
         self.current
     }
 
+    /// 返回会话使用的解码请求。
     pub const fn request(&self) -> DecodeRequest {
         self.request
     }
 
+    /// 返回输入侧缓存同步策略。
     pub const fn input_sync(&self) -> CacheSync {
         self.request.input_sync()
     }
 
+    /// 返回输出侧缓存同步策略。
     pub const fn output_sync(&self) -> CacheSync {
         self.request.output_sync()
     }
 
+    /// 返回画布缓冲区的存储要求。
     pub const fn canvas_requirements(&self) -> BufferRequirements {
         self.memory.buffer_requirements()
     }
 
+    /// 返回组工作区的槽位数量。
     pub const fn group_workspace_len(&self) -> usize {
         self.group_workspace_len
     }
 
+    /// 返回恢复前一帧备份的缓冲区要求。
     pub const fn backup_requirements(&self) -> BufferRequirements {
         self.backup_requirements
     }
 
-    /// Saves the presentation position for rebinding the same playback buffers.
+    /// 保存展示位置，以便重新绑定相同的回放缓冲区。
     pub const fn cursor(&self) -> FrameCursor {
         FrameCursor(self.current)
     }
 
-    /// Forgets playback position without modifying caller storage.
+    /// 遗忘回放位置，不修改调用方存储。
     pub fn reset(&mut self) {
         self.current = None;
     }
 
-    /// Presents `frame`, replaying only the bounded dependency path required.
+    /// 展示 `frame`，仅重放所需的有限依赖路径。
     ///
-    /// The complete path and all buffers are checked before the first canvas
-    /// write. A short forward move reuses the retained canvas; other seeks
-    /// restart from the closest independent recovery frame.
+    /// 在首次写入画布之前，会校验完整路径和所有缓冲区。小幅向前移动会复用
+    /// 保留的画布；其他定位则会从最近的独立恢复帧重新开始。
     pub fn present(&mut self, frame: u32) -> Result<SurfaceView<'_>, FrameDecodeError> {
         if frame >= self.frames.sequence().frame_count() {
             return Err(FrameDecodeError::FrameOutOfBounds(frame));
@@ -884,6 +983,13 @@ impl<'a> FrameSession<'a, '_> {
         ))
     }
 
+    /// 确定展示目标帧时的重放起点及是否先清理当前帧。
+    ///
+    /// # 参数
+    /// - `target`: 目标帧序号。
+    ///
+    /// # 返回值
+    /// 返回 `(是否先清理当前帧, 重放起始帧)`；目标帧无可用路径时返回 `Err`。
     fn replay_start(&self, target: u32) -> Result<(bool, u32), FrameDecodeError> {
         if let Some(current) = self.current {
             let forward = target.checked_sub(current);
@@ -899,14 +1005,23 @@ impl<'a> FrameSession<'a, '_> {
             .ok_or(FrameDecodeError::FrameOutOfBounds(target))
     }
 
+    /// 预检从 `start` 到 `target` 的整段重放路径。
+    ///
+    /// # 参数
+    /// - `dispose_current`: 是否先清理当前帧。
+    /// - `start`: 重放起始帧。
+    /// - `target`: 目标帧。
+    ///
+    /// # 返回值
+    /// 返回本次重放合并后的存储需求；任一帧预检失败或超出预算时返回 `Err`。
     fn preflight_run(
         &mut self,
         dispose_current: bool,
         start: u32,
         target: u32,
     ) -> Result<ReplayRequirements, FrameDecodeError> {
-        // Playback performs the same immutable validation again while applying
-        // frames. Reserving half the work bound accounts for both passes.
+        // 回放在应用帧时会再次执行相同的不可变校验。保留一半工作量上限
+        // 用于覆盖两轮校验。
         let mut budget = CoverageBudget::new(self.limits.max_raster_work() / 2);
         let mut required = ReplayRequirements::new();
         if dispose_current {
@@ -922,6 +1037,15 @@ impl<'a> FrameSession<'a, '_> {
         Ok(required)
     }
 
+    /// 预检指定帧的清理操作并将其计入汇总需求。
+    ///
+    /// # 参数
+    /// - `frame`: 待清理帧序号。
+    /// - `budget`: 覆盖率预算。
+    /// - `required`: 需求汇总，成功时被更新。
+    ///
+    /// # 返回值
+    /// 预检成功返回 `Ok(())`；解析失败或超出预算时返回 `Err`。
     fn preflight_disposal(
         &mut self,
         frame: u32,
@@ -944,6 +1068,15 @@ impl<'a> FrameSession<'a, '_> {
         Ok(())
     }
 
+    /// 预检单个帧的解码并计入汇总需求。
+    ///
+    /// # 参数
+    /// - `frame`: 待预检帧序号。
+    /// - `budget`: 覆盖率预算。
+    /// - `required`: 需求汇总，成功时被更新。
+    ///
+    /// # 返回值
+    /// 预检成功返回 `Ok(())`；解析失败或超出预算时返回 `Err`。
     fn preflight_frame(
         &mut self,
         frame: u32,
@@ -964,6 +1097,17 @@ impl<'a> FrameSession<'a, '_> {
         Ok(())
     }
 
+    /// 为已预检的帧构造实际执行用的解码计划。
+    ///
+    /// # 参数
+    /// - `frames`: 源帧序列视图。
+    /// - `request`: 解码请求。
+    /// - `limits`: 负载上限。
+    /// - `group_workspace`: 组工作区。
+    /// - `frame`: 目标帧序号。
+    ///
+    /// # Panic
+    /// 若帧未经过不可变预检，则解析或解码计划构造会 `expect` 失败而 panic。
     fn execution_plan<'groups>(
         frames: FramesView<'a>,
         request: DecodeRequest,
@@ -979,6 +1123,14 @@ impl<'a> FrameSession<'a, '_> {
             .expect("preflighted immutable frame decode")
     }
 
+    /// 解码并应用单帧，可选择在其后立即执行清理。
+    ///
+    /// # 参数
+    /// - `frame`: 待解码帧序号。
+    /// - `dispose`: 解码后是否立即清理该帧。
+    ///
+    /// # Panic
+    /// 若缓冲区未满足预检要求，则解码或清理 `expect` 失败而 panic。
     fn decode_frame(&mut self, frame: u32, dispose: bool) {
         let plan = Self::execution_plan(
             self.frames,
@@ -995,10 +1147,21 @@ impl<'a> FrameSession<'a, '_> {
         }
     }
 
+    /// 对当前展示帧执行清理。
+    ///
+    /// # Panic
+    /// 若当前无帧（连续播放状态异常）则 `expect` 失败而 panic。
     fn dispose_current(&mut self) {
         self.dispose_frame(self.current.expect("continuation has current frame"));
     }
 
+    /// 对指定帧执行清理。
+    ///
+    /// # 参数
+    /// - `frame`: 待清理帧序号。
+    ///
+    /// # Panic
+    /// 若该帧未经不可变预检或缓冲区不足，则 `expect` 失败而 panic。
     fn dispose_frame(&mut self, frame: u32) {
         let groups = self
             .group_workspace
@@ -1015,7 +1178,7 @@ impl<'a> FrameSession<'a, '_> {
     }
 }
 
-/// Unsupported frame composition, exhausted limits, or invalid caller storage.
+/// 不支持的帧合成、耗尽的上限或无效的调用方存储。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum FrameDecodeError {
@@ -1048,6 +1211,7 @@ mod tests {
     #[repr(align(64))]
     struct Aligned<const N: usize>([u8; N]);
 
+    /// 验证独立帧之后的前一帧引用帧能复用对齐画布与单元工作区。
     #[test]
     fn independent_then_previous_frame_reuses_aligned_canvas_and_unit_workspace() {
         let sequence = FrameSequence::new(2, 1_000, 40)
@@ -1121,6 +1285,13 @@ mod tests {
         assert!(canvas.0[2..].iter().all(|&byte| byte == 0));
     }
 
+    /// 构造带 SourceOver 合成与指定清理模式的两帧负载。
+    ///
+    /// # 参数
+    /// - `disposal`: 第二帧使用的清理模式。
+    ///
+    /// # 返回值
+    /// 返回编码后的负载字节。
     fn composed_payload(disposal: DisposalMode) -> alloc::vec::Vec<u8> {
         let sequence = FrameSequence::new(2, 1_000, 40)
             .unwrap()
@@ -1155,6 +1326,7 @@ mod tests {
         .unwrap()
     }
 
+    /// 验证 SourceOver 下恢复前一帧与清除模式的显式保留生命周期。
     #[test]
     fn source_over_restore_and_clear_have_explicit_retained_lifetimes() {
         for disposal in [DisposalMode::RestorePrevious, DisposalMode::Clear] {
@@ -1210,6 +1382,13 @@ mod tests {
         }
     }
 
+    /// 构造四帧、含前一帧引用与会话清理配置的负载。
+    ///
+    /// # 参数
+    /// - `index_keyframes`: 是否在编码时写入关键帧索引。
+    ///
+    /// # 返回值
+    /// 返回编码后的负载字节。
     fn session_payload(index_keyframes: bool) -> alloc::vec::Vec<u8> {
         let sequence = FrameSequence::new(4, 1_000, 40)
             .unwrap()
@@ -1254,6 +1433,7 @@ mod tests {
         }
     }
 
+    /// 验证会话依次播放、清理以及有界的随机访问行为。
     #[test]
     fn session_sequences_disposal_and_bounded_random_access() {
         for index_keyframes in [false, true] {
@@ -1315,6 +1495,7 @@ mod tests {
         }
     }
 
+    /// 验证回放计划报告精确的可复用存储需求并能成功绑定。
     #[test]
     fn playback_plan_reports_exact_reusable_storage_and_binds_it() {
         let bytes = session_payload(false);
@@ -1353,6 +1534,7 @@ mod tests {
         );
     }
 
+    /// 验证回放计划会把恢复前一帧所需的备份缓冲计入需求。
     #[test]
     fn playback_plan_includes_restore_previous_backup() {
         let bytes = composed_payload(DisposalMode::RestorePrevious);
@@ -1388,6 +1570,7 @@ mod tests {
         assert_eq!(canvas, [0xad; 4]);
     }
 
+    /// 验证回放契约覆盖画布、工作区、备份以及编码输入的缓存与对齐要求。
     #[test]
     fn playback_contract_covers_canvas_workspace_backup_and_encoded_input() {
         let bytes = composed_payload(DisposalMode::RestorePrevious);
@@ -1449,6 +1632,7 @@ mod tests {
         );
     }
 
+    /// 验证规划与绑定阶段的各类失败都会在修改画布前被拒绝。
     #[test]
     fn planning_and_binding_reject_every_failure_before_mutating_canvas() {
         let bytes = session_payload(false);
@@ -1533,6 +1717,7 @@ mod tests {
         assert_eq!(canvas, [0xad; 4]);
     }
 
+    /// 验证会话能重建链式帧增量单元，并在数据损坏时报错且不污染画布。
     #[test]
     fn session_reconstructs_chained_frame_delta_units() {
         let codec = crate::coding::FrameDelta::new();

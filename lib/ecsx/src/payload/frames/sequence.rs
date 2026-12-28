@@ -1,20 +1,23 @@
 use crate::wire::{read_u16_le, read_u32_le, write_u16_le, write_u32_le};
 
+/// FRAMES 序列记录在 `MediaSectionKind::SEQUENCE` 区段中的规范字节长度。
 pub(crate) const FRAME_SEQUENCE_RECORD_LEN: usize = 20;
+/// 序列允许的最大时间刻度频率（Hz）。
 const MAX_TIMESCALE_HZ: u32 = 1_000_000;
 
-/// How decoded samples combine with the current presentation canvas.
+/// 解码后的样本如何与当前呈现画布组合。
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 #[repr(u8)]
 pub enum BlendMode {
-    /// Replace every selected sample.
+    /// 替换每一个被选中的样本。
     #[default]
     Replace = 0,
-    /// Composite selected samples over the current canvas.
+    /// 将选中的样本合成到当前画布之上。
     SourceOver = 1,
 }
 
 impl BlendMode {
+    /// 将线格式字节值解析为混合模式，未知值返回 `UnknownBlendMode`。
     pub(super) fn open(value: u8) -> Result<Self, FrameSequenceError> {
         match value {
             0 => Ok(Self::Replace),
@@ -24,20 +27,21 @@ impl BlendMode {
     }
 }
 
-/// What happens to the updated presentation region after its duration elapses.
+/// 更新后的呈现区域在持续时长结束后如何处理。
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 #[repr(u8)]
 pub enum DisposalMode {
-    /// Keep the presented canvas as the next frame's starting state.
+    /// 保留当前呈现画布作为下一帧的起始状态。
     #[default]
     Keep = 0,
-    /// Clear the presented region before decoding the next frame.
+    /// 在解码下一帧前清除呈现区域。
     Clear = 1,
-    /// Restore the canvas state captured before this frame was applied.
+    /// 恢复应用本帧之前捕获的画布状态。
     RestorePrevious = 2,
 }
 
 impl DisposalMode {
+    /// 将线格式字节值解析为处置模式，未知值返回 `UnknownDisposalMode`。
     pub(super) fn open(value: u8) -> Result<Self, FrameSequenceError> {
         match value {
             0 => Ok(Self::Keep),
@@ -48,9 +52,9 @@ impl DisposalMode {
     }
 }
 
-/// Shared timing, composition, and seek bounds for one FRAMES timeline.
+/// 一条 FRAMES 时间线共享的时间、组合与寻址约束。
 ///
-/// Per-frame sections only store values that differ from these defaults.
+/// 逐帧区段只存储与这些默认值不同的值。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FrameSequence {
     frame_count: u32,
@@ -63,6 +67,14 @@ pub struct FrameSequence {
 }
 
 impl FrameSequence {
+    /// 创建并校验共享序列状态。
+    ///
+    /// 默认播放次数为 0（无限循环）、最大增量帧数为 0，默认混合与处置模式分别为
+    /// `BlendMode::Replace` 与 `DisposalMode::Keep`。
+    ///
+    /// # 错误
+    /// 帧数为零、时间刻度越界、默认时长为零或增量上限不合法时返回
+    /// `FrameSequenceError`。
     pub fn new(
         frame_count: u32,
         timescale_hz: u32,
@@ -81,41 +93,51 @@ impl FrameSequence {
         Ok(sequence)
     }
 
+    /// 返回序列中的帧数。
     pub const fn frame_count(self) -> u32 {
         self.frame_count
     }
 
+    /// 返回时间刻度的频率（Hz）。
     pub const fn timescale_hz(self) -> u32 {
         self.timescale_hz
     }
 
+    /// 返回每帧默认持续时长（以 tick 计）。
     pub const fn default_duration_ticks(self) -> u32 {
         self.default_duration_ticks
     }
 
-    /// Zero means unbounded repetition; a nonzero value is the total play count.
+    /// 零表示无限重复；非零值为总播放次数。
     pub const fn play_count(self) -> u32 {
         self.play_count
     }
 
-    /// Maximum number of dependent frames between independently recoverable frames.
+    /// 两个可独立恢复帧之间允许的最大依赖帧数。
     pub const fn max_delta_frames(self) -> u16 {
         self.max_delta_frames
     }
 
+    /// 返回默认混合模式。
     pub const fn default_blend(self) -> BlendMode {
         self.default_blend
     }
 
+    /// 返回默认处置模式。
     pub const fn default_disposal(self) -> DisposalMode {
         self.default_disposal
     }
 
+    /// 设置总播放次数（0 表示无限循环）并返回自身。
     pub const fn with_play_count(mut self, play_count: u32) -> Self {
         self.play_count = play_count;
         self
     }
 
+    /// 设置最大连续增量帧数并返回自身。
+    ///
+    /// # 错误
+    /// 设置后重新校验，若上限不小于帧数则返回 `InvalidDeltaBound`。
     pub fn with_max_delta_frames(
         mut self,
         max_delta_frames: u16,
@@ -125,6 +147,7 @@ impl FrameSequence {
         Ok(self)
     }
 
+    /// 同时设置默认混合模式与默认处置模式并返回自身。
     pub const fn with_default_composition(
         mut self,
         blend: BlendMode,
@@ -135,7 +158,7 @@ impl FrameSequence {
         self
     }
 
-    /// Reads one complete canonical record without requiring aligned storage.
+    /// 读取一个完整规范记录，不要求存储对齐。
     pub(super) fn open(bytes: &[u8]) -> Result<Self, FrameSequenceError> {
         let bytes =
             bytes
@@ -157,6 +180,7 @@ impl FrameSequence {
         Ok(sequence)
     }
 
+    /// 将序列状态编码为固定长度的规范记录字节数组。
     pub(super) fn encode_record(self) -> [u8; FRAME_SEQUENCE_RECORD_LEN] {
         let mut bytes = [0; FRAME_SEQUENCE_RECORD_LEN];
         write_u32_le(&mut bytes, 0, self.frame_count);
@@ -169,6 +193,7 @@ impl FrameSequence {
         bytes
     }
 
+    /// 校验帧数、时间刻度、默认时长与增量上限；任意一项不合法时返回错误。
     fn validate(self) -> Result<(), FrameSequenceError> {
         if self.frame_count == 0 {
             return Err(FrameSequenceError::Empty);
@@ -189,7 +214,7 @@ impl FrameSequence {
     }
 }
 
-/// Failure while constructing or reading shared FRAMES sequence state.
+/// 构造或读取共享 FRAMES 序列状态时发生的失败。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum FrameSequenceError {
@@ -212,6 +237,7 @@ pub enum FrameSequenceError {
 mod tests {
     use super::*;
 
+    /// 验证规范记录往返后保留全部共享状态字段。
     #[test]
     fn canonical_record_roundtrips_all_shared_state() {
         let sequence = FrameSequence::new(300, 1_000, 40)
@@ -232,6 +258,7 @@ mod tests {
         assert_eq!(sequence.default_disposal(), DisposalMode::Clear);
     }
 
+    /// 验证非法帧数、时间刻度、默认时长与增量上限在写出前被拒绍。
     #[test]
     fn invalid_values_are_rejected_before_emission() {
         assert_eq!(FrameSequence::new(0, 1, 1), Err(FrameSequenceError::Empty));
@@ -254,6 +281,7 @@ mod tests {
         );
     }
 
+    /// 验证未知混合/处置模式与截断记录都会被拒绍。
     #[test]
     fn unknown_composition_and_truncation_are_rejected() {
         let bytes = FrameSequence::new(2, 60, 1).unwrap().encode_record();

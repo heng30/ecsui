@@ -17,14 +17,33 @@ use crate::{
     ColorFormat, ImageAsset, Layout, PayloadLimits, TrailingBytesPolicy, crc32, encode_chunks,
 };
 
+/// 用原始计数器值构造 `ChunkId`。
+///
+/// # 参数
+/// - `counter`: 分块 ID 计数器值。
+///
+/// # 返回值
+/// 对应的 `ChunkId`。
 fn id(counter: u32) -> ChunkId {
     ChunkId::new(counter)
 }
 
+/// 用整数值构造定点坐标点。
+///
+/// # 参数
+/// - `x`: 横坐标整数值，转为 24.8 定点数。
+/// - `y`: 纵坐标整数值，转为 24.8 定点数。
+///
+/// # 返回值
+/// 对应的 `Point`。
 fn point(x: i32, y: i32) -> Point {
     Point::new(Fixed::from_int(x), Fixed::from_int(y))
 }
 
+/// 构造包含分组、填充、描边与字形运行的代表性场景，用于往返与限额测试。
+///
+/// # 返回值
+/// 一个包含四类 `SceneOp` 的 `Scene`。
 fn representative_scene() -> Scene {
     let path = Path::from_cmds(vec![PathCmd::MoveTo(point(1, 2)), PathCmd::Close]);
     Scene::from_ops(vec![
@@ -81,10 +100,19 @@ fn representative_scene() -> Scene {
     ])
 }
 
+/// 把单条 `VECTOR` 分块封装成 CHUNK 布局的 MIRX 字节。
+///
+/// # 参数
+/// - `payload`: `VECTOR` 分块的原始负载。
+/// - `flags`: 分块标志位。
+///
+/// # 返回值
+/// 编码后的完整 MIRX 文件字节。
 fn vector_file(payload: &[u8], flags: ChunkFlags) -> Vec<u8> {
     encode_chunks(&[(ChunkType::VECTOR.raw(), flags.bits(), payload)])
 }
 
+/// 返回显式假设可重定位且已理解关键语义、拒绝保留位的策略。
 fn explicit_policy() -> RawChunkPolicy {
     RawChunkPolicy {
         relocation: RelocationAssumption::AssumeRelocatable,
@@ -93,6 +121,7 @@ fn explicit_policy() -> RawChunkPolicy {
     }
 }
 
+/// 返回推断重定位与关键语义、保留保留位的策略。
 fn preserve_policy() -> RawChunkPolicy {
     RawChunkPolicy {
         relocation: RelocationAssumption::Infer,
@@ -101,6 +130,10 @@ fn preserve_policy() -> RawChunkPolicy {
     }
 }
 
+/// 构造一条 2x2 A8 图像的 FLAT 布局文档。
+///
+/// # 返回值
+/// 新建的 FLAT 文档。
 fn flat_document() -> Document<'static> {
     Document::new_flat(ImageAsset::new(
         2,
@@ -112,6 +145,7 @@ fn flat_document() -> Document<'static> {
     .unwrap()
 }
 
+/// 验证向量类型化推入、查询解码与编码重开后的往返一致性。
 #[test]
 fn typed_push_query_and_reopen_round_trip() {
     let expected = representative_scene();
@@ -137,6 +171,7 @@ fn typed_push_query_and_reopen_round_trip() {
     assert_eq!(reopened.decode_vector_at(reopened_id).unwrap(), expected);
 }
 
+/// 验证向 FLAT 文档推入向量会提升为 CHUNK 且保留原图像数据。
 #[test]
 fn typed_push_promotes_flat_without_losing_the_original_image() {
     let expected = representative_scene();
@@ -182,6 +217,7 @@ fn typed_push_promotes_flat_without_losing_the_original_image() {
     assert_eq!(document.decode_vector_at(vector_id).unwrap(), expected);
 }
 
+/// 验证文档保留的负载限额同时约束读取、类型化写入与原始负载推断。
 #[test]
 fn retained_limits_bound_reads_typed_writes_and_raw_inference() {
     let expected = representative_scene();
@@ -319,6 +355,7 @@ fn retained_limits_bound_reads_typed_writes_and_raw_inference() {
     );
 }
 
+/// 验证替换向量执行规范重写并修复畸形负载。
 #[test]
 fn replacement_is_an_explicit_canonical_rewrite_and_repairs_malformed_payloads() {
     let expected = representative_scene();
@@ -364,6 +401,7 @@ fn replacement_is_an_explicit_canonical_rewrite_and_repairs_malformed_payloads()
     assert_eq!(malformed.decode_vector_at(vector_id).unwrap(), expected);
 }
 
+/// 验证向量编辑只有显式提交并校验通过后才生效。
 #[test]
 fn edits_commit_only_after_explicit_commit_and_validation() {
     let expected = representative_scene();
@@ -420,6 +458,7 @@ fn edits_commit_only_after_explicit_commit_and_validation() {
     ));
 }
 
+/// 验证提交时超出限额会保留原始负载且不弄脏文档。
 #[test]
 fn commit_limit_failure_preserves_the_original_payload() {
     let expected = representative_scene();
@@ -446,6 +485,7 @@ fn commit_limit_failure_preserves_the_original_payload() {
     assert_eq!(document.decode_vector_at(vector_id).unwrap(), expected);
 }
 
+/// 验证空编辑提交会规范化扩展记录与 CRC。
 #[test]
 fn typed_empty_edit_canonicalizes_extension_records_and_crc() {
     let body = [0x40, 0x01, 0xa5, 0x00];
@@ -482,6 +522,7 @@ fn typed_empty_edit_canonicalizes_extension_records_and_crc() {
     assert!(document.is_dirty());
 }
 
+/// 验证访问与编辑错误能区分容器层与负载层。
 #[test]
 fn access_and_edit_errors_keep_container_and_payload_layers_distinct() {
     let expected = representative_scene();
@@ -527,6 +568,7 @@ fn access_and_edit_errors_keep_container_and_payload_layers_distinct() {
     assert_eq!(trailing.decode_vector_at(vector_id).unwrap(), expected);
 }
 
+/// 验证分段（非连续）向量可通过替换修复而无需先解码。
 #[test]
 fn segmented_vector_can_be_repaired_without_decode() {
     let mut document = flat_document();
@@ -569,6 +611,7 @@ fn segmented_vector_can_be_repaired_without_decode() {
     assert_eq!(document.layout(), Layout::Chunk);
 }
 
+/// 验证结构与保留标志错误先于负载处理被报告。
 #[test]
 fn structural_and_reserved_flag_errors_precede_payload_work() {
     let invalid = Scene::from_ops(vec![SceneOp::GroupEnd]);
@@ -612,6 +655,7 @@ fn structural_and_reserved_flag_errors_precede_payload_work() {
     assert_eq!(reserved.chunks().len(), 0);
 }
 
+/// 验证带保留标志的 VECTOR 分块需要来源策略授权才能进行类型化重写。
 #[test]
 fn reserved_vector_flags_require_a_grant_for_typed_rewrite() {
     let expected = representative_scene();
@@ -638,6 +682,7 @@ fn reserved_vector_flags_require_a_grant_for_typed_rewrite() {
     assert_eq!(granted.decode_vector_at(vector_id).unwrap(), expected);
 }
 
+/// 验证分配失败在访问与编辑错误间正确映射为文档级 `AllocationFailed`。
 #[test]
 fn allocation_failures_map_to_document_level_errors() {
     assert_eq!(

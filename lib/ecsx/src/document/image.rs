@@ -13,7 +13,11 @@ use crate::ImageAsset;
 use crate::image::{EncodedImageAsset, ImageRef, ImageSource};
 
 impl<'a> DocumentChunkRef<'a> {
-    /// Returns this chunk as a borrowed IMAGE view.
+    /// 将该分块作为借用的 IMAGE 视图返回。
+    ///
+    /// # 错误
+    /// 分块类型不是 `IMAGE` 时返回 `ImageAccessError::UnexpectedChunkType`；
+    /// 负载无法解析为图像视图时返回对应的图像访问错误。
     pub fn image(&self) -> Result<ImageRef<'a>, ImageAccessError> {
         if self.chunk_type() != ChunkType::IMAGE {
             return Err(ImageAccessError::UnexpectedChunkType {
@@ -27,14 +31,12 @@ impl<'a> DocumentChunkRef<'a> {
 }
 
 impl<'a> Document<'a> {
-    /// Appends a typed borrowed [`ImageRef`] without decoding or re-encoding
-    /// encoded image storage.
+    /// 追加一个类型化借用的 [`ImageRef`]，不对已编码图像存储做解码或重新编码。
     pub fn push_image_ref(&mut self, image: ImageRef<'a>) -> Result<ChunkId, EditError> {
         self.push_image_ref_with_flags(image, ChunkFlags::NONE)
     }
 
-    /// Appends a typed borrowed [`ImageRef`] with explicit chunk flags without
-    /// decoding or re-encoding encoded image storage.
+    /// 追加一个带显式分块标志的类型化借用 [`ImageRef`]，不对已编码图像存储做解码或重新编码。
     pub fn push_image_ref_with_flags(
         &mut self,
         image: ImageRef<'a>,
@@ -53,11 +55,14 @@ impl<'a> Document<'a> {
 }
 
 impl Document<'_> {
-    /// Resolves one IMAGE node by its stable document-session identity.
+    /// 按稳定的文档会话标识解析一个 IMAGE 节点。
     ///
-    /// RAW and promoted samples remain borrowed. Encoded metadata retains the
-    /// source position for explicit group, integrity and decode checks, without
-    /// allocating decoded samples.
+    /// RAW 与已提升的采样数据保持借用。已编码元数据保留源位置，供显式的分组、
+    /// 完整性及解码检查使用，不分配已解码采样。
+    ///
+    /// # 错误
+    /// 文档不是 CHUNK 布局返回 `ChunkLayoutRequired`；标识不存在返回
+    /// `InvalidChunkId`；节点类型不是 `IMAGE` 返回 `UnexpectedChunkType`。
     #[cfg(test)]
     pub(super) fn image(&self, id: ChunkId) -> Result<ImageRef<'_>, ImageAccessError> {
         let DocumentState::Chunk(chunks) = &self.state else {
@@ -78,7 +83,7 @@ impl Document<'_> {
             .map_err(Into::into)
     }
 
-    /// Appends a checked IMAGE payload with no chunk flags.
+    /// 追加一个已校验的 IMAGE 负载，不设置分块标志。
     pub fn push_image(
         &mut self,
         image: &(impl ImageSource + ?Sized),
@@ -86,10 +91,10 @@ impl Document<'_> {
         self.push_image_with_flags(image, ChunkFlags::NONE)
     }
 
-    /// Appends a checked IMAGE payload with explicit chunk flags.
+    /// 追加一个已校验的 IMAGE 负载，并指定分块标志。
     ///
-    /// The asset is encoded into one owned payload after structural edit gates
-    /// have passed. A FLAT document is promoted atomically before insertion.
+    /// 结构编辑门槛通过后，资源被编码为一个拥有所有权的负载。
+    /// FLAT 文档会在插入前被原子地提升为 CHUNK 布局。
     pub fn push_image_with_flags(
         &mut self,
         image: &(impl ImageSource + ?Sized),
@@ -98,7 +103,7 @@ impl Document<'_> {
         self.push_typed_owned_with(ChunkType::IMAGE, flags, || encode_image_for_edit(image))
     }
 
-    /// Appends already encoded IMAGE samples after bounded syntax validation.
+    /// 在有界语法校验后追加已编码的 IMAGE 采样。
     pub fn push_encoded_image(
         &mut self,
         image: &EncodedImageAsset<'_>,
@@ -106,8 +111,8 @@ impl Document<'_> {
         self.push_encoded_image_with_flags(image, ChunkFlags::NONE)
     }
 
-    /// Appends encoded IMAGE storage with explicit flags and one payload allocation.
-    /// Structural gates, metadata, codec syntax and limits are checked first.
+    /// 追加带显式标志的已编码 IMAGE 存储，且只分配一次负载。
+    /// 结构门槛、元数据、编解码器语法与限额会先于分配被检查。
     pub fn push_encoded_image_with_flags(
         &mut self,
         image: &EncodedImageAsset<'_>,
@@ -124,6 +129,17 @@ impl Document<'_> {
         })
     }
 
+    /// 用已编码图像替换指定标识的 IMAGE 负载，保持其标识与描述符不变。
+    ///
+    /// 先预检编码并受保留的资源上限约束；新旧内容相等时视为无操作。
+    /// 成功变更时写入一个拥有所有权的编码负载。
+    ///
+    /// # 参数
+    /// - `id`: 目标分块的稳定标识
+    /// - `image`: 待替换的已编码图像资源
+    ///
+    /// # 错误
+    /// 结构门槛、预检或限额检查失败时返回对应的 `EditError`。
     pub(super) fn replace_encoded_image(
         &mut self,
         id: ChunkId,
@@ -153,10 +169,17 @@ impl Document<'_> {
         )
     }
 
-    /// Replaces one IMAGE payload without changing its identity or descriptor.
+    /// 替换一个 IMAGE 负载，不改变其标识与描述符。
     ///
-    /// Exact canonical bytes are a no-op. Successful changes store one owned
-    /// payload and refresh derived primary hints when the node is primary.
+    /// 规范字节完全一致时视为无操作。成功变更后存储一个拥有所有权的负载，
+    /// 并在该节点为主节点时刷新派生的主节点提示。
+    ///
+    /// # 参数
+    /// - `id`: 目标分块的稳定标识
+    /// - `image`: 待替换的图像源
+    ///
+    /// # 错误
+    /// 图像无法形成有效视图、长度计算失败或替换门槛未通过时返回 `EditError`。
     pub(super) fn replace_image(
         &mut self,
         id: ChunkId,
@@ -181,6 +204,11 @@ impl Document<'_> {
     }
 }
 
+/// 将一个图像源视图编码为拥有所有权的负载字节，供编辑路径使用。
+///
+/// # 错误
+/// 视图无效返回 `EditError::InvalidPayload`；编码失败按 `image_encode_error_for_edit`
+/// 的映射返回分配失败或非法负载错误。
 fn encode_image_for_edit(image: &(impl ImageSource + ?Sized)) -> Result<Vec<u8>, EditError> {
     image
         .view()
@@ -189,6 +217,10 @@ fn encode_image_for_edit(image: &(impl ImageSource + ?Sized)) -> Result<Vec<u8>,
         .map_err(|error| image_encode_error_for_edit(error.into()))
 }
 
+/// 将图像资源编码错误映射为编辑错误。
+///
+/// `BufferTooSmall` 只可能出现在携带调用方缓冲区的编码路径，而此处分配的编码器
+/// 不接收外部缓冲区，因此该分支会触发 `unreachable!`。
 fn image_encode_error_for_edit(error: ImageAssetEncodeError) -> EditError {
     match error {
         ImageAssetEncodeError::InvalidPayload(error) => EditError::InvalidPayload(error),

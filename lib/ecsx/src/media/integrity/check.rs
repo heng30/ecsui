@@ -3,10 +3,10 @@ use core::ops::Range;
 use super::IntegrityRanges;
 use crate::media::{MediaPayload, MediaPayloadError, MediaSectionKind};
 
-/// Metadata-only DATA verification plan with an exact checksum byte count.
+/// 仅基于元数据的 DATA 校验计划，带精确的校验和字节计数。
 ///
-/// Planning does not establish DATA integrity. Only `verify` scans sample or
-/// encoded bytes; neither operation allocates or performs streamed I/O.
+/// 规划不确立 DATA 完整性。只有 `verify` 会扫描采样或编码字节；
+/// 两者都不分配内存，也不执行流式 I/O。
 #[derive(Clone, Debug)]
 pub struct DataCheckPlan<'a> {
     media: MediaPayload<'a>,
@@ -22,12 +22,11 @@ enum Coverage<'a> {
 }
 
 impl<'a> MediaPayload<'a> {
-    /// Plans actual checksum coverage for a payload-relative DATA request.
+    /// 为负载相对的 DATA 请求规划实际校验和覆盖范围。
     ///
-    /// The request must lie inside one DATA section. Whole-DATA integrity charges
-    /// all DATA bodies for any nonempty request. Indexed integrity selects only
-    /// intersecting partitions. Empty requests check no DATA bytes. Planning
-    /// scans section metadata and uses bounded index lookups, not DATA reads.
+    /// 请求必须位于单个 DATA 区段内。整段 DATA 完整性对任何非空请求计入全部 DATA 体。
+    /// 索引式完整性只选择相交分区。空请求不校验任何 DATA 字节。
+    /// 规划扫描区段元数据并使用有界索引查找，不读取 DATA。
     pub fn data_check_plan(
         self,
         requested: Range<u32>,
@@ -49,7 +48,7 @@ impl<'a> MediaPayload<'a> {
             let ranges = table.intersecting(requested);
             let first = ranges.clone().next().expect("validated DATA coverage");
             let last = ranges.clone().next_back().expect("validated DATA coverage");
-            // Partitions inside one DATA section have no gaps or overlap.
+            // 单个 DATA 区段内的分区没有间隙也没有重叠。
             let byte_len = last.range().end - first.offset();
             (Coverage::Indexed(ranges), byte_len)
         } else {
@@ -68,6 +67,7 @@ impl<'a> MediaPayload<'a> {
 }
 
 impl DataCheckPlan<'_> {
+    /// 返回索引覆盖范围的最后结束偏移；其他覆盖模式返回 `None`。
     pub(crate) fn covered_end(&self) -> Option<u32> {
         match &self.coverage {
             Coverage::Indexed(ranges) => ranges.clone().next_back().map(|range| range.range().end),
@@ -75,12 +75,12 @@ impl DataCheckPlan<'_> {
         }
     }
 
-    /// Exact DATA bytes scanned by `verify`, excluding already-read metadata.
+    /// `verify` 实际扫描的 DATA 字节数，不包含已读取的元数据。
     pub const fn byte_len(&self) -> u32 {
         self.byte_len
     }
 
-    /// Verifies the planned immutable bytes; constructing this plan is not verification.
+    /// 校验计划指定的不可变字节；构建计划本身不是校验。
     pub fn verify(self) -> Result<(), MediaPayloadError> {
         match self.coverage {
             Coverage::Empty => Ok(()),

@@ -1,3 +1,10 @@
+/// 把块描述列表编码为完整的 MIRX 分块文件字节，并写入头部校验和。
+///
+/// # 参数
+/// - `chunks`: 每个元素为 `(chunk_type, flags, payload)` 的块列表。
+///
+/// # 返回值
+/// 包含 44 字节文件头、块表与全部负载的文件字节。
 pub fn encode_chunks(chunks: &[(u16, u16, &[u8])]) -> Vec<u8> {
     const HEADER_LEN: usize = 44;
     const ENTRY_LEN: usize = 16;
@@ -33,6 +40,13 @@ pub fn encode_chunks(chunks: &[(u16, u16, &[u8])]) -> Vec<u8> {
     bytes
 }
 
+/// 计算字节切片的 CRC32 校验和。
+///
+/// # 参数
+/// - `bytes`: 待计算校验和的数据。
+///
+/// # 返回值
+/// CRC32 结果值。
 pub fn crc32(bytes: &[u8]) -> u32 {
     crc32fast::hash(bytes)
 }

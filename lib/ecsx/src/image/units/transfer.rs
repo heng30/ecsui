@@ -2,14 +2,12 @@ use super::DecodedUnit;
 use crate::image::{RegionMemoryPlan, SampleLayout, SurfaceCopyError, SurfaceMemoryPlan};
 
 impl DecodedUnit<'_> {
-    /// Places selected samples at their original coordinates in a whole surface.
+    /// 将选中的采样放置到整个表面中各自原有的坐标处。
     ///
-    /// The descriptor, capacity and actual target address are checked before
-    /// any write. Other samples, absent planes, padding and the output suffix
-    /// are preserved, including neighbours within the same sub-byte pixel byte.
-    /// The source can be a reusable caller-owned unit buffer. No allocation,
-    /// color conversion or decoding is performed; this does not validate that
-    /// other units have filled the complete surface.
+    /// 在写入任何数据之前会检查描述符、容量与实际目标地址。其他采样、缺失平面、
+    /// 内边距与输出后缀都会保留，包括位于同一亚字节像素字节内的相邻采样。
+    /// 源可以是调用方可复用的单元缓冲区。不执行分配、颜色转换或解码；
+    /// 也不校验其他单元是否已填满整个表面。
     ///
     /// ```
     /// use ecsx::{image::{ColorDescription, SampleLayout, SurfaceDescriptor,
@@ -34,11 +32,11 @@ impl DecodedUnit<'_> {
         self.copy_region_into(output, RegionMemoryPlan::whole(plan))
     }
 
-    /// Places only this unit's intersection with an exact cropped output.
+    /// 仅将本单元与精确裁剪输出相交的部分放置到目标中。
     ///
-    /// Other samples, absent planes, padding and suffix bytes remain unchanged.
-    /// The source descriptor and caller buffer are checked before writing. This
-    /// copies already decoded samples; it does not reduce codec staging or work.
+    /// 其他采样、缺失平面、内边距与后缀字节保持不变。
+    /// 写入前会检查源描述符与调用方缓冲区。这里复制的是已解码采样，
+    /// 不会减少编解码器的暂存或工作量。
     pub fn copy_region_into(
         self,
         output: &mut [u8],
@@ -58,6 +56,22 @@ impl DecodedUnit<'_> {
         Ok(())
     }
 
+    /// 以 alpha 混合方式将已解码单元叠加到目标表面上。
+    ///
+    /// 仅对 `A8`、`RGBA8888` 与 `BGRA8888` 执行逐像素叠加；其他支持源叠加的布局退回 `copy_into` 复制。
+    ///
+    /// # 参数
+    /// - `output`: 调用方提供的目标缓冲区。
+    /// - `plan`: 目标表面的内存布局。
+    ///
+    /// # 返回值
+    /// 成功完成叠加或复制时返回 `Ok(())`。
+    ///
+    /// # 错误
+    /// 布局不支持源叠加、表面不匹配或输出缓冲区校验失败时返回 `SurfaceCopyError`。
+    ///
+    /// # Panic
+    /// 描述符缺少预期的打包平面或行数据时 panic。
     pub(crate) fn source_over_into(
         self,
         output: &mut [u8],
@@ -110,12 +124,28 @@ impl DecodedUnit<'_> {
     }
 }
 
+/// 对单通道 alpha 计算源覆盖目标的混合值。
+///
+/// # 参数
+/// - `source`: 源 alpha 值。
+/// - `target`: 目标 alpha 值，两者范围均为 `0..=255`。
+///
+/// # 返回值
+/// 返回四舍五入后的混合 alpha 值。
 fn alpha_over(source: u8, target: u8) -> u8 {
     let source = u32::from(source);
     let target = u32::from(target);
     ((source * 255 + target * (255 - source) + 127) / 255) as u8
 }
 
+/// 对 RGBA 像素执行源覆盖目标的 alpha 混合，并原地写入目标。
+///
+/// # 参数
+/// - `source`: 源像素的 4 字节 RGBA 切片。
+/// - `target`: 目标像素的可写 4 字节 RGBA 切片。
+///
+/// # Panic
+/// 源或目标切片长度不足 4 字节时索引越界 panic。
 fn rgba_over(source: &[u8], target: &mut [u8]) {
     let source_alpha = u32::from(source[3]);
     let target_alpha = u32::from(target[3]);

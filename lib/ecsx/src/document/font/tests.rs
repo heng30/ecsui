@@ -8,6 +8,7 @@ use crate::image::SampleLayout;
 use crate::{ColorFormat, ImageAsset, PayloadLimits, encode_chunks, types::Fixed};
 use alloc::{borrow::Cow, vec::Vec};
 
+/// 构造一份带两个字形的最小 FONT 夹具，供编码与编辑测试使用。
 fn font() -> Font {
     let map = GlyphMap::cells(2, 2, 2).unwrap();
     let raw = RawGlyphs::builder(map, SampleLayout::A8)
@@ -44,11 +45,20 @@ fn font() -> Font {
     .unwrap()
 }
 
+/// 将指定字体按给定标志编码为单块 FONT 文件字节。
+///
+/// # 参数
+/// - `font`: 待编码的字体。
+/// - `flags`: 写入分块头的分块标志。
+///
+/// # 返回值
+/// 返回包含一个 FONT 分块的编码后文件字节。
 fn file(font: &Font, flags: ChunkFlags) -> Vec<u8> {
     let payload = font.encode().unwrap();
     encode_chunks(&[(ChunkType::FONT.raw(), flags.bits(), payload.as_slice())])
 }
 
+/// 验证拥有的字体经文档推送、重新编码与文件重开后往返一致。
 #[test]
 fn owned_font_round_trips_through_document_and_file() {
     let expected = font();
@@ -68,6 +78,7 @@ fn owned_font_round_trips_through_document_and_file() {
     assert_eq!(reopened.get(id).unwrap().decode_font().unwrap(), expected);
 }
 
+/// 验证文档保留的负载上限同时拦截类型化读取与新文档写入。
 #[test]
 fn retained_limits_gate_typed_reads_and_writes() {
     let expected = font();
@@ -90,6 +101,7 @@ fn retained_limits_gate_typed_reads_and_writes() {
     assert_eq!(authored.chunks().len(), 0);
 }
 
+/// 验证空提交与未提交即丢弃的编辑不会重分配源负载存储。
 #[test]
 fn no_op_and_discarded_edits_preserve_source_storage() {
     let expected = font();
@@ -121,6 +133,7 @@ fn no_op_and_discarded_edits_preserve_source_storage() {
     );
 }
 
+/// 验证成功提交元数据编辑会将负载重写为拥有型规范形式并标记脏状态。
 #[test]
 fn successful_metadata_edit_reauthors_canonical_payload() {
     let expected = font();
@@ -148,6 +161,7 @@ fn successful_metadata_edit_reauthors_canonical_payload() {
     );
 }
 
+/// 验证布局不匹配与分块类型错误会在创建工作值之前返回。
 #[test]
 fn layout_and_type_errors_precede_working_value_creation() {
     let main = [1, 2, 3, 4];
@@ -180,6 +194,7 @@ fn layout_and_type_errors_precede_working_value_creation() {
     ));
 }
 
+/// 验证已有字体负载畸形时拒绝编辑但允许整体替换。
 #[test]
 fn malformed_existing_font_rejects_edit_but_accepts_replacement() {
     let source = encode_chunks(&[(ChunkType::FONT.raw(), 0, b"bad")]);

@@ -1,4 +1,4 @@
-//! Preserve authored paths when a declaration moves into a generated child module.
+//! 当声明被移入生成的子模块时，保留作者书写的路径。
 
 use syn::visit_mut::{self, VisitMut};
 use syn::{Expr, Generics, Ident, Path, Type};
@@ -6,18 +6,21 @@ use syn::{Expr, Generics, Ident, Path, Type};
 pub(crate) struct ChildScope;
 
 impl ChildScope {
+    /// 复制类型并改写其中的相对路径，使其在生成的子模块中仍指向作者原本的目标。
     pub(crate) fn ty(original: &Type) -> Type {
         let mut ty = original.clone();
         Self.visit_type_mut(&mut ty);
         ty
     }
 
+    /// 复制表达式并改写其中的相对路径，使其在生成的子模块中仍指向作者原本的目标。
     pub(crate) fn expression(original: &Expr) -> Expr {
         let mut expression = original.clone();
         Self.visit_expr_mut(&mut expression);
         expression
     }
 
+    /// 复制泛型参数与 `where` 子句并改写相对路径，使其在生成的子模块中仍然有效。
     pub(crate) fn generics(original: &Generics) -> Generics {
         let mut generics = original.clone();
         Self.visit_generics_mut(&mut generics);
@@ -26,6 +29,7 @@ impl ChildScope {
 }
 
 impl VisitMut for ChildScope {
+    /// 访问类型路径，并在路径段数因相对路径改写而变化时同步修正 `qself` 的位置索引。
     fn visit_type_path_mut(&mut self, ty: &mut syn::TypePath) {
         let segments = ty.path.segments.len();
         visit_mut::visit_type_path_mut(self, ty);
@@ -36,6 +40,7 @@ impl VisitMut for ChildScope {
         }
     }
 
+    /// 访问表达式路径，并在路径段数因相对路径改写而变化时同步修正 `qself` 的位置索引。
     fn visit_expr_path_mut(&mut self, expression: &mut syn::ExprPath) {
         let segments = expression.path.segments.len();
         visit_mut::visit_expr_path_mut(self, expression);
@@ -46,6 +51,7 @@ impl VisitMut for ChildScope {
         }
     }
 
+    /// 改写相对路径前缀：`self::` 改为 `super::`，`super::` 前再补一层 `super::`；带前导冒号的绝对路径保持不变。
     fn visit_path_mut(&mut self, path: &mut Path) {
         visit_mut::visit_path_mut(self, path);
         if path.leading_colon.is_some() {
@@ -68,6 +74,7 @@ mod tests {
     use super::*;
     use quote::ToTokens;
 
+    /// 断言类型中的 `self::`、`super::` 相对路径与常量投影改写正确，且原始类型未被修改。
     #[test]
     fn relative_types_and_constants_keep_their_authored_scope() {
         let ty: Type = syn::parse_quote! {
@@ -93,6 +100,7 @@ mod tests {
         assert!(ty.into_token_stream().to_string().contains("self :: Node"));
     }
 
+    /// 断言表达式、路径与泛型约束改写后作用域正确，且原值保持不变。
     #[test]
     fn expressions_paths_and_generic_bounds_move_without_mutating_the_original() {
         let expression: Expr =

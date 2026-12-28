@@ -5,6 +5,7 @@ use crate::{
     media::{DataIntegrity, IntegrityError, MediaPayloadError},
 };
 
+/// 验证索引式完整性记录只覆盖本地 DATA 区间、不生成整体尾部校验，并能精确发现单个单元的篡改。
 #[test]
 fn indexed_authoring_has_exact_local_coverage_and_no_whole_data_trailer() {
     let surface = SurfaceDescriptor::new(4, 1, SampleLayout::A8, ColorDescription::NONE).unwrap();
@@ -62,6 +63,7 @@ fn indexed_authoring_has_exact_local_coverage_and_no_whole_data_trailer() {
     );
 }
 
+/// 验证带分区间隔填充的索引区间与工作预算边界和线格式准入规则一致，且预检按先视图后资源的合计上限执行。
 #[test]
 fn partitioned_padding_and_work_bounds_match_wire_admission() {
     let surface = SurfaceDescriptor::new(4, 1, SampleLayout::A8, ColorDescription::NONE).unwrap();
@@ -103,6 +105,7 @@ fn partitioned_padding_and_work_bounds_match_wire_admission() {
     }
 }
 
+/// 验证非法分区形状与提前触发的尺寸上限错误在预检前就失败，并且不会写入任何输出字节。
 #[test]
 fn invalid_partition_shapes_and_early_size_limits_cannot_touch_output() {
     let surface = SurfaceDescriptor::new(4, 1, SampleLayout::A8, ColorDescription::NONE).unwrap();

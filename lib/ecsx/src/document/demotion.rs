@@ -26,16 +26,15 @@ struct DemotionPlan {
 }
 
 impl Document<'_> {
-    /// Converts one losslessly representable CHUNK IMAGE to FLAT layout.
+    /// 将一个可无损表示的 CHUNK IMAGE 转换为 FLAT 布局。
     ///
-    /// A current FLAT document is an exact no-op and returns `false`. A CHUNK
-    /// document must contain exactly one unflagged, uncompressed IMAGE and that
-    /// node must be primary. The IMAGE envelope and plane sizes are validated
-    /// before state changes. Existing source-backed, borrowed, and owned
-    /// storage remains in place; no image plane is copied.
+    /// 当前已是 FLAT 的文档是精确空操作并返回 `false`。CHUNK 文档必须
+    /// 恰好包含一个无标志、未压缩的 IMAGE，且该节点必须是主分块。
+    /// 状态变更前会校验 IMAGE 封装与平面大小。已有的源支撑、借用与拥有
+    /// 存储保持原位；不会复制任何图像平面。
     ///
-    /// A successful conversion invalidates the removed CHUNK identity. The
-    /// session counter is retained, so a later promotion assigns a fresh ID.
+    /// 转换成功会使被移除的 CHUNK 身份失效。会话计数器保留，
+    /// 因此后续提升会分配全新的 ID。
     pub fn demote_to_flat(&mut self) -> Result<bool, EditError> {
         self.ensure_mutable()?;
         match &self.state {
@@ -88,6 +87,15 @@ impl Document<'_> {
     }
 }
 
+/// 从 CHUNK 集合中挑选唯一可降级为 FLAT 的 IMAGE 节点并解析其平面信息。
+///
+/// # 参数
+/// - `document`: 所属文档，用于解析节点负载。
+/// - `chunks`: 待检查的 CHUNK 集合。
+///
+/// # 错误
+/// 节点数量不为 1、类型/标志/主分块/可重定位条件不符、负载无法解析或
+/// 尺寸溢出时返回 `EditError::NotRepresentableAsFlat`。
 pub(super) fn flat_candidate<'document>(
     document: &'document Document<'_>,
     chunks: &'document ChunkSet<'_>,
@@ -121,6 +129,14 @@ pub(super) fn flat_candidate<'document>(
     Ok(FlatCandidate { image, storage })
 }
 
+/// 把连续负载中的主平面与可选扩展平面转换为相对负载起点的源范围。
+///
+/// # 参数
+/// - `payload`: 连续负载字节切片。
+/// - `image`: 已解析的图像平面信息。
+///
+/// # 错误
+/// 平面地址不相对于负载起点或范围越界时返回 `EditError::NotRepresentableAsFlat`。
 fn contiguous_plane_ranges(
     payload: &[u8],
     image: ResolvedImagePlanes<'_>,

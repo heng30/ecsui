@@ -6,6 +6,10 @@ use crate::{
 };
 use alloc::{vec, vec::Vec};
 
+/// 按区段列表构造完整媒体负载字节：写入头部、区段表与区段体，并刷新 CRC。
+///
+/// # 参数
+/// - `sections`: 区段类型与区段体字节的列表，所有区段均标记为必需
 fn payload(sections: &[(u16, &[u8])]) -> Vec<u8> {
     let mut offset = MEDIA_HEADER_LEN + MEDIA_SECTION_LEN * sections.len();
     let mut bytes =
@@ -38,6 +42,7 @@ struct Fixture {
 }
 
 impl Fixture {
+    /// 构造一套合法的字体元数据区段夹具（两个字形、两个映射）。
     fn new() -> Self {
         let face = FontFace::new(
             1_000,
@@ -99,6 +104,7 @@ impl Fixture {
         }
     }
 
+    /// 返回乱序排列的六个必需元数据区段，用于验证打开时不依赖区段顺序。
     fn sections(&self) -> [(u16, &[u8]); 6] {
         [
             (MediaSectionKind::RASTER_METRICS.raw(), &self.raster_metrics),
@@ -114,10 +120,12 @@ impl Fixture {
     }
 }
 
+/// 返回一份测试用整形数据字节。
 fn shaping() -> Vec<u8> {
     super::super::shaping::test_sfnt()
 }
 
+/// 断言元数据能合并无序区段，并正确解析标识与位置信息。
 #[test]
 fn metadata_joins_order_independent_identity_and_placement() {
     let fixture = Fixture::new();
@@ -138,6 +146,7 @@ fn metadata_joins_order_independent_identity_and_placement() {
     assert!(metadata.shaping_data().is_none());
 }
 
+/// 断言元数据要求恰好存在一种前进量源（直接前进量表或整形数据）。
 #[test]
 fn metadata_requires_exactly_one_advance_source() {
     let fixture = Fixture::new();
@@ -173,6 +182,7 @@ fn metadata_requires_exactly_one_advance_source() {
     ));
 }
 
+/// 断言元数据在两个方向上拒绝映射与整形数据不一致。
 #[test]
 fn metadata_rejects_cmap_disagreement_in_both_directions() {
     let shaping = shaping();
@@ -210,6 +220,7 @@ fn metadata_rejects_cmap_disagreement_in_both_directions() {
     ));
 }
 
+/// 断言元数据校验稀疏字形 ID 表及其数量一致性。
 #[test]
 fn metadata_validates_sparse_identity_and_all_cardinalities() {
     let fixture = Fixture::new();
@@ -240,6 +251,7 @@ fn metadata_validates_sparse_identity_and_all_cardinalities() {
     ));
 }
 
+/// 断言元数据拒绝指向无栅格字形的映射，并强制映射条目上限。
 #[test]
 fn metadata_rejects_cmap_targets_without_rasters_and_limit_aliasing() {
     let mut fixture = Fixture::new();

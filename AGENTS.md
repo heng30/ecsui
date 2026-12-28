@@ -69,8 +69,8 @@ import 它；反向依赖只有定点数类型需要，别扩大。
 - **`clippy` 用 `#[allow]`**（81 处 `too_many_arguments`，0 处 `expect`）；只有需要人读理由的
   平台条件用 `#[cfg_attr(…, expect(clippy::x, reason = "…"))]`。
 - **禁用代码用 `#[cfg(any())]` 原地保留**（29 处），不要改成注释块。
-- **文档注释语言跟随所在文件**：`src/` 绝大多数是英文，`src/lib.rs`、`src/ui/element.rs`、
-  `ui/scope.rs` 是中文。改哪段就用哪种语言，不要整文件翻译。
+- **注释语言统一中文**：`lib/` 四个子 crate 的注释与文档注释已全部中文化，`src/` 后续改动
+  与新写代码一律用中文注释，不再按文件切换语言。
 - **`assets/` 是内嵌资源的唯一真源**，改 `.mirx` 等于改二进制；`tests/fixtures/*.mirx` 是测试
   夹具，两者不要混用。
 - **版本号唯一真源 = 根 `Cargo.toml` 的 `[workspace.package] version`**。注意 `src/lib.rs`

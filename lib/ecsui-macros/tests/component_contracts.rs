@@ -1,3 +1,4 @@
+/// 验证 `#[component]` 的模型角色、条件字段通过编译，而参数、元组、枚举模型、投影、可选 `&mut` 与不支持角色被拒绝。
 #[test]
 fn component_contracts() {
     let cases = trybuild::TestCases::new();
@@ -11,6 +12,7 @@ fn component_contracts() {
     cases.compile_fail("tests/ui/component_unsupported_roles.rs");
 }
 
+/// 验证组件输出依赖通过编译，而非法输出源、输出种类、字段历史与条件元组被拒绝。
 #[test]
 fn component_output_contracts() {
     let cases = trybuild::TestCases::new();

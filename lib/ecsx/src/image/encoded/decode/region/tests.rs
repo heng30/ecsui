@@ -11,6 +11,7 @@ use crate::{
 #[repr(align(64))]
 struct Buffer([u8; 512]);
 
+/// 验证子字节区域能限制暂存大小，且共享校验和分区只校验一次。
 #[test]
 fn exact_sub_byte_regions_bound_staging_and_deduplicate_checksum_partitions() {
     let surface = SurfaceDescriptor::new(9, 2, SampleLayout::A1, ColorDescription::NONE).unwrap();
@@ -91,6 +92,7 @@ fn exact_sub_byte_regions_bound_staging_and_deduplicate_checksum_partitions() {
     }
 }
 
+/// 验证平面 YUV 区域查询会投影色度，并保留奇数外边界。
 #[test]
 fn planar_yuv_queries_project_chroma_and_preserve_odd_outer_edges() {
     let surface = SurfaceDescriptor::new(
@@ -160,6 +162,7 @@ fn planar_yuv_queries_project_chroma_and_preserve_odd_outer_edges() {
     );
 }
 
+/// 验证未选中的编码器语法不会被解码，但声明的校验和扩展仍被要求执行。
 #[test]
 fn unselected_syntax_is_not_decoded_but_declared_checksum_expansion_remains_required() {
     let surface = SurfaceDescriptor::new(4, 1, SampleLayout::A8, ColorDescription::NONE).unwrap();

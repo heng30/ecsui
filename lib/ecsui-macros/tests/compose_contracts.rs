@@ -1,3 +1,4 @@
+/// 验证 `#[compose]` 契约对非法属性参数、模型角色、模型模式、投影、原始模型调用与不支持角色均报错。
 #[test]
 fn compose_role_contracts() {
     let cases = trybuild::TestCases::new();

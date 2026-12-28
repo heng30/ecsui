@@ -8,46 +8,53 @@ use crate::palette::Palette;
 use crate::scene::Scene;
 use crate::{ChunkFlags, ChunkId, ChunkType};
 
-/// Mutable handle to one chunk in an editable document.
+/// 可编辑文档中单个分块的可变句柄。
 ///
-/// The handle keeps the chunk identity resolved while holding an exclusive
-/// document borrow, so descriptor and payload edits cannot invalidate its
-/// position through a concurrent collection change.
+/// 句柄在持有独占文档借用期间保持分块身份解析结果，
+/// 因此描述符与负载编辑不会因并发的集合变更而使位置失效。
 pub struct DocumentChunkMut<'document, 'source> {
     document: &'document mut Document<'source>,
     index: usize,
 }
 
 impl<'document, 'source> DocumentChunkMut<'document, 'source> {
+    /// 创建指向文档指定分块下标的可变句柄。
+    ///
+    /// # 参数
+    /// - `document`: 被借用的文档。
+    /// - `index`: 分块在集合中的下标。
     pub(super) fn new(document: &'document mut Document<'source>, index: usize) -> Self {
         Self { document, index }
     }
 
+    /// 返回句柄所指向分块的 ID。
     pub fn id(&self) -> ChunkId {
         self.node().id
     }
 
+    /// 返回分块类型。
     pub fn chunk_type(&self) -> ChunkType {
         self.node().chunk_type
     }
 
+    /// 返回分块标志。
     pub fn flags(&self) -> ChunkFlags {
         self.node().flags
     }
 
-    /// Changes the chunk flags after validating its existing encoded payload.
+    /// 验证分块现有编码负载后修改分块标志。
     pub fn set_flags(&mut self, flags: ChunkFlags) -> Result<(), EditError> {
         self.document
             .set_flags_at(self.index, flags, RawChunkPolicy::infer())
     }
 
-    /// Replaces type, flags, payload, and rewrite policy atomically.
+    /// 原子地替换类型、标志、负载与重写策略。
     pub fn replace_extension(&mut self, extension: Extension<'source>) -> Result<(), EditError> {
         self.document
             .replace_extension_at(self.index, extension.into_raw())
     }
 
-    /// Replaces this chunk with a checked IMAGE payload.
+    /// 用已校验的 IMAGE 负载替换当前分块。
     pub fn replace_image(
         &mut self,
         image: &(impl crate::image::ImageSource + ?Sized),
@@ -56,8 +63,8 @@ impl<'document, 'source> DocumentChunkMut<'document, 'source> {
         self.document.replace_image(id, image)
     }
 
-    /// Replaces IMAGE storage with already encoded samples after bounded preflight.
-    /// Exact canonical bytes are a no-op; changes own one final payload.
+    /// 在有界预检后用已编码样本替换 IMAGE 存储。
+    /// 若与规范字节完全一致则视为空操作；有变化时只持有一份最终负载。
     pub fn replace_encoded_image(
         &mut self,
         image: &crate::image::EncodedImageAsset<'_>,
@@ -66,13 +73,13 @@ impl<'document, 'source> DocumentChunkMut<'document, 'source> {
         self.document.replace_encoded_image(id, image)
     }
 
-    /// Replaces this chunk with a checked FONT payload.
+    /// 用已校验的 FONT 负载替换当前分块。
     pub fn replace_font(&mut self, font: &Font) -> Result<(), EditError> {
         let id = self.id();
         self.document.replace_font(id, font)
     }
 
-    /// Opens an owned FONT working value for explicit commit.
+    /// 打开一个拥有所有权的 FONT 工作值，供显式提交。
     pub fn edit_font(self) -> Result<ChunkEdit<'document, 'source, Font>, EditError> {
         let id = self.id();
         let value = self.document.begin_font_edit(id)?;
@@ -84,13 +91,13 @@ impl<'document, 'source> DocumentChunkMut<'document, 'source> {
         ))
     }
 
-    /// Replaces this chunk with a checked VECTOR payload.
+    /// 用已校验的 VECTOR 负载替换当前分块。
     pub fn replace_vector(&mut self, scene: &Scene) -> Result<(), EditError> {
         let id = self.id();
         self.document.replace_vector(id, scene)
     }
 
-    /// Opens an owned VECTOR working value for explicit commit.
+    /// 打开一个拥有所有权的 VECTOR 工作值，供显式提交。
     pub fn edit_vector(self) -> Result<ChunkEdit<'document, 'source, Scene>, EditError> {
         let id = self.id();
         let value = self.document.begin_vector_edit(id)?;
@@ -102,13 +109,13 @@ impl<'document, 'source> DocumentChunkMut<'document, 'source> {
         ))
     }
 
-    /// Replaces this chunk with a checked META payload.
+    /// 用已校验的 META 负载替换当前分块。
     pub fn replace_meta(&mut self, meta: &Meta) -> Result<(), EditError> {
         let id = self.id();
         self.document.replace_meta(id, meta)
     }
 
-    /// Opens an owned META working value for explicit commit.
+    /// 打开一个拥有所有权的 META 工作值，供显式提交。
     pub fn edit_meta(self) -> Result<ChunkEdit<'document, 'source, Meta>, EditError> {
         let id = self.id();
         let value = self.document.begin_meta_edit(id)?;
@@ -120,13 +127,13 @@ impl<'document, 'source> DocumentChunkMut<'document, 'source> {
         ))
     }
 
-    /// Replaces this chunk with a checked PALETTE payload.
+    /// 用已校验的 PALETTE 负载替换当前分块。
     pub fn replace_palette(&mut self, palette: &Palette) -> Result<(), EditError> {
         let id = self.id();
         self.document.replace_palette(id, palette)
     }
 
-    /// Opens an owned PALETTE working value for explicit commit.
+    /// 打开一个拥有所有权的 PALETTE 工作值，供显式提交。
     pub fn edit_palette(self) -> Result<ChunkEdit<'document, 'source, Palette>, EditError> {
         let id = self.id();
         let value = self.document.begin_palette_edit(id)?;
@@ -138,12 +145,16 @@ impl<'document, 'source> DocumentChunkMut<'document, 'source> {
         ))
     }
 
-    /// Replaces this chunk with a checked FRAMES payload.
+    /// 用已校验的 FRAMES 负载替换当前分块。
     pub fn replace_frames(&mut self, frames: EncodedFrames) -> Result<(), EditError> {
         let id = self.id();
         self.document.replace_frames(id, frames)
     }
 
+    /// 返回句柄当前下标对应的分块节点。
+    ///
+    /// # Panic
+    /// 仅对 CHUNK 文档调用；其他文档类型会 panic。
     fn node(&self) -> &ChunkNode<'source> {
         let DocumentState::Chunk(chunks) = &self.document.state else {
             unreachable!("mutable chunk handles are only created for CHUNK documents");
@@ -157,6 +168,7 @@ mod tests {
     use super::*;
     use crate::meta::{MetaEntry, MetaValueRef};
 
+    /// 验证类型化替换与显式编辑的作用域限定在当前句柄内。
     #[test]
     fn typed_replacement_and_explicit_edits_stay_scoped_to_the_handle() {
         let mut original = Meta::new();

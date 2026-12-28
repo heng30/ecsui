@@ -1,4 +1,4 @@
-//! Shared validated value types.
+//! 共享的已校验值类型。
 
 pub mod color;
 pub mod fixed;

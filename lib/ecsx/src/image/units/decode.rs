@@ -23,13 +23,12 @@ mod raw_tests;
 #[cfg(test)]
 mod tests;
 
-/// Validated scalar execution into independent, caller-owned unit storage.
+/// 校验后的标量执行计划，输出到独立的、调用方拥有的单元存储。
 ///
-/// PIXEL supports RGB888/RGBA8888; RAW/RLE/LZ4 and frequency profiles cover
-/// selected tight plane rows. The group reference mode determines how decoded
-/// samples compose into a frame; it does not change these replacement codecs.
-/// Other coding profiles are rejected during planning. Media integrity is a
-/// separate gate, such as `ImageGroups::validate_unit`.
+/// PIXEL 支持 RGB888/RGBA8888；RAW/RLE/LZ4 与 frequency profile 覆盖选中的紧凑平面行。
+/// 组参考模式决定解码样本如何合成到帧中；它不改变这些替换型编解码器。
+/// 其他编码 profile 会在规划阶段被拒绝。媒体完整性是另一道独立的闸门，
+/// 例如 `ImageGroups::validate_unit`。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct UnitDecodePlan<'a> {
     memory: UnitMemoryPlan,
@@ -57,10 +56,31 @@ pub(crate) enum ScalarProfile {
 }
 
 impl ScalarProfile {
+    /// 根据单元记录的编码信息与表面采样布局构造标量 profile。
+    ///
+    /// # 参数
+    /// - `unit`: 待解码单元引用。
+    ///
+    /// # 返回值
+    /// 成功时返回对应 `ScalarProfile`。
+    ///
+    /// # 错误
+    /// 编码不受支持、修订不符或参数不合法时返回 `UnitDecodeError`。
     pub(crate) fn for_unit(unit: DecodeUnitRef<'_>) -> Result<Self, UnitDecodeError> {
         Self::new(unit.coding, unit.surface.sample_layout())
     }
 
+    /// 按编码标识与采样布局解析标量 profile。
+    ///
+    /// # 参数
+    /// - `coding`: 编码记录。
+    /// - `layout`: 表面采样布局。
+    ///
+    /// # 返回值
+    /// 成功时返回对应的 `ScalarProfile`。
+    ///
+    /// # 错误
+    /// 编码标识不受支持、修订不符、参数非法或 profile 解析失败时返回 `UnitDecodeError`。
     pub(crate) fn new(
         coding: CodingRecord<'_>,
         layout: SampleLayout,
@@ -99,6 +119,17 @@ impl ScalarProfile {
         }
     }
 
+    /// 为给定输入数据与内存规划构建完整的解码计划。
+    ///
+    /// # 参数
+    /// - `data`: 编码后的输入字节。
+    /// - `memory`: 输出内存规划。
+    ///
+    /// # 返回值
+    /// 成功时返回 `UnitDecodePlan`。
+    ///
+    /// # 错误
+    /// 长度不符、几何溢出或 profile 规划失败时返回 `UnitDecodeError`。
     pub(crate) fn plan(
         self,
         data: &[u8],
@@ -145,6 +176,16 @@ impl ScalarProfile {
         Ok(UnitDecodePlan { memory, decoder })
     }
 
+    /// 估算解码该单元所需的额外工作量。
+    ///
+    /// # 参数
+    /// - `memory`: 输出内存规划。
+    ///
+    /// # 返回值
+    /// 非 frequency profile 返回 `0`；frequency profile 返回系数总数乘以 16。
+    ///
+    /// # 错误
+    /// frequency 几何或系数计数溢出时返回 `UnitDecodeError::Frequency`。
     pub(crate) fn extra_work(self, memory: UnitMemoryPlan) -> Result<u64, UnitDecodeError> {
         let Self::Frequency(_) = self else {
             return Ok(0);
@@ -173,11 +214,10 @@ impl ScalarProfile {
 }
 
 impl<'a> DecodeUnitRef<'a> {
-    /// Validates profile syntax and plans a complete scalar-decoded unit.
+    /// 校验 profile 语法并规划一个完整的标量解码单元。
     ///
-    /// Logical output size comes from checked local plane geometry. Stored bytes
-    /// are read bytewise without hardware input-alignment requirements; the
-    /// stored alignment promise remains separately inspectable on this unit.
+    /// 逻辑输出尺寸来自经检查的局部平面几何。存储字节按字节读取，不要求硬件输入对齐；
+    /// 存储中声明的对齐承诺仍可在此单元上单独检查。
     pub fn decode_plan(
         self,
         requirements: SurfaceRequirements,
@@ -196,15 +236,15 @@ impl<'a> DecodeUnitRef<'a> {
 }
 
 impl UnitDecodePlan<'_> {
+    /// 返回该计划的内存规划。
     pub const fn memory_plan(self) -> UnitMemoryPlan {
         self.memory
     }
 
-    /// Decodes directly into planned rows, without a tight staging buffer.
+    /// 直接解码到规划好的行中，不使用紧凑暂存缓冲区。
     ///
-    /// Actual address and capacity are checked before any write. Allocation
-    /// padding is zeroed; the suffix is unchanged. The result borrows only the
-    /// output, so it can outlive the encoded input and this plan.
+    /// 写入前会校验实际地址与容量。分配填充会被清零，末尾多余部分保持不变。
+    /// 结果只借用输出缓冲区，因此可以比编码输入和本计划存活更久。
     pub fn decode_into(self, output: &mut [u8]) -> Result<DecodedUnit<'_>, UnitDecodeError> {
         if let Decoder::FrameDelta(_) = self.decoder {
             return Err(UnitDecodeError::ReferenceRequired(CodingId::FRAME_DELTA));
@@ -253,11 +293,10 @@ impl UnitDecodePlan<'_> {
         })
     }
 
-    /// Reconstructs a previous-frame residual from a validated surface.
+    /// 从已校验表面重建上一帧残差。
     ///
-    /// The reference region is copied into the tight workspace prefix, the
-    /// residual is applied in place, and physical row padding is expanded only
-    /// after both reference and output buffers pass validation.
+    /// 参考区域会先复制到紧凑工作区前缀，残差原地应用，
+    /// 只有参考缓冲与输出缓冲都通过校验后才会展开物理行填充。
     pub fn decode_from<'output>(
         self,
         reference: SurfaceView<'_>,
@@ -282,6 +321,7 @@ impl UnitDecodePlan<'_> {
         })
     }
 
+    /// 返回该计划所用解码器对应的编码标识。
     fn coding_id(self) -> CodingId {
         match self.decoder {
             Decoder::Raw(_) => CodingId::RAW,
@@ -294,7 +334,7 @@ impl UnitDecodePlan<'_> {
     }
 }
 
-/// Borrowed decoded unit planes, independent of encoded source lifetimes.
+/// 借用的已解码单元平面，与编码源的生命周期无关。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DecodedUnit<'a> {
     memory: UnitMemoryPlan,
@@ -309,6 +349,18 @@ struct FrequencyUnitDecodePlan<'a> {
 }
 
 impl<'a> FrequencyUnitDecodePlan<'a> {
+    /// 校验整个输入流与各平面 frequency 前缀，构造平面级解码计划。
+    ///
+    /// # 参数
+    /// - `codec`: frequency 参数。
+    /// - `input`: 编码输入流。
+    /// - `memory`: 输出内存规划。
+    ///
+    /// # 返回值
+    /// 成功时返回 `FrequencyUnitDecodePlan`。
+    ///
+    /// # 错误
+    /// 平面几何不受支持或输入含尾随数据时返回 `FrequencyError`。
     fn new(
         codec: Frequency,
         input: &'a [u8],
@@ -337,6 +389,13 @@ impl<'a> FrequencyUnitDecodePlan<'a> {
         })
     }
 
+    /// 将各平面 frequency 数据依次解码到紧凑输出缓冲区。
+    ///
+    /// # 参数
+    /// - `output`: 长度为 `memory.sample_byte_len()` 的紧凑输出缓冲区。
+    ///
+    /// # 错误
+    /// 解析或解码任一平面失败时返回 `FrequencyError`。
     fn decode_tight_into(self, output: &mut [u8]) -> Result<(), FrequencyError> {
         debug_assert_eq!(output.len(), self.memory.sample_byte_len());
         let mut input = self.input;
@@ -360,11 +419,12 @@ impl<'a> FrequencyUnitDecodePlan<'a> {
     }
 }
 impl<'a> DecodedUnit<'a> {
+    /// 返回该解码单元的内存规划。
     pub const fn memory_plan(self) -> UnitMemoryPlan {
         self.memory
     }
 
-    /// Looks up an original surface plane index, retaining its local geometry.
+    /// 按原始表面平面索引查找平面，并保留其局部几何。
     pub fn plane(self, index: u8) -> Option<SurfacePlane<'a>> {
         let plane = self.memory.plane(index)?;
         Some(SurfacePlane {
@@ -377,6 +437,7 @@ impl<'a> DecodedUnit<'a> {
         })
     }
 
+    /// 返回按平面索引顺序遍历已解码平面的双向迭代器。
     pub fn planes(
         self,
     ) -> impl DoubleEndedIterator<Item = SurfacePlane<'a>> + ExactSizeIterator + core::iter::FusedIterator
@@ -387,7 +448,7 @@ impl<'a> DecodedUnit<'a> {
     }
 }
 
-/// Unsupported unit execution or invalid syntax, memory requirements, or output.
+/// 不支持的单元执行，或非法的语法、内存要求或输出。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum UnitDecodeError {
@@ -397,7 +458,7 @@ pub enum UnitDecodeError {
         revision: u16,
     },
     UnexpectedParameters(CodingId),
-    /// Tight selected-plane sample bytes differ from the stored RAW unit length.
+    /// 选中平面的紧凑样本字节数与存储的 RAW 单元长度不一致。
     SampleLengthMismatch {
         expected: usize,
         actual: usize,

@@ -1,12 +1,28 @@
 use super::*;
 use alloc::{vec, vec::Vec};
 
+/// 生成与给定几何尺寸一致的确定性测试样本。
+///
+/// # 参数
+/// - `geometry`: 用于确定解码长度的平面几何。
+///
+/// # 返回值
+/// 返回长度等于 `decoded_len()`、按索引公式填充的样本字节。
 fn samples(geometry: FrequencyGeometry) -> Vec<u8> {
     (0..geometry.decoded_len().unwrap())
         .map(|index| ((index * 73 + index / 7 * 19 + 11) & 0xff) as u8)
         .collect()
 }
 
+/// 将样本编码为字节，并断言长度满足上界且不覆写末尾哨兵字节。
+///
+/// # 参数
+/// - `codec`: 待测试的频率编解码配置。
+/// - `geometry`: 编码平面的几何信息。
+/// - `samples`: 待编码的样本切片。
+///
+/// # 返回值
+/// 返回截断后的精确编码字节。
 fn encoded(codec: Frequency, geometry: FrequencyGeometry, samples: &[u8]) -> Vec<u8> {
     let needed = codec.encoded_len(geometry, samples).unwrap();
     assert!(needed <= codec.encoded_bound(geometry).unwrap());
@@ -18,6 +34,7 @@ fn encoded(codec: Frequency, geometry: FrequencyGeometry, samples: &[u8]) -> Vec
     bytes
 }
 
+/// 验证编码记录能保留无损策略与显式质量参数，并拒绝非法配置。
 #[test]
 fn records_keep_loss_policy_and_quality_explicit() {
     let mut params = [0xa5];
@@ -54,6 +71,7 @@ fn records_keep_loss_policy_and_quality_explicit() {
     }
 }
 
+/// 验证可逆配置能往返所有受支持的布局与奇数平面边界情况。
 #[test]
 fn reversible_profile_roundtrips_every_admitted_layout_and_odd_edge() {
     let cases = [
@@ -87,6 +105,7 @@ fn reversible_profile_roundtrips_every_admitted_layout_and_odd_edge() {
     }
 }
 
+/// 验证空平面只编码为空流，且拒绝任何尾随字节。
 #[test]
 fn empty_planes_have_one_canonical_empty_stream() {
     for (width, height) in [(0, 0), (0, 5), (7, 0)] {
@@ -103,6 +122,7 @@ fn empty_planes_have_one_canonical_empty_stream() {
     }
 }
 
+/// 验证量化仅对颜色通道产生有界误差，同时 alpha 与索引保持精确。
 #[test]
 fn quantized_color_is_bounded_while_alpha_and_indexes_remain_exact() {
     let geometry = FrequencyGeometry::for_plane(SampleLayout::RGBA8888, 0, 17, 10).unwrap();
@@ -138,6 +158,7 @@ fn quantized_color_is_bounded_while_alpha_and_indexes_remain_exact() {
     assert_eq!(output, source);
 }
 
+/// 验证量化编码具有确定性，且质量 100 仍不是无损的。
 #[test]
 fn quantized_profile_is_deterministic_and_quality_100_is_not_lossless() {
     let geometry = FrequencyGeometry::for_plane(SampleLayout::L8, 0, 9, 9).unwrap();
@@ -155,6 +176,7 @@ fn quantized_profile_is_deterministic_and_quality_100_is_not_lossless() {
     assert_ne!(output, source);
 }
 
+/// 验证量化模式下的边缘复制可保持常量表面不变。
 #[test]
 fn quantized_edge_extension_preserves_constant_surfaces() {
     let geometry = FrequencyGeometry::for_plane(SampleLayout::RGBA8888, 0, 13, 9).unwrap();
@@ -169,6 +191,7 @@ fn quantized_edge_extension_preserves_constant_surfaces() {
     }
 }
 
+/// 验证语法校验会拒绝截断、溢出与非规范取值。
 #[test]
 fn syntax_validation_rejects_truncation_overflow_and_noncanonical_values() {
     let geometry = FrequencyGeometry::for_plane(SampleLayout::A8, 0, 1, 1).unwrap();
@@ -208,6 +231,7 @@ fn syntax_validation_rejects_truncation_overflow_and_noncanonical_values() {
     );
 }
 
+/// 验证尺寸与布局错误是原子的，失败时不修改输出。
 #[test]
 fn sizing_and_layout_errors_are_atomic() {
     for (layout, plane) in [
@@ -251,6 +275,7 @@ fn sizing_and_layout_errors_are_atomic() {
     assert!(decoded.iter().all(|byte| *byte == 0xa5));
 }
 
+/// 验证提升变换与有符号映射在数值边界上可精确往返。
 #[test]
 fn lifting_and_signed_mapping_are_exact_at_numeric_edges() {
     for a in [-4096, -255, -1, 0, 1, 255, 4096] {

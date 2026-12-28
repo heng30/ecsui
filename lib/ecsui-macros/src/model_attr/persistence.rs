@@ -15,6 +15,16 @@ pub(super) struct Options {
 mod tests;
 
 impl Options {
+    /// 解析 `persistence` 属性参数。
+    ///
+    /// # 参数
+    /// - `meta`: `persistence` 属性元数据
+    ///
+    /// # 返回值
+    /// 解析成功时返回包含可选键名的 `Options`
+    ///
+    /// # 错误
+    /// 参数形式非法、`key` 重复或不是非空字符串字面量时返回错误
     pub fn parse(meta: Meta) -> syn::Result<Self> {
         let mut options = Self { key: None };
         match meta {
@@ -73,6 +83,19 @@ pub(super) struct Field {
     attrs: Vec<Attribute>,
 }
 
+/// 收集被 `#[persist]` 标注的结构体字段。
+///
+/// 若未启用持久化选项却出现 `#[persist]` 则报错，并移除该属性。
+///
+/// # 参数
+/// - `item`: 结构体定义，匹配的属性会被原地移除
+/// - `enabled`: 是否声明了 `#[model(persistence)]`
+///
+/// # 返回值
+/// 按存储名排序的持久化字段列表
+///
+/// # 错误
+/// 未启用持久化、重复标注、属性带参数或字段没有名称时返回错误
 pub(super) fn take_fields(item: &mut ItemStruct, enabled: bool) -> syn::Result<Vec<Field>> {
     let mut fields = Vec::new();
     for field in &mut item.fields {
@@ -120,6 +143,16 @@ pub(super) fn take_fields(item: &mut ItemStruct, enabled: bool) -> syn::Result<V
     Ok(fields)
 }
 
+/// 生成 `PersistModel` 与 `PersistValue` 的实现及持久化准备结构体。
+///
+/// # 参数
+/// - `item`: 结构体定义
+/// - `generics`: 结构体泛型声明
+/// - `fields`: 持久化字段列表
+/// - `options`: 持久化选项
+///
+/// # 返回值
+/// 持久化相关实现与结构体定义的词法流
 pub(super) fn expand(
     item: &ItemStruct,
     generics: &Generics,

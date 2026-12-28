@@ -2,7 +2,9 @@ use core::{iter::FusedIterator, slice::ChunksExact};
 
 use crate::wire::{read_u16_le, read_u32_le};
 
+/// `CMAP_INDEX` 区段中每条字符到字形映射记录的字节长度。
 pub(in crate::font) const CMAP_INDEX_RECORD_LEN: usize = 6;
+/// `GLYPH_IDS` 区段中每条字形 ID 记录的字节长度。
 pub(in crate::font) const GLYPH_ID_RECORD_LEN: usize = 2;
 
 #[repr(transparent)]
@@ -10,12 +12,15 @@ pub(in crate::font) const GLYPH_ID_RECORD_LEN: usize = 2;
 pub struct GlyphId(u16);
 
 impl GlyphId {
+    /// 缺省字形（`.notdef`）的字形 ID，取值恒为 0。
     pub const NOTDEF: Self = Self(0);
 
+    /// 将原始 `u16` 包装为字形 ID。
     pub const fn new(value: u16) -> Self {
         Self(value)
     }
 
+    /// 返回底层的 `u16` 字形 ID 值。
     pub const fn get(self) -> u16 {
         self.0
     }
@@ -28,18 +33,22 @@ pub struct CmapEntry {
 }
 
 impl CmapEntry {
+    /// 用 Unicode 标量值与字形 ID 构造映射条目。
     pub const fn new(scalar: char, glyph_id: GlyphId) -> Self {
         Self { scalar, glyph_id }
     }
 
+    /// 返回条目对应的 Unicode 标量值。
     pub const fn scalar(self) -> char {
         self.scalar
     }
 
+    /// 返回条目映射到的字形 ID。
     pub const fn glyph_id(self) -> GlyphId {
         self.glyph_id
     }
 
+    /// 编码为 `CMAP_INDEX_RECORD_LEN` 字节的小端记录。
     pub(in crate::font) fn encode_record(self) -> [u8; CMAP_INDEX_RECORD_LEN] {
         let mut record = [0; CMAP_INDEX_RECORD_LEN];
         record[..4].copy_from_slice(&(self.scalar as u32).to_le_bytes());
@@ -54,10 +63,21 @@ pub struct CmapIndex<'a> {
 }
 
 impl<'a> CmapIndex<'a> {
+    /// 直接从已校验的字节构造索引，不再检查长度与排序。
+    ///
+    /// 调用方必须保证 `bytes` 已经通过 `CmapIndex::open` 的校验。
     pub(in crate::font) const fn from_validated_bytes(bytes: &'a [u8]) -> Self {
         Self { bytes }
     }
 
+    /// 打开并校验 `CMAP_INDEX` 字节：长度需为记录长度的整数倍，标量值需合法且严格递增。
+    ///
+    /// # 参数
+    /// - `bytes`: `CMAP_INDEX` 区段的原始字节
+    ///
+    /// # 错误
+    /// 存在残缺记录返回 `PartialRecord`；标量值不是合法 Unicode 标量返回
+    /// `InvalidScalar`；标量未严格递增返回 `NotSorted`。
     pub fn open(bytes: &'a [u8]) -> Result<Self, CmapIndexError> {
         if !bytes.len().is_multiple_of(CMAP_INDEX_RECORD_LEN) {
             return Err(CmapIndexError::PartialRecord {
@@ -83,18 +103,22 @@ impl<'a> CmapIndex<'a> {
         Ok(Self { bytes })
     }
 
+    /// 返回底层原始字节切片。
     pub const fn as_bytes(self) -> &'a [u8] {
         self.bytes
     }
 
+    /// 返回映射条目数量。
     pub const fn len(self) -> usize {
         self.bytes.len() / CMAP_INDEX_RECORD_LEN
     }
 
+    /// 判断映射是否为空。
     pub const fn is_empty(self) -> bool {
         self.bytes.is_empty()
     }
 
+    /// 按序号读取映射条目，越界或长度溢出时返回 `None`。
     pub fn get(self, index: usize) -> Option<CmapEntry> {
         let offset = index.checked_mul(CMAP_INDEX_RECORD_LEN)?;
         let record = self.bytes.get(offset..offset + CMAP_INDEX_RECORD_LEN)?;
@@ -104,6 +128,7 @@ impl<'a> CmapIndex<'a> {
         })
     }
 
+    /// 用二分查找返回 `scalar` 对应的字形 ID，未找到时返回 `None`。
     pub fn lookup(self, scalar: char) -> Option<GlyphId> {
         let mut start = 0;
         let mut end = self.len();
@@ -119,6 +144,7 @@ impl<'a> CmapIndex<'a> {
         None
     }
 
+    /// 返回遍历所有映射条目的迭代器。
     pub fn iter(self) -> CmapIter<'a> {
         CmapIter {
             records: self.bytes.chunks_exact(CMAP_INDEX_RECORD_LEN),
@@ -151,30 +177,36 @@ pub struct CmapIter<'a> {
 impl Iterator for CmapIter<'_> {
     type Item = CmapEntry;
 
+    /// 解码并返回下一个映射条目。
     fn next(&mut self) -> Option<Self::Item> {
         self.records.next().map(cmap_entry)
     }
 
+    /// 跳过 `n` 条记录后解码并返回下一条。
     fn nth(&mut self, n: usize) -> Option<Self::Item> {
         self.records.nth(n).map(cmap_entry)
     }
 
+    /// 返回剩余条目数的下限与上限，二者相等。
     fn size_hint(&self) -> (usize, Option<usize>) {
         self.records.size_hint()
     }
 
+    /// 消耗迭代器并返回剩余条目数。
     fn count(self) -> usize {
         self.records.len()
     }
 }
 
 impl DoubleEndedIterator for CmapIter<'_> {
+    /// 从尾部解码并返回上一个映射条目。
     fn next_back(&mut self) -> Option<Self::Item> {
         self.records.next_back().map(cmap_entry)
     }
 }
 
 impl ExactSizeIterator for CmapIter<'_> {
+    /// 返回尚未迭代的条目数量。
     fn len(&self) -> usize {
         self.records.len()
     }
@@ -182,6 +214,10 @@ impl ExactSizeIterator for CmapIter<'_> {
 
 impl FusedIterator for CmapIter<'_> {}
 
+/// 从定长记录解码一个映射条目。
+///
+/// # Panic
+/// 记录长度不足 `CMAP_INDEX_RECORD_LEN` 时内部 `expect` 会 panic。
 fn cmap_entry(record: &[u8]) -> CmapEntry {
     CmapEntry {
         scalar: char::from_u32(read_u32_le(record, 0).expect("complete cmap record"))
@@ -196,10 +232,20 @@ pub struct GlyphIds<'a> {
 }
 
 impl<'a> GlyphIds<'a> {
+    /// 直接从已校验的字节构造字形 ID 表，不再检查长度与排序。
+    ///
+    /// 调用方必须保证 `bytes` 已经通过 `GlyphIds::open` 的校验。
     pub(in crate::font) const fn from_validated_bytes(bytes: &'a [u8]) -> Self {
         Self { bytes }
     }
 
+    /// 打开并校验 `GLYPH_IDS` 字节：长度需为记录长度的整数倍，字形 ID 需严格递增。
+    ///
+    /// # 参数
+    /// - `bytes`: `GLYPH_IDS` 区段的原始字节
+    ///
+    /// # 错误
+    /// 存在残缺记录返回 `PartialRecord`；字形 ID 未严格递增返回 `NotSorted`。
     pub fn open(bytes: &'a [u8]) -> Result<Self, GlyphIdsError> {
         if !bytes.len().is_multiple_of(GLYPH_ID_RECORD_LEN) {
             return Err(GlyphIdsError::PartialRecord {
@@ -223,23 +269,32 @@ impl<'a> GlyphIds<'a> {
         Ok(Self { bytes })
     }
 
+    /// 返回底层原始字节切片。
     pub const fn as_bytes(self) -> &'a [u8] {
         self.bytes
     }
 
+    /// 返回字形 ID 条目数量。
     pub const fn len(self) -> usize {
         self.bytes.len() / GLYPH_ID_RECORD_LEN
     }
 
+    /// 判断表是否为空。
     pub const fn is_empty(self) -> bool {
         self.bytes.is_empty()
     }
 
+    /// 按字形序号读取字形 ID，越界或长度溢出时返回 `None`。
     pub fn get(self, ordinal: usize) -> Option<GlyphId> {
         let offset = ordinal.checked_mul(GLYPH_ID_RECORD_LEN)?;
         read_u16_le(self.bytes, offset).map(GlyphId::new)
     }
 
+    /// 用二分查找返回 `glyph_id` 的字形序号。
+    ///
+    /// # 返回值
+    /// 找到时返回 `Ok(ordinal)`；未找到时返回 `Err(start)`，`start` 为该 ID
+    /// 应插入的位置。
     pub fn ordinal(self, glyph_id: GlyphId) -> Result<usize, usize> {
         let mut start = 0;
         let mut end = self.len();
@@ -276,6 +331,7 @@ pub enum GlyphIdsError {
 mod tests {
     use super::*;
 
+    /// 断言排序后的标量可映射到重复字形，且编码与遍历结果正确。
     #[test]
     fn cmap_maps_sorted_scalars_to_repeating_glyphs() {
         let mut bytes = [0; 3 * CMAP_INDEX_RECORD_LEN];
@@ -298,6 +354,7 @@ mod tests {
         assert_eq!(&output[4..6], &42_u16.to_le_bytes());
     }
 
+    /// 断言映射索引拒绝残缺记录、非法标量与未排序条目。
     #[test]
     fn cmap_rejects_partial_invalid_and_unsorted_records() {
         assert_eq!(
@@ -327,6 +384,7 @@ mod tests {
         );
     }
 
+    /// 断言稀疏字形 ID 表可在序号与整形 ID 间双向查找。
     #[test]
     fn sparse_glyph_ids_map_between_ordinals_and_shaping_ids() {
         let mut bytes = [0; 6];
@@ -340,6 +398,7 @@ mod tests {
         assert_eq!(ids.get(usize::MAX), None);
     }
 
+    /// 断言字形 ID 表拒绝残缺、重复与递减记录。
     #[test]
     fn sparse_glyph_ids_reject_partial_duplicate_and_descending_records() {
         assert_eq!(

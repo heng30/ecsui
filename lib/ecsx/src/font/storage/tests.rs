@@ -5,6 +5,7 @@ use crate::image::{PlaneAccessError, PlaneMemoryFlags};
 #[repr(align(64))]
 struct Buffer([u8; 1024]);
 
+/// 验证 `GlyphMajor` 的重复单元格共享几何：每个字形只暴露自己的单元格行，分配行填充不会泄漏进采样。
 #[test]
 fn repeated_cells_share_geometry_and_keep_allocation_rows_out_of_samples() {
     for layout in [
@@ -87,6 +88,7 @@ fn repeated_cells_share_geometry_and_keep_allocation_rows_out_of_samples() {
     }
 }
 
+/// 验证 `Atlas2D` 中重叠区域共享采样，且借用的字形不保留映射表或源数据的生命周期。
 #[test]
 fn atlas_regions_share_samples_and_do_not_retain_map_or_source_lifetimes() {
     let data = [0x12, 0x34, 0x50, 0x67, 0x89, 0xa0];
@@ -130,6 +132,7 @@ fn atlas_regions_share_samples_and_do_not_retain_map_or_source_lifetimes() {
     assert_eq!(&output[4..], &[0xa5; 4]);
 }
 
+/// 验证整组 DATA 长度不符、非 alpha 布局、不对齐或不匹配的共享内存布局均在构建时被拒绝。
 #[test]
 fn exact_spans_and_shared_memory_validation_reject_invalid_storage() {
     let map = GlyphMap::cells(1, 1, 2).unwrap();
@@ -203,6 +206,7 @@ fn exact_spans_and_shared_memory_validation_reject_invalid_storage() {
     );
 }
 
+/// 验证真实地址对齐与声明的文件对齐互不影响，输出错误原子且未知平面标志会报错。
 #[test]
 fn actual_address_unknown_flags_and_output_errors_are_independent() {
     let data = Buffer([0x7f; 1024]);
@@ -261,6 +265,7 @@ fn actual_address_unknown_flags_and_output_errors_are_independent() {
     assert_eq!(output.0, before);
 }
 
+/// 验证空单元格与空图集区域不会产生任何采样工作量。
 #[test]
 fn empty_cells_and_empty_atlas_regions_do_not_create_sample_work() {
     let map = GlyphMap::cells(7, 9, 0).unwrap();

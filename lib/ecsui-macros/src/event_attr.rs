@@ -35,6 +35,19 @@ struct InvocationPlan {
 }
 
 impl InvocationPlan {
+    /// 将解析出的事件参数列表转换为调用计划，为每个参数生成辅助函数形参与降级后的来源信息。
+    ///
+    /// # 参数
+    /// - `parameters`: 按声明顺序排列的事件参数，已通过 `parse_invocation` 的角色校验。
+    ///
+    /// # 返回值
+    /// 返回保持原有顺序的调用计划；每个参数带有辅助函数形参词法单元与 `InvocationSource`。
+    ///
+    /// # 错误
+    /// 资源或查询参数的辅助形参降级失败时返回 `syn::Error`。
+    ///
+    /// # Panic
+    /// 内部角色不变式被破坏时触发 `unreachable!`，例如非事件来源却缺少负载类型。
     fn new(parameters: Vec<EventParameter>) -> syn::Result<Self> {
         let parameters = parameters
             .into_iter()
@@ -101,6 +114,10 @@ impl InvocationPlan {
         Ok(Self { parameters })
     }
 
+    /// 迭代回调中的所有普通值参数。
+    ///
+    /// # 返回值
+    /// 仅产出 `InvocationSource::Value` 参数名称引用的迭代器。
     fn values(&self) -> impl Iterator<Item = &Ident> {
         self.parameters.iter().filter_map(|parameter| {
             if matches!(parameter.source, InvocationSource::Value(_)) {
@@ -111,6 +128,10 @@ impl InvocationPlan {
         })
     }
 
+    /// 迭代回调中的所有 Model 绑定参数及其捕获变量。
+    ///
+    /// # 返回值
+    /// 产出 `(参数名, 捕获变量)` 引用的迭代器；非 Model 来源的参数被跳过。
     fn models(&self) -> impl Iterator<Item = (&Ident, &Ident)> {
         self.parameters.iter().filter_map(|parameter| {
             if let InvocationSource::Model { capture, .. } = &parameter.source {
@@ -121,6 +142,10 @@ impl InvocationPlan {
         })
     }
 
+    /// 迭代回调中的所有资源与查询参数。
+    ///
+    /// # 返回值
+    /// 产出 `(参数名, 访问标记类型, 访问元数据表达式切片)` 引用的迭代器；非 Fetch 来源的参数被跳过。
     fn fetches(&self) -> impl Iterator<Item = (&Ident, &Type, &[Expr])> {
         self.parameters.iter().filter_map(|parameter| {
             if let InvocationSource::Fetch { marker, access } = &parameter.source {
@@ -131,6 +156,10 @@ impl InvocationPlan {
         })
     }
 
+    /// 返回事件负载类型。
+    ///
+    /// # 返回值
+    /// 声明了 `event!(T)` 参数时返回 `Some(T)`，否则返回 `None`。
     fn payload(&self) -> Option<&Type> {
         self.parameters.iter().find_map(|parameter| {
             if let InvocationSource::Event(ty) = &parameter.source {
@@ -141,24 +170,49 @@ impl InvocationPlan {
         })
     }
 
+    /// 判断回调是否声明了 `entity!()` 参数。
+    ///
+    /// # 返回值
+    /// 存在实体参数时返回 `true`，否则返回 `false`。
     fn has_entity(&self) -> bool {
         self.parameters
             .iter()
             .any(|parameter| matches!(parameter.source, InvocationSource::Entity))
     }
 
+    /// 判断回调是否声明了 `commands!()` 参数。
+    ///
+    /// # 返回值
+    /// 存在命令参数（含函数体降级时补出的）时返回 `true`，否则返回 `false`。
     fn has_commands(&self) -> bool {
         self.parameters
             .iter()
             .any(|parameter| matches!(parameter.source, InvocationSource::Commands))
     }
 
+    /// 返回命令参数的标识符。
+    ///
+    /// # 返回值
+    /// 存在 `commands!()` 参数时返回其 `Some(&Ident)`，否则返回 `None`。
     fn commands_name(&self) -> Option<&Ident> {
         self.parameters.iter().find_map(|parameter| {
             matches!(parameter.source, InvocationSource::Commands).then_some(&parameter.name)
         })
     }
 
+    /// 向调用计划追加一个合成的 `commands!()` 参数。
+    ///
+    /// # 参数
+    /// - `name`: 命令参数的标识符，通常来自函数体降级时生成的名称。
+    ///
+    /// # 返回值
+    /// 成功时返回 `Ok(())` 并就地扩展参数列表。
+    ///
+    /// # 错误
+    /// 当 `commands!()` 角色解析失败时返回 `syn::Error`。
+    ///
+    /// # Panic
+    /// 角色解析意外未产出事件参数时触发 `expect` panic。
     fn add_commands(&mut self, name: Ident) -> syn::Result<()> {
         let ty: Type = syn::parse_quote!(commands!());
         let binding = BindingSpec::parse_event_parameter(name, &ty)?
@@ -168,6 +222,15 @@ impl InvocationPlan {
         Ok(())
     }
 
+    /// 为绑定角色参数生成把内部变量绑定到作者参数名的 `let` 语句。
+    ///
+    /// # 参数
+    /// - `payload`: 生成代码中的事件负载变量名
+    /// - `target`: 当前目标实体变量名
+    /// - `commands`: 延迟命令变量名
+    ///
+    /// # 返回值
+    /// 按参数顺序产出别名绑定词法流；普通值与资源/查询参数直接传递，不产出别名。
     fn aliases<'a>(
         &'a self,
         payload: &'a Ident,
@@ -187,6 +250,17 @@ impl InvocationPlan {
     }
 }
 
+/// 展开 `#[event]` 属性，把带角色参数的事件回调函数改写为辅助函数与 `callback` 工厂模块。
+///
+/// # 参数
+/// - `attr`: 属性参数；必须为空
+/// - `item`: 被标注的函数项，必须是非泛型、安全、同步的函数
+///
+/// # 返回值
+/// 返回包含辅助函数与同名模块（模块内提供 `callback` 工厂）的词法单元流。
+///
+/// # 错误
+/// 属性带参数、签名不符合约束或参数角色解析失败时返回 `syn::Error`。
 pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
     if !attr.is_empty() {
         return Err(syn::Error::new_spanned(
@@ -214,6 +288,16 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
     lower_callback(function, plan)
 }
 
+/// 校验并解析事件回调函数的参数列表，构造调用计划。
+///
+/// # 参数
+/// - `inputs`: 回调签名的形参迭代器
+///
+/// # 返回值
+/// 返回参数顺序与来源已确定的 `InvocationPlan`。
+///
+/// # 错误
+/// 出现 receiver、参数属性、非纯标识符模式、重复参数名、重复的 `event!`/`entity!`/`commands!` 角色，或资源/查询参数超过 `MAX_FETCH_ARITY` 时返回 `syn::Error`。
 fn parse_invocation<'input>(
     inputs: impl IntoIterator<Item = &'input FnArg>,
 ) -> syn::Result<InvocationPlan> {
@@ -295,6 +379,17 @@ fn parse_invocation<'input>(
     InvocationPlan::new(parameters)
 }
 
+/// 把通过校验的事件回调函数降级为辅助函数和带 `callback` 工厂的同名模块。
+///
+/// # 参数
+/// - `function`: 原始回调函数项
+/// - `plan`: 参数调用计划；函数体用到命令时会就地追加 `commands!()` 参数
+///
+/// # 返回值
+/// 返回包含辅助函数、条件属性展开和 `callback` 工厂模块的词法单元流。
+///
+/// # 错误
+/// 函数体降级或函数属性分类失败时返回 `syn::Error`。
 fn lower_callback(function: ItemFn, mut plan: InvocationPlan) -> syn::Result<TokenStream> {
     let name = &function.sig.ident;
     let helper_name = format_ident!("__ecsui_event_body_{name}", span = Span::mixed_site());
@@ -382,8 +477,8 @@ fn lower_callback(function: ItemFn, mut plan: InvocationPlan) -> syn::Result<Tok
     let arguments = plan.parameters.iter().map(|parameter| &parameter.name);
     let callback_name = LitStr::new(&name.to_string(), name.span());
     let callback = quote! {
-        // SAFETY: the generated parameter set matches the complete access plan;
-        // all declared Model bindings are checked before installation.
+        // 安全性：生成的参数集合与完整访问计划一致；
+        // 所有声明的 Model 绑定都会在安装前校验。
         unsafe {
             #constructor::<#payload, #context, (#(#fetched_types,)*), #result>(
                 #callback_name,
@@ -444,6 +539,19 @@ fn lower_callback(function: ItemFn, mut plan: InvocationPlan) -> syn::Result<Tok
         }
     })
 }
+
+/// 将内联事件闭包（或普通值表达式）降级为对应的 `__bind_*` 调用表达式。
+///
+/// # 参数
+/// - `expression`: 事件位置上的表达式；支持普通值与带角色类型标注的闭包
+/// - `key`: 承载绑定方法的节点键表达式
+/// - `name`: 回调名称字面量，透传给绑定方法
+///
+/// # 返回值
+/// 返回绑定调用词法单元流；非闭包表达式直接生成 `__bind_callback` 调用。
+///
+/// # 错误
+/// 闭包为 async/const、普通闭包参数个数不为 1、角色闭包参数缺少显式角色类型，或角色闭包出现普通值参数/Model 参数时返回 `syn::Error`。
 #[cfg(test)]
 pub(crate) fn lower_inline_callback(
     expression: &syn::Expr,
@@ -596,6 +704,18 @@ pub(crate) fn lower_inline_callback(
     Ok(callback)
 }
 
+/// 降级事件回调函数体：改写其中的 `commands!()` 表达式，并准备 `model!(...)` 捕获的组合上下文。
+///
+/// # 参数
+/// - `body`: 原始函数体块
+/// - `commands`: 延迟命令变量的标识符
+/// - `captures`: 需要在组合上下文中重新安装的 Model 捕获变量
+///
+/// # 返回值
+/// 返回 `(降级后的函数体, 是否使用了延迟命令)`。
+///
+/// # 错误
+/// 词法降级或组合上下文准备失败时返回 `syn::Error`。
 fn lower_body(
     body: &syn::Block,
     commands: &Ident,
@@ -608,6 +728,18 @@ fn lower_body(
     Ok((body, deferred))
 }
 
+/// 递归遍历词法单元流，把 `commands!()` 宏调用改写为 `(&mut #commands)` 并标记延迟使用。
+///
+/// # 参数
+/// - `input`: 待处理的词法单元流
+/// - `commands`: 延迟命令变量名
+/// - `deferred`: 是否使用了延迟命令的累积标记
+///
+/// # 返回值
+/// 返回改写后的词法单元流；分组内容递归处理后仍保留原 span。
+///
+/// # 错误
+/// 表达式角色解析失败时返回 `syn::Error`。
 fn lower_tokens(
     input: TokenStream,
     commands: &Ident,
@@ -646,6 +778,14 @@ fn lower_tokens(
     Ok(output)
 }
 
+/// 在词法单元序列的 `start` 处识别一个宏调用表达式（支持前置 `::` 与多段路径）。
+///
+/// # 参数
+/// - `tokens`: 原始词法单元切片；`start` 必须小于其长度
+/// - `start`: 起始下标
+///
+/// # 返回值
+/// 识别成功时返回 `Some((结束下标, 解析后的 ExprMacro))`，否则返回 `None`。
 fn event_expression(tokens: &[TokenTree], start: usize) -> Option<(usize, ExprMacro)> {
     if start > 0 {
         match &tokens[start - 1] {
@@ -688,8 +828,18 @@ mod tests {
     use super::*;
     use quote::ToTokens;
 
+    /// 验证调用计划保持参数声明顺序，且工厂产出的访问元数据、类型与路径作用域正确。
     #[test]
     fn invocation_plan_keeps_order_and_scope_across_factory_emission() {
+        /// 断言访问元数据表达式是对 `ecsui::__macro_support::SystemAccess` 构造器的无参调用，并携带期望的访问目标类型。
+        ///
+        /// # 参数
+        /// - `expression`: 待检查的表达式
+        /// - `operation`: 期望的访问构造器名称
+        /// - `ty`: 期望的访问目标类型
+        ///
+        /// # Panic
+        /// 表达式结构、路径段或访问类型与期望不符时 panic。
         fn assert_access(expression: &Expr, operation: &str, ty: Type) {
             let Expr::Call(call) = expression else {
                 panic!("access metadata must be a constructor call");
@@ -838,6 +988,7 @@ mod tests {
         assert!(factory_body.contains("require_binding (& right)"));
     }
 
+    /// 验证带负载的命名回调会生成共享 Model 角色参数、安装期值参数以及正确的资源/查询降级结果。
     #[test]
     fn named_callback_lowers_shared_roles_and_installation_values() {
         let output = expand(
@@ -870,6 +1021,7 @@ mod tests {
         assert!(!output.contains("query !"));
     }
 
+    /// 验证无负载的命名回调保留绑定期事件类型推断所需的泛型参数与构造函数。
     #[test]
     fn named_callback_without_payload_keeps_binding_time_event_inference() {
         let output = expand(
@@ -888,6 +1040,7 @@ mod tests {
         assert!(!output.contains("deferred_event_callback"));
     }
 
+    /// 验证重复或未知角色、async 函数、泛型函数以及带参数的属性都会被 `#[event]` 拒绝。
     #[test]
     fn named_callback_rejects_duplicate_capabilities_and_unsupported_signatures() {
         for item in [
@@ -929,6 +1082,7 @@ mod tests {
         );
     }
 
+    /// 验证函数体中的 `commands!()` 表达式被改写为延迟命令借用，且其他路径的同名宏保持原样。
     #[test]
     fn event_command_expressions_share_the_deferred_capability() {
         let body: syn::Block = syn::parse_quote!({
@@ -943,6 +1097,7 @@ mod tests {
         assert!(lowered.contains("foreign :: commands ! ()"));
     }
 
+    /// 验证降级过程不会改写无关宏调用，也不会设置延迟命令标记。
     #[test]
     fn event_expression_lowering_leaves_unrelated_macros_untouched() {
         let body: syn::Block = syn::parse_quote!({
@@ -954,6 +1109,7 @@ mod tests {
         assert_eq!(quote!(#lowered).to_string(), quote!(#body).to_string());
     }
 
+    /// 验证内联角色闭包复用命名回调的调用计划，且 `super::` 路径不会被错误重定位到更深一层。
     #[test]
     fn inline_role_closures_share_the_named_invocation_plan_without_child_scope_relocation() {
         let expression =
@@ -987,6 +1143,7 @@ mod tests {
         assert!(syn::parse2::<syn::Expr>(output.parse().unwrap()).is_ok());
     }
 
+    /// 验证普通闭包与分组闭包使用 `__bind_plain`，非闭包值表达式使用 `__bind_callback`。
     #[test]
     fn literal_payload_closures_keep_the_direct_expected_type_anchor() {
         let expression = syn::parse_quote!(|input| input.x > Fixed::ZERO);
@@ -1026,6 +1183,7 @@ mod tests {
         }
     }
 
+    /// 验证角色闭包混入普通值参数、缺少角色类型标注或缺少 Model 绑定时会被拒绝。
     #[test]
     fn inline_roles_reject_partial_ordinary_and_guessed_model_parameter_lists() {
         for expression in [
@@ -1045,6 +1203,7 @@ mod tests {
         }
     }
 
+    /// 验证内联角色闭包复用参数属性校验与资源/查询参数数量上限校验。
     #[test]
     fn inline_roles_share_parameter_attributes_and_fetch_arity_validation() {
         let expression: syn::Expr = syn::parse_quote!(|#[allow(unused)] input: event!(Hit)| {});

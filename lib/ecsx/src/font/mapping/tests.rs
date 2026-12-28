@@ -1,5 +1,6 @@
 use super::*;
 
+/// 断言固定单元映射无需存储记录，并能在常数时间内解析极端序号。
 #[test]
 fn cells_omit_records_and_resolve_extreme_ordinals_in_constant_time() {
     let map = GlyphMap::cells(7, 9, 3).unwrap();
@@ -47,6 +48,7 @@ fn cells_omit_records_and_resolve_extreme_ordinals_in_constant_time() {
     }
 }
 
+/// 断言图集映射保留共享几何，且不依赖字体专属记录。
 #[test]
 fn atlas_maps_retain_shared_geometry_without_font_specific_records() {
     let regions = [

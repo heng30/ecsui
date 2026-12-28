@@ -17,12 +17,20 @@ use ecsx::{
 };
 use support::{crc32, encode_chunks};
 
+/// 把以 256 为分母的定点原始值转换为 `Fixed`。
+///
+/// # 参数
+/// - `bits`: 相对 1.0 的定点表示值，分母为 256。
+///
+/// # 返回值
+/// 返回对应的 24.8 定点数。
 fn wire_fixed(bits: i32) -> Fixed {
     Fixed::from_ratio(bits, 256)
 }
 
 struct TrackingAllocator;
 
+/// 验证以窗口方式扫描编码图像目录、绑定元数据并校验单元时全程零分配。
 #[test]
 fn encoded_directory_windows_bind_metadata_without_allocating() {
     use ecsx::{
@@ -57,12 +65,13 @@ fn encoded_directory_windows_bind_metadata_without_allocating() {
     assert_eq!(allocations, 0);
 }
 
+/// 验证编码图像的元数据地址计算与覆盖率校验无需分配样本数据。
 #[test]
 fn encoded_metadata_addressing_needs_no_data_allocation() {
     use ecsx::image::{CoverageBudget, EncodedImageLayout};
     let surface =
         SurfaceDescriptor::new(1, u32::MAX, SampleLayout::A8, ColorDescription::NONE).unwrap();
-    // One RAW revision-1 record, with no profile parameters.
+    // 一条 RAW 修订版 1 记录，不携带配置参数。
     let codings = [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0];
     let (_, allocations) = count_allocations(|| {
         let layout =
@@ -85,6 +94,7 @@ fn encoded_metadata_addressing_needs_no_data_allocation() {
     assert_eq!(allocations, 0);
 }
 
+/// 验证原始图像布局校验只依赖元数据，无需为声明的像素存储分配内存。
 #[test]
 fn raw_layout_validation_needs_only_metadata_not_declared_pixel_storage() {
     use ecsx::image::RawImageViewError;
@@ -95,7 +105,7 @@ fn raw_layout_validation_needs_only_metadata_not_declared_pixel_storage() {
         ColorDescription::SRGB,
     )
     .unwrap();
-    // A four-GiB declaration cannot fit the wire DATA range, regardless of host memory.
+    // 四 GiB 的声明无法放入线格式的 DATA 范围，与宿主内存大小无关。
     let (_, allocations) = count_allocations(|| {
         assert!(RawImageLayout::new(surface, None, u32::MAX, Some(0)).is_err());
         let surface = SurfaceDescriptor::new(
@@ -121,6 +131,7 @@ fn raw_layout_validation_needs_only_metadata_not_declared_pixel_storage() {
     assert_eq!(allocations, 0);
 }
 
+/// 验证带索引覆盖信息的窗口扫描不保留表或数据缓冲区，空与非空索引都覆盖。
 #[test]
 fn indexed_coverage_windows_retain_no_table_or_data_buffers() {
     use ecsx::{coding::Rle, image::EncodedImageAsset, reader::MediaLayout, types::DataIntegrity};
@@ -153,6 +164,7 @@ fn indexed_coverage_windows_retain_no_table_or_data_buffers() {
     }
 }
 
+/// 验证完整性窗口扫描复用已有的记录和校验和缓冲区，不产生堆分配。
 #[test]
 fn integrity_windows_reuse_records_and_checksum_buffers_without_allocating() {
     use ecsx::reader::IntegrityScan;
@@ -180,6 +192,7 @@ fn integrity_windows_reuse_records_and_checksum_buffers_without_allocating() {
     assert_eq!(allocations, 0);
 }
 
+/// 验证媒体区段窗口扫描不拥有目录或样本数据，且解析结果与 `RawImageView` 一致。
 #[test]
 fn media_windows_scan_without_owning_the_directory_or_samples() {
     use ecsx::reader::{MediaLayout, MediaSectionKind};
@@ -281,6 +294,7 @@ fn media_windows_scan_without_owning_the_directory_or_samples() {
     assert_eq!(allocations, 0);
 }
 
+/// 验证容器头部窗口解析与 `Reader` 的校验结果一致，且不分配负载缓冲区。
 #[test]
 fn container_windows_share_reader_validation_without_payload_allocations() {
     use ecsx::reader::{ContainerLayout, ReadOptions};
@@ -321,6 +335,7 @@ fn container_windows_share_reader_validation_without_payload_allocations() {
     }
 }
 
+/// 验证 FLAT 布局窗口复用紧凑几何信息，无需读取样本即可得到各色彩格式的范围。
 #[test]
 fn flat_windows_reuse_packed_geometry_without_reading_samples() {
     use ecsx::reader::{ContainerLayout, ReadOptions};
@@ -376,6 +391,7 @@ fn flat_windows_reuse_packed_geometry_without_reading_samples() {
     }
 }
 
+/// 验证分帧资源的构造、帧选择、编码、解码、播放计划与校验全过程零分配。
 #[test]
 fn sectioned_frames_authoring_and_inspection_allocate_nothing() {
     use ecsx::{
@@ -477,6 +493,7 @@ fn sectioned_frames_authoring_and_inspection_allocate_nothing() {
     assert_eq!(allocations, 0);
 }
 
+/// 验证频域编码的构造、预检、对齐解码过程零分配，且不会越界写入输出缓冲区。
 #[test]
 fn frequency_authoring_preflight_and_aligned_decode_allocate_nothing() {
     use ecsx::{
@@ -525,6 +542,7 @@ fn frequency_authoring_preflight_and_aligned_decode_allocate_nothing() {
     assert!(output.0[512..].iter().all(|byte| *byte == 0xa5));
 }
 
+/// 验证拥有所有权的字体编辑、编码、预检以及受限解码不分配临时引用数组。
 #[test]
 fn owned_font_edits_and_emission_need_no_temporary_reference_arrays() {
     use ecsx::{
@@ -586,6 +604,7 @@ fn owned_font_edits_and_emission_need_no_temporary_reference_arrays() {
     assert_eq!(allocations, 0);
 }
 
+/// 验证原生字体资源的预检、编码、视图打开、表示选择与字形解码全过程零分配。
 #[test]
 fn native_font_emission_and_complete_borrowed_access_allocate_nothing() {
     use ecsx::{
@@ -662,6 +681,7 @@ fn native_font_emission_and_complete_borrowed_access_allocate_nothing() {
     assert_eq!(allocations, 0);
 }
 
+/// 验证原始字形单元与图集区域的构造、对齐检查、内存计划和复制均借用调用方存储且零分配。
 #[test]
 fn raw_glyph_cells_and_atlas_regions_borrow_without_allocation() {
     use ecsx::{
@@ -719,6 +739,7 @@ fn raw_glyph_cells_and_atlas_regions_borrow_without_allocation() {
     assert_eq!(allocations, 0);
 }
 
+/// 验证索引色区域解码借用调色板、只使用调用方输出缓冲区与工作区，且不越界写入。
 #[test]
 fn indexed_region_decode_borrows_palette_and_uses_only_caller_output_and_workspace() {
     use ecsx::{
@@ -778,6 +799,7 @@ fn indexed_region_decode_borrows_palette_and_uses_only_caller_output_and_workspa
     assert_eq!(&workspace[1..], &[0x5a; 3]);
 }
 
+/// 验证稀疏单元选择下查询极大区域会跳过空跨度并返回正确单元，且零分配。
 #[test]
 fn sparse_region_queries_skip_extreme_empty_spans_without_allocation() {
     use ecsx::{
@@ -805,6 +827,7 @@ fn sparse_region_queries_skip_extreme_empty_spans_without_allocation() {
     assert_eq!(allocations, 0);
 }
 
+/// 验证索引色精确裁剪复用调用方存储并借用调色板，输出正确且不越界写入。
 #[test]
 fn exact_indexed_crops_reuse_caller_storage_and_borrow_the_palette() {
     let surface = SurfaceDescriptor::new(9, 2, SampleLayout::I2, ColorDescription::SRGB).unwrap();
@@ -840,6 +863,7 @@ fn exact_indexed_crops_reuse_caller_storage_and_borrow_the_palette() {
     assert_eq!(&output.0[128..], &[0xa5; 128]);
 }
 
+/// 验证准备好的图像解码只使用调用方输出缓冲区、工作区与借用的调色板，且零分配。
 #[test]
 fn prepared_image_decode_uses_only_caller_output_workspace_and_borrowed_palette() {
     use ecsx::{
@@ -893,6 +917,7 @@ fn prepared_image_decode_uses_only_caller_output_workspace_and_borrowed_palette(
     assert_eq!(&workspace[4..], &[0x5a; 4]);
 }
 
+/// 验证解码单元把样本放入共享表面存储并复制到调用方目标，全程零分配。
 #[test]
 fn decoded_units_place_samples_in_shared_surface_storage_without_allocation() {
     use ecsx::{
@@ -930,6 +955,7 @@ fn decoded_units_place_samples_in_shared_surface_storage_without_allocation() {
     assert_eq!(&output[1..], &[0x5a; 15]);
 }
 
+/// 验证原生存储图集与隐式字形映射的构造、查询不分配，且线格式与原生结果一致。
 #[test]
 fn native_stored_atlas_and_implicit_glyph_maps_allocate_nothing() {
     use ecsx::{
@@ -956,6 +982,7 @@ fn native_stored_atlas_and_implicit_glyph_maps_allocate_nothing() {
     assert_eq!(region, Region::new(0, 81, 7, 9).unwrap());
 }
 
+/// 验证字体表示选择只保留内联元数据、不分配源数组，并选中匹配的表示。
 #[test]
 fn font_selection_retains_only_inline_metadata_without_source_allocation() {
     use ecsx::font::{FontRepresentation, FontRepresentationRequest, FontRepresentations};
@@ -974,6 +1001,7 @@ fn font_selection_retains_only_inline_metadata_without_source_allocation() {
     assert_eq!(selected.index(), 1);
 }
 
+/// 验证原始单元的预检、编码、视图打开与对齐解码不经过暂存或堆分配。
 #[test]
 fn raw_units_preflight_and_transfer_without_staging_or_heap() {
     use ecsx::{
@@ -1029,6 +1057,7 @@ fn raw_units_preflight_and_transfer_without_staging_or_heap() {
     assert_eq!(allocations, 0);
 }
 
+/// 验证分组构造只分配变更负载：首次推入分配两次，替换相同负载零分配，替换变化负载分配一次，非法负载零分配。
 #[test]
 fn grouped_authoring_uses_semantic_groups_and_allocates_only_changed_payloads() {
     use ecsx::{
@@ -1102,6 +1131,7 @@ fn grouped_authoring_uses_semantic_groups_and_allocates_only_changed_payloads() 
     assert_eq!(allocations, 0);
 }
 
+/// 验证类型化编码编辑只为最终负载分配，相同负载的替换保持借用与未脏状态，非法编辑不分配。
 #[test]
 fn typed_encoded_edits_allocate_only_final_payloads_and_keep_noops_borrowed() {
     use ecsx::{coding::Rle, image::EncodedImageAsset};
@@ -1161,6 +1191,7 @@ fn typed_encoded_edits_allocate_only_final_payloads_and_keep_noops_borrowed() {
     assert!(document.is_dirty());
 }
 
+/// 验证编码文档的推送、查询与写出不分配样本或组表，只分配文档节点表。
 #[test]
 fn encoded_document_queries_and_placement_allocate_no_samples_or_group_table() {
     use ecsx::{coding::Rle, extension::Extension, image::EncodedImageAsset};
@@ -1202,6 +1233,7 @@ fn encoded_document_queries_and_placement_allocate_no_samples_or_group_table() {
     assert_eq!(allocations, 0);
 }
 
+/// 验证关键编码图像的读取、负载校验、分组扫描与解码不分配解码器或组表。
 #[test]
 fn critical_encoded_reader_uses_no_decoder_or_group_allocation() {
     use ecsx::{
@@ -1250,6 +1282,7 @@ fn critical_encoded_reader_uses_no_decoder_or_group_allocation() {
     assert_eq!(allocations, 0);
 }
 
+/// 验证编码图像预检不分配输出或组表，并正确拒绝超出限制的负载。
 #[test]
 fn encoded_preflight_has_no_output_or_group_table_allocation() {
     use ecsx::{
@@ -1285,6 +1318,7 @@ fn encoded_preflight_has_no_output_or_group_table_allocation() {
     assert_eq!(allocations, 0);
 }
 
+/// 验证组校验以常量空间完成、不隐藏分配表，并遵守覆盖率预算。
 #[test]
 fn constant_space_group_validation_has_no_hidden_table() {
     use ecsx::{
@@ -1312,6 +1346,7 @@ fn constant_space_group_validation_has_no_hidden_table() {
     assert_eq!(allocations, 0);
 }
 
+/// 验证 `ImageRef` 在原始与编码存储之间分派时不分配、不解码，并给出对应访问路径。
 #[test]
 fn image_storage_dispatch_does_not_allocate_or_decode() {
     use ecsx::{
@@ -1343,6 +1378,7 @@ fn image_storage_dispatch_does_not_allocate_or_decode() {
     assert_eq!(allocations, 0);
 }
 
+/// 验证编码图像从构造、编码到视图解码只使用调用方提供的存储，不额外分配。
 #[test]
 fn encoded_image_authoring_and_decode_use_only_caller_storage() {
     use ecsx::{
@@ -1390,6 +1426,7 @@ fn encoded_image_authoring_and_decode_use_only_caller_storage() {
     assert_eq!(allocations, 0);
 }
 
+/// 验证对齐的原生单元索引保持精确范围、支持正向与反向迭代，且构造零分配。
 #[test]
 fn aligned_native_indexes_keep_exact_ranges_without_allocation() {
     use ecsx::image::UnitIndex;
@@ -1406,6 +1443,7 @@ fn aligned_native_indexes_keep_exact_ranges_without_allocation() {
     assert_eq!(allocations, 0);
 }
 
+/// 验证 LZ4 平面历史的编码与带历史引用的解码无需暂存或堆索引。
 #[test]
 fn lz4_plane_history_has_no_staging_or_heap_index() {
     use ecsx::{coding::Lz4, image::UnitGroup};
@@ -1447,6 +1485,7 @@ fn lz4_plane_history_has_no_staging_or_heap_index() {
     assert_eq!(allocations, 0);
 }
 
+/// 验证 LZ4 编码器只使用借用的表和输出缓冲区，缓冲区不足时报错且不污染输出。
 #[test]
 fn lz4_encoder_uses_only_the_borrowed_table_and_output() {
     use ecsx::coding::Lz4;
@@ -1474,6 +1513,7 @@ fn lz4_encoder_uses_only_the_borrowed_table_and_output() {
     assert_eq!(allocations, 0);
 }
 
+/// 验证 LZ4 的计划与历史重放零分配，输出缓冲区不足时报错且不写入。
 #[test]
 fn lz4_preflight_and_history_replay_allocate_nothing() {
     use ecsx::coding::Lz4;
@@ -1491,6 +1531,7 @@ fn lz4_preflight_and_history_replay_allocate_nothing() {
     assert_eq!(&output[13..], &[0xad; 3]);
 }
 
+/// 验证 RLE 按平面执行时不分配平面表或暂存缓冲区，且只填入目标平面。
 #[test]
 fn rle_planar_execution_allocates_neither_plane_tables_nor_staging() {
     use ecsx::{
@@ -1532,6 +1573,7 @@ fn rle_planar_execution_allocates_neither_plane_tables_nor_staging() {
     assert_eq!(allocations, 0);
 }
 
+/// 验证不同元素大小的 RLE 编码、计划与带校验解码零分配，且结果与输入一致。
 #[test]
 fn rle_selection_encoding_and_validated_decode_allocate_nothing() {
     let input = [7; 384];
@@ -1553,6 +1595,7 @@ fn rle_selection_encoding_and_validated_decode_allocate_nothing() {
     assert_eq!(input, output);
 }
 
+/// 验证像素单元的解码计划与带步长执行不需要暂存分配。
 #[test]
 fn pixel_unit_plan_and_strided_execution_need_no_staging_allocation() {
     use ecsx::image::UnitGroup;
@@ -1584,6 +1627,7 @@ fn pixel_unit_plan_and_strided_execution_need_no_staging_allocation() {
     assert_eq!(&output.0[80..128], &[0; 48]);
 }
 
+/// 验证像素数量编码、计划与解码零分配，且输出与输入样本一致。
 #[test]
 fn pixel_count_encode_plan_and_decode_allocate_nothing() {
     let samples = [11, 22, 33, 255, 11, 22, 33, 255, 12, 23, 34, 255];
@@ -1609,6 +1653,7 @@ thread_local! {
     static ALLOCATION_COUNT: Cell<usize> = const { Cell::new(0) };
 }
 
+/// 当本线程的分配跟踪开启时，把分配计数器加一；线程局部访问失败时静默忽略。
 fn record_allocation() {
     let _ = TRACKING.try_with(|tracking| {
         if tracking.get() {
@@ -1618,36 +1663,60 @@ fn record_allocation() {
 }
 
 unsafe impl GlobalAlloc for TrackingAllocator {
+    /// 通过 `System` 分配一块内存，并在跟踪开启时记录一次分配。
+    ///
+    /// # 安全性
+    /// 调用者必须保证 `layout` 具有非零大小；返回的指针需要用同一布局传给 `dealloc`。
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        // SAFETY: `System` receives the unchanged allocation layout.
+        // 安全性：`System` 收到未经修改的分配布局。
         let pointer = unsafe { System.alloc(layout) };
         record_allocation();
         pointer
     }
 
+    /// 通过 `System` 分配一块清零内存，并在跟踪开启时记录一次分配。
+    ///
+    /// # 安全性
+    /// 调用者必须保证 `layout` 具有非零大小；返回的指针需要用同一布局传给 `dealloc`。
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        // SAFETY: `System` receives the unchanged allocation layout.
+        // 安全性：`System` 收到未经修改的分配布局。
         let pointer = unsafe { System.alloc_zeroed(layout) };
         record_allocation();
         pointer
     }
 
+    /// 把内存交还给 `System` 释放，不计入分配计数。
+    ///
+    /// # 安全性
+    /// `pointer` 和 `layout` 必须来自本分配器对 `System` 的委托分配，且只能释放一次。
     unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
-        // SAFETY: the pointer and layout came from this allocator's `System` delegate.
+        // 安全性：指针与布局都来自本分配器对 `System` 的委托。
         unsafe { System.dealloc(pointer, layout) };
     }
 
+    /// 通过 `System` 重新分配内存，并在跟踪开启时记录一次分配。
+    ///
+    /// # 安全性
+    /// `pointer` 与 `layout` 必须来自本分配器对 `System` 的委托分配，且 `new_size` 必须大于零。
     unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        // SAFETY: the pointer and layout came from this allocator's `System` delegate.
+        // 安全性：指针与布局都来自本分配器对 `System` 的委托。
         let pointer = unsafe { System.realloc(pointer, layout, new_size) };
         record_allocation();
         pointer
     }
 }
 
+/// 测试专用的全局分配器，记录启用跟踪期间的分配次数。
 #[global_allocator]
 static ALLOCATOR: TrackingAllocator = TrackingAllocator;
 
+/// 在开启分配跟踪的情况下执行闭包，并统计执行期间的分配次数。
+///
+/// # 参数
+/// - `operation`: 要执行的闭包，返回任意值。
+///
+/// # 返回值
+/// 返回 `(闭包返回值, 期间记录的分配次数)`。
 fn count_allocations<T>(operation: impl FnOnce() -> T) -> (T, usize) {
     TRACKING.with(|tracking| tracking.set(false));
     ALLOCATION_COUNT.with(|count| count.set(0));
@@ -1658,6 +1727,10 @@ fn count_allocations<T>(operation: impl FnOnce() -> T) -> (T, usize) {
     (result, count)
 }
 
+/// 构造包含 `IMAGE`、`META`、`PALETTE`、`FRAMES` 四种 chunk 的测试容器。
+///
+/// # 返回值
+/// 返回编码后的完整容器字节向量。
 fn typed_container() -> Vec<u8> {
     let pixels = [0x00, 0x40, 0x80, 0xff];
     let image = ImageAsset::new(2, 2, ColorFormat::A8, 2, Cow::Borrowed(&pixels))
@@ -1687,11 +1760,16 @@ fn typed_container() -> Vec<u8> {
     ])
 }
 
+/// 构造 1×1 `A8` 原始图像对应的媒体负载。
+///
+/// # 返回值
+/// 返回编码后的原始图像负载字节向量。
 fn raw_a8_media_payload() -> Vec<u8> {
     let surface = SurfaceDescriptor::new(1, 1, SampleLayout::A8, ColorDescription::NONE).unwrap();
     RawImageAsset::new(surface, &[&[0x7f]]).encode().unwrap()
 }
 
+/// 验证原生单元索引的构造、查找与正反向迭代不分配，且范围结果精确。
 #[test]
 fn native_unit_index_lookup_and_iteration_allocate_nothing() {
     use ecsx::image::UnitIndex;
@@ -1712,6 +1790,7 @@ fn native_unit_index_lookup_and_iteration_allocate_nothing() {
     assert_eq!(allocations, 0);
 }
 
+/// 验证共享瓦片网格与色度平面区域解析零分配，且边缘瓦片尺寸正确。
 #[test]
 fn shared_tile_and_chroma_region_resolution_allocate_nothing() {
     let surface = SurfaceDescriptor::new(
@@ -1737,6 +1816,7 @@ fn shared_tile_and_chroma_region_resolution_allocate_nothing() {
     assert_eq!(allocations, 0);
 }
 
+/// 验证 `SampleLayout::planes` 计算平面最小步长时不分配，并得到预期总和。
 #[test]
 fn image_plane_geometry_allocates_nothing() {
     let (observed, allocations) = count_allocations(|| {
@@ -1749,6 +1829,7 @@ fn image_plane_geometry_allocates_nothing() {
     assert_eq!(allocations, 0);
 }
 
+/// 验证打开原始图像视图和遍历平面时不分配，并读到预期字节。
 #[test]
 fn raw_image_open_and_plane_iteration_allocate_nothing() {
     let bytes = raw_a8_media_payload();
@@ -1766,6 +1847,7 @@ fn raw_image_open_and_plane_iteration_allocate_nothing() {
     assert_eq!(allocations, 0);
 }
 
+/// 验证原始图像的尺寸计算、编码与重新打开全程零分配，且不越界写入输出缓冲区。
 #[test]
 fn raw_image_sizing_encoding_and_reopen_allocate_nothing() {
     let surface = SurfaceDescriptor::new(
@@ -1801,6 +1883,7 @@ fn raw_image_sizing_encoding_and_reopen_allocate_nothing() {
     assert_eq!(&output[needed..], &[0xa5; 11]);
 }
 
+/// 验证表面内存规划零分配，且返回的字节长度、基址对齐与总步长符合预期。
 #[test]
 fn image_surface_memory_planning_allocates_nothing() {
     let surface = SurfaceDescriptor::new(
@@ -1832,6 +1915,7 @@ fn image_surface_memory_planning_allocates_nothing() {
     assert_eq!(allocations, 0);
 }
 
+/// 验证解码视图与作者视图的构造零分配，且平面指针仍指向原像素数据。
 #[test]
 fn decoded_surface_views_allocate_nothing_and_keep_plane_pointers() {
     let payload = raw_a8_media_payload();
@@ -1853,6 +1937,7 @@ fn decoded_surface_views_allocate_nothing_and_keep_plane_pointers() {
     );
 }
 
+/// 验证借用读取遍历各 chunk 零分配、文档打开只分配节点表、写出到调用方缓冲区零分配，且往返保持各 chunk 元数据与负载。
 #[test]
 fn borrowed_reads_and_caller_buffer_encoding_allocate_nothing() {
     let bytes = typed_container();
@@ -1921,6 +2006,7 @@ fn borrowed_reads_and_caller_buffer_encoding_allocate_nothing() {
     assert_eq!(finished.as_ref(), bytes);
 }
 
+/// 验证分区图像的无变化替换保持未脏、重编码零分配且字节完全一致。
 #[test]
 fn sectioned_image_noop_edits_and_reencoding_allocate_nothing() {
     let surface = SurfaceDescriptor::new(
@@ -1958,6 +2044,7 @@ fn sectioned_image_noop_edits_and_reencoding_allocate_nothing() {
     assert_eq!(out, bytes);
 }
 
+/// 验证原始表面复制只使用调用方缓冲区，对齐正确且不越界写入。
 #[test]
 fn raw_surface_transfer_uses_only_the_caller_buffer() {
     #[repr(align(64))]
@@ -1992,6 +2079,7 @@ fn raw_surface_transfer_uses_only_the_caller_buffer() {
     assert_eq!(&output.0[192..], &[0xa5; 64]);
 }
 
+/// 验证逻辑平面的行切片与行迭代借用底层字节且零分配。
 #[test]
 fn logical_plane_rows_borrow_without_allocating() {
     use ecsx::image::{ColorDescription, RawImageAsset, SampleLayout, SurfaceDescriptor};
@@ -2015,6 +2103,7 @@ fn logical_plane_rows_borrow_without_allocating() {
     assert_eq!(allocations, 0);
 }
 
+/// 验证稀疏单元选择的迭代、索引与位置查询零分配。
 #[test]
 fn sparse_unit_selection_borrows_without_allocation() {
     use ecsx::image::UnitSelection;
@@ -2033,6 +2122,7 @@ fn sparse_unit_selection_borrows_without_allocation() {
     assert_eq!(allocations, 0);
 }
 
+/// 验证图像单元解析瓦片、选择与索引等共享元数据零分配，并得到正确数据指针与平面区域。
 #[test]
 fn image_units_resolve_shared_metadata_without_allocation() {
     use ecsx::coding::{CodingId, CodingRecord};
@@ -2064,6 +2154,7 @@ fn image_units_resolve_shared_metadata_without_allocation() {
     assert_eq!(allocations, 0);
 }
 
+/// 验证覆盖预算校验与选择窗口操作零分配并通过检查。
 #[test]
 fn image_coverage_and_selection_windows_allocate_nothing() {
     use ecsx::coding::{CodingId, CodingRecord};
@@ -2089,6 +2180,7 @@ fn image_coverage_and_selection_windows_allocate_nothing() {
     assert_eq!(allocations, 0);
 }
 
+/// 验证手工构造的编码图像在打开、分组准备与单元校验过程中零分配。
 #[test]
 fn encoded_image_open_prepare_and_integrity_allocate_nothing() {
     use ecsx::image::{CoverageBudget, EncodedImageView};
@@ -2130,6 +2222,7 @@ fn encoded_image_open_prepare_and_integrity_allocate_nothing() {
     assert_eq!(allocations, 0);
 }
 
+/// 验证解码单元内存规划零分配，并返回正确的字节长度、平面区域与数据偏移。
 #[test]
 fn decoded_unit_memory_planning_allocates_nothing() {
     use ecsx::coding::{CodingId, CodingRecord};

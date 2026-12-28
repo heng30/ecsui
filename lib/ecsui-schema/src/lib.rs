@@ -1,8 +1,7 @@
-//! Shared `#![no_std]` schema tables for `ecsui`, `ecsui-macros`, `ecsil`, `mircc`, and `mirvm`.
+//! 供 `ecsui`、`ecsui-macros`、`ecsil`、`mircc` 与 `mirvm` 共用的 `#![no_std]` 模式表。
 //!
-//! Defines stable numeric identifiers, bitmasks, descriptors, and deterministic ABI
-//! fingerprints for built-in widgets, styles, reactive/responsive properties, events,
-//! easing curves, colour tokens, binding roles, and external extensions.
+//! 定义内置控件、样式、响应式/自适应属性、事件、缓动曲线、颜色令牌、绑定角色与外部扩展的
+//! 稳定数值标识符、位掩码、描述符以及确定性 ABI 指纹。
 
 #![no_std]
 
@@ -18,23 +17,49 @@ pub mod prop;
 pub mod style;
 pub mod widget;
 
-/// Major schema wire version embedded in compiled bytecode module headers.
+/// 嵌入编译后字节码模块头部的模式线格式主版本号。
 pub const SCHEMA_ABI_VERSION: u16 = 1;
 
+/// FNV-1a 64 位哈希的偏移基值。
 const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+/// FNV-1a 64 位哈希的质数乘子。
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 
+/// 将单个字节混入 FNV-1a 64 位哈希。
+///
+/// # 参数
+/// - `hash`: 当前哈希状态。
+/// - `byte`: 待混入的字节。
+///
+/// # 返回值
+/// 混入该字节后的新哈希值。
 const fn fnv_u8(mut hash: u64, byte: u8) -> u64 {
     hash ^= byte as u64;
     hash.wrapping_mul(FNV_PRIME)
 }
 
+/// 将 `u16` 按小端字节序混入 FNV-1a 64 位哈希。
+///
+/// # 参数
+/// - `hash`: 当前哈希状态。
+/// - `value`: 待混入的值。
+///
+/// # 返回值
+/// 混入两个字节后的新哈希值。
 const fn fnv_u16(hash: u64, value: u16) -> u64 {
     let bytes = value.to_le_bytes();
     let hash = fnv_u8(hash, bytes[0]);
     fnv_u8(hash, bytes[1])
 }
 
+/// 将字符串的 UTF-8 字节及终止标记混入 FNV-1a 64 位哈希。
+///
+/// # 参数
+/// - `hash`: 当前哈希状态。
+/// - `value`: 待混入的字符串。
+///
+/// # 返回值
+/// 混入字符串内容与 `0xff` 终止字节后的新哈希值。
 const fn fnv_str(mut hash: u64, value: &str) -> u64 {
     let bytes = value.as_bytes();
     let mut i = 0;
@@ -45,11 +70,10 @@ const fn fnv_str(mut hash: u64, value: &str) -> u64 {
     fnv_u8(hash, 0xff)
 }
 
-/// Deterministic 64-bit ABI fingerprint computed over all built-in schema tables.
+/// 基于全部内置模式表计算的确定性 64 位 ABI 指纹。
 ///
-/// Any change to built-in numeric IDs, widget descriptors, style fields, property
-/// descriptors, event IDs, easing curves, colour tokens, or ECS descriptors changes this fingerprint,
-/// allowing `mirvm` to reject mismatched bytecode modules before execution.
+/// 内置数值 ID、控件描述符、样式字段、属性描述符、事件 ID、缓动曲线、颜色令牌或 ECS 描述符的任何变化
+/// 都会改变该指纹，使 `mirvm` 能在执行前拒绝不匹配的字节码模块。
 pub const fn schema_abi_fingerprint() -> u64 {
     let mut hash = fnv_u16(FNV_OFFSET_BASIS, SCHEMA_ABI_VERSION);
 
@@ -201,6 +225,15 @@ pub const fn schema_abi_fingerprint() -> u64 {
     hash_ecs(hash, ecs::BUILTIN_ECS_COMPS, ecs::BUILTIN_ECS_RESOURCES)
 }
 
+/// 将内置 ECS 组件与资源描述符表混入 ABI 哈希。
+///
+/// # 参数
+/// - `hash`: 当前哈希状态。
+/// - `components`: 内置组件描述符切片。
+/// - `resources`: 内置资源 ID 与名称对切片。
+///
+/// # 返回值
+/// 混入 ECS 描述符后的新哈希值。
 const fn hash_ecs(
     mut hash: u64,
     components: &[ecs::BuiltinCompDesc],
@@ -240,6 +273,14 @@ const fn hash_ecs(
     hash
 }
 
+/// 将内置挂载描述符表混入 ABI 哈希。
+///
+/// # 参数
+/// - `hash`: 当前哈希状态。
+/// - `enchants`: 内置挂载描述符切片。
+///
+/// # 返回值
+/// 混入挂载描述符后的新哈希值。
 const fn hash_enchants(mut hash: u64, enchants: &[enchant::EnchantDesc]) -> u64 {
     hash = fnv_str(hash, "BUILTIN_ENCHANTS");
     hash = fnv_u16(hash, enchants.len() as u16);
@@ -269,6 +310,7 @@ const fn hash_enchants(mut hash: u64, enchants: &[enchant::EnchantDesc]) -> u64 
 mod tests {
     use super::*;
 
+    /// 断言 ECS 字段顺序变化与资源表删减都会改变 ABI 哈希。
     #[test]
     fn ecs_abi_changes_with_field_order_and_resource_additions() {
         const BASE: ecs::BuiltinCompDesc =
@@ -286,6 +328,7 @@ mod tests {
         );
     }
 
+    /// 断言模式 ABI 指纹非零且多次调用结果一致。
     #[test]
     fn fingerprint_is_nonzero_and_deterministic() {
         let first = schema_abi_fingerprint();
@@ -294,6 +337,7 @@ mod tests {
         assert_eq!(first, second);
     }
 
+    /// 断言挂载项的 ID、名称、参数及调度标志变化都会改变哈希。
     #[test]
     fn enchant_abi_changes_with_wire_layout_and_scheduling() {
         let base = enchant::BUILTIN_ENCHANTS[7];
@@ -342,6 +386,7 @@ mod tests {
         );
     }
 
+    /// 断言样式字段 ID 落在 64 位掩码范围内且互不重复。
     #[test]
     fn style_field_ids_fit_in_mask_and_are_unique() {
         let mut seen = style::StyleFieldMask::EMPTY;
@@ -358,6 +403,7 @@ mod tests {
         assert_eq!(style::STYLE_FIELDS.len(), style::StyleFieldId::COUNT);
     }
 
+    /// 断言控件、属性与事件表的 ID 唯一且与枚举下标一致。
     #[test]
     fn widget_prop_event_tables_have_unique_ids() {
         assert_eq!(widget::BUILTIN_WIDGETS.len(), widget::WidgetId::COUNT);

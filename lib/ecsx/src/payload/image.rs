@@ -12,7 +12,7 @@ use crate::reader::FlatImageLayout;
 #[cfg(test)]
 use crate::reader::ReadError;
 
-/// Failure while validating MIRX image metadata, planes, or an IMAGE payload.
+/// 校验 MIRX 图像元数据、平面或 IMAGE 载荷时发生的失败。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum ImagePayloadError {
@@ -28,6 +28,7 @@ pub enum ImagePayloadError {
 }
 
 impl From<ImageReadError> for ImagePayloadError {
+    /// 把图像读取错误映射为对应的载荷错误，媒体与原始视图错误统一归入 `Media`。
     fn from(error: ImageReadError) -> Self {
         match error {
             ImageReadError::Media(error) => Self::Media(RawImageViewError::Media(error)),
@@ -37,7 +38,7 @@ impl From<ImageReadError> for ImagePayloadError {
     }
 }
 
-/// Failure while encoding a canonical MIRX IMAGE payload.
+/// 编码规范 MIRX IMAGE 载荷时发生的失败。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum ImageAssetEncodeError {
@@ -47,6 +48,7 @@ pub enum ImageAssetEncodeError {
 }
 
 impl From<ImagePayloadError> for ImageAssetEncodeError {
+    /// 把载荷校验错误包装为资产编码错误。
     fn from(value: ImagePayloadError) -> Self {
         Self::InvalidPayload(value)
     }
@@ -72,10 +74,9 @@ pub(crate) struct ImageAssetParts<'a> {
     pub(crate) extra: Option<Cow<'a, [u8]>>,
 }
 
-/// Editable MIRX image metadata and copy-on-write planes.
+/// 可编辑的 MIRX 图像元数据与写时复制平面。
 ///
-/// Construction does not validate plane lengths. Document mutations validate
-/// the complete asset before changing document state.
+/// 构造时不校验平面长度；对文档的修改会在改变文档状态前校验完整资产。
 #[derive(Debug, Eq, PartialEq)]
 pub struct ImageAsset<'a> {
     meta: ImageMeta,
@@ -84,6 +85,14 @@ pub struct ImageAsset<'a> {
 }
 
 impl<'a> ImageAsset<'a> {
+    /// 构造未校验的图像资产，使用指定宽高、颜色格式、行步长与主平面数据，不附带额外平面。
+    ///
+    /// # 参数
+    /// - `width`: 图像宽度（像素）。
+    /// - `height`: 图像高度（像素）。
+    /// - `format`: 颜色格式，决定最小步长与额外平面大小。
+    /// - `stride`: 主平面每行的字节步长。
+    /// - `main`: 主平面像素数据。
     pub const fn new(
         width: u32,
         height: u32,
@@ -103,63 +112,78 @@ impl<'a> ImageAsset<'a> {
         }
     }
 
+    /// 附加额外平面数据（如调色板或 alpha 平面）并返回自身。
+    ///
+    /// # 参数
+    /// - `extra`: 额外平面的原始字节。
     pub fn with_extra(mut self, extra: Cow<'a, [u8]>) -> Self {
         self.extra = Some(extra);
         self
     }
 
+    /// 返回图像宽度（像素）。
     pub const fn width(&self) -> u32 {
         self.meta.width
     }
 
+    /// 返回图像高度（像素）。
     pub const fn height(&self) -> u32 {
         self.meta.height
     }
 
+    /// 返回图像的颜色格式。
     pub const fn format(&self) -> ColorFormat {
         self.meta.format
     }
 
+    /// 返回主平面每行的字节步长。
     pub const fn stride(&self) -> u32 {
         self.meta.stride
     }
 
+    /// 返回主平面原始字节切片。
     pub fn main(&self) -> &[u8] {
         self.main.as_ref()
     }
 
+    /// 返回额外平面字节切片；未设置额外平面时返回 `None`。
     pub fn extra(&self) -> Option<&[u8]> {
         self.extra.as_deref()
     }
 
-    /// Returns the exact size of this asset's canonical IMAGE payload.
+    /// 返回该资产规范 IMAGE 载荷的精确字节长度。
     pub fn encoded_payload_len(&self) -> Result<usize, ImageAssetEncodeError> {
         Ok(self.payload_plan()?.encoded_len())
     }
 
-    /// Encodes a canonical IMAGE payload into the start of `out`.
+    /// 把规范 IMAGE 载荷编码到 `out` 的开头。
     ///
-    /// The complete asset is validated before output capacity is inspected.
-    /// Errors leave `out` unchanged, and success preserves any unused suffix.
+    /// 检查输出容量之前会先校验完整资产。出错时 `out` 保持不变，成功时保留未使用的尾部字节。
     pub fn encode_payload_into(&self, out: &mut [u8]) -> Result<usize, ImageAssetEncodeError> {
         self.payload_plan()?.copy_payload_into(out)
     }
 
-    /// Allocates and encodes one exact-length canonical IMAGE payload.
+    /// 分配并编码一个长度精确的规范 IMAGE 载荷。
     pub fn encode_payload(&self) -> Result<Vec<u8>, ImageAssetEncodeError> {
         self.payload_plan()?.payload_to_vec()
     }
 
+    /// 校验资产平面并构造载荷编码计划。
+    ///
+    /// # 错误
+    /// 元数据或平面不合法时返回 `InvalidPayload` 包装的具体载荷错误。
     pub(crate) fn payload_plan(&self) -> Result<ImagePayloadPlan<'_>, ImageAssetEncodeError> {
         let planes = ImagePlanes::new(self.meta, self.main(), self.extra())
             .map_err(ImageAssetEncodeError::InvalidPayload)?;
         ImagePayloadPlan::from_planes(planes).map_err(ImageAssetEncodeError::InvalidPayload)
     }
 
+    /// 返回资产的元数据副本。
     pub(crate) const fn meta(&self) -> ImageMeta {
         self.meta
     }
 
+    /// 把资产解构为元数据与各平面的所有权。
     pub(crate) fn into_parts(self) -> ImageAssetParts<'a> {
         ImageAssetParts {
             meta: self.meta,
@@ -169,6 +193,16 @@ impl<'a> ImageAsset<'a> {
     }
 }
 
+/// 校验图像元数据与主/额外平面的长度是否匹配，并返回两平面的字节大小。
+///
+/// # 参数
+/// - `meta`: 图像元数据，步长必须不小于格式最小步长。
+/// - `main`: 主平面字节切片，长度必须等于步长乘高度。
+/// - `extra`: 额外平面字节切片，`None` 视为空。
+///
+/// # 错误
+/// 步长不足返回 `StrideTooSmall`，尺寸计算溢出返回 `SizeOverflow`，
+/// 主平面或额外平面长度不符时返回对应的 `LengthMismatch`。
 pub(crate) fn validate_image_planes(
     meta: ImageMeta,
     main: &[u8],
@@ -230,6 +264,15 @@ pub(crate) struct ImagePlanes<'a> {
 }
 
 impl<'a> ImagePlanes<'a> {
+    /// 校验元数据与平面后构造已校验的平面集合。
+    ///
+    /// # 参数
+    /// - `meta`: 图像元数据。
+    /// - `main`: 主平面字节切片。
+    /// - `extra`: 额外平面字节切片。
+    ///
+    /// # 错误
+    /// 平面校验失败时返回 `ImagePayloadError`。
     pub(crate) fn new(
         meta: ImageMeta,
         main: &'a [u8],
@@ -248,6 +291,12 @@ impl<'a> ImagePlanes<'a> {
         })
     }
 
+    /// 从已有视图组装平面集合，并把两平面长度转换为 `u32` 大小。
+    ///
+    /// 不做平面长度或步长校验，假定视图已由上层校验。
+    ///
+    /// # 错误
+    /// 主平面或额外平面长度超出 `u32` 时返回 `SizeOverflow`。
     pub(crate) fn from_view(image: ImageView<'a>) -> Result<Self, ImagePayloadError> {
         let main_size =
             u32::try_from(image.main.len()).map_err(|_| ImagePayloadError::SizeOverflow)?;
@@ -273,6 +322,10 @@ pub(crate) struct ImagePayloadPlan<'a> {
 }
 
 impl<'a> ImagePayloadPlan<'a> {
+    /// 从已校验平面生成载荷计划，校验打包表面表示并计算载荷长度。
+    ///
+    /// # 错误
+    /// 图像无法表示为打包表面、表面预检失败或载荷长度超出 `u32` 时返回错误。
     pub(crate) fn from_planes(planes: ImagePlanes<'a>) -> Result<Self, ImagePayloadError> {
         let surface = ImageView::from_validated_planes(
             ImageMeta {
@@ -295,6 +348,10 @@ impl<'a> ImagePayloadPlan<'a> {
         })
     }
 
+    /// 返回计划对应的打包表面视图。
+    ///
+    /// # Panic
+    /// 仅在计划由未通过表面校验的平面构造时 panic。
     pub(crate) fn surface(self) -> SurfaceView<'a> {
         let planes = self.planes;
         ImageView::from_validated_planes(
@@ -310,25 +367,40 @@ impl<'a> ImagePayloadPlan<'a> {
         .surface()
         .expect("validated packed surface")
     }
+    /// 返回载荷的字节长度。
     pub(crate) fn encoded_len(self) -> usize {
         self.payload_size as usize
     }
+    /// 返回载荷长度对应的 `u32` 值。
     pub(crate) const fn payload_size(self) -> u32 {
         self.payload_size
     }
 
+    /// 把规范载荷写入 `out` 开头并返回写入字节数。
+    ///
+    /// # 错误
+    /// 透传表面编码错误并转换为 `ImageAssetEncodeError`，如缓冲区不足。
     pub(crate) fn copy_payload_into(self, out: &mut [u8]) -> Result<usize, ImageAssetEncodeError> {
         self.surface().encode_into(out).map_err(Into::into)
     }
 
+    /// 分配并编码载荷为 `Vec<u8>`。
+    ///
+    /// # 错误
+    /// 编码或分配失败时返回 `ImageAssetEncodeError`。
     pub(crate) fn payload_to_vec(self) -> Result<Vec<u8>, ImageAssetEncodeError> {
         self.surface().encode().map_err(Into::into)
     }
 
+    /// 判断候选字节是否与规范载荷一致；无法比较时返回 false。
     pub(crate) fn equals_payload(self, candidate: &[u8]) -> bool {
         self.surface().matches_payload(candidate).unwrap_or(false)
     }
 
+    /// 把载荷写入 `out`，要求调用方保证容量足够。
+    ///
+    /// # Panic
+    /// 输出容量不足或编码失败时 panic。
     pub(crate) fn emit_payload(self, out: &mut [u8]) {
         self.copy_payload_into(out)
             .expect("validated IMAGE output capacity");
@@ -336,6 +408,7 @@ impl<'a> ImagePayloadPlan<'a> {
 }
 
 impl From<SurfaceEncodeError> for ImageAssetEncodeError {
+    /// 把表面编码错误映射为资产编码错误，预检失败归为无效载荷。
     fn from(error: SurfaceEncodeError) -> Self {
         match error {
             SurfaceEncodeError::Preflight(error) => {
@@ -351,6 +424,7 @@ impl From<SurfaceEncodeError> for ImageAssetEncodeError {
 }
 
 impl crate::image::ImageSource for ImageAsset<'_> {
+    /// 校验资产平面并返回打包表面视图。
     fn view(&self) -> Result<SurfaceView<'_>, ImagePayloadError> {
         let planes = ImagePlanes::new(self.meta, self.main(), self.extra())?;
         Ok(ImagePayloadPlan::from_planes(planes)?.surface())
@@ -358,13 +432,14 @@ impl crate::image::ImageSource for ImageAsset<'_> {
 }
 
 impl crate::image::ImageSource for ImageView<'_> {
+    /// 校验该视图的平面并返回打包表面视图。
     fn view(&self) -> Result<SurfaceView<'_>, ImagePayloadError> {
         let planes = ImagePlanes::new(self.meta, self.main, self.extra)?;
         Ok(ImagePayloadPlan::from_planes(planes)?.surface())
     }
 }
 
-/// Borrowed view over validated MIRX image planes.
+/// 对已校验 MIRX 图像平面的借用视图。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ImageView<'a> {
     meta: ImageMeta,
@@ -373,6 +448,7 @@ pub struct ImageView<'a> {
 }
 
 impl<'a> ImageView<'a> {
+    /// 从已校验的元数据与平面构造视图，不做长度或步长校验。
     pub(crate) const fn from_validated_planes(
         meta: ImageMeta,
         main: &'a [u8],
@@ -381,39 +457,46 @@ impl<'a> ImageView<'a> {
         Self { meta, main, extra }
     }
 
+    /// 返回图像宽度（像素）。
     pub const fn width(&self) -> u32 {
         self.meta.width
     }
 
+    /// 返回图像高度（像素）。
     pub const fn height(&self) -> u32 {
         self.meta.height
     }
 
+    /// 返回主平面每行的字节步长。
     pub const fn stride(&self) -> u32 {
         self.meta.stride
     }
 
+    /// 返回图像的颜色格式。
     pub const fn format(&self) -> ColorFormat {
         self.meta.format
     }
 
+    /// 返回主平面原始字节切片。
     pub const fn main(&self) -> &'a [u8] {
         self.main
     }
 
+    /// 返回额外平面字节切片；无额外平面时为 `None`。
     pub const fn extra(&self) -> Option<&'a [u8]> {
         self.extra
     }
 
-    /// Returns the inline RGBA palette for an indexed image.
+    /// 返回索引图像的内联 RGBA 调色板。
     ///
-    /// I1, I2, I4, and I8 images return their exact borrowed color table.
-    /// Formats without an inline palette, including RGB565A8, return `None`.
+    /// I1、I2、I4 与 I8 图像返回其精确借用调色板表；
+    /// 没有内联调色板的格式（包括 RGB565A8）返回 `None`。
     pub fn inline_palette(&self) -> Option<ColorTableView<'a>> {
         self.meta.format.palette_entries()?;
         ColorTableView::from_rgba_bytes(self.extra?)
     }
 
+    /// 根据 FLAT 布局从完整文件字节中借用主平面与额外平面构造视图。
     pub(crate) fn from_flat_layout(bytes: &'a [u8], layout: FlatImageLayout) -> Self {
         Self {
             meta: layout.meta,
@@ -422,7 +505,7 @@ impl<'a> ImageView<'a> {
         }
     }
 
-    /// Opens a sectioned RAW IMAGE representable by the packed FLAT model.
+    /// 打开一个能被打包 FLAT 模型表示的分段 RAW IMAGE。
     pub fn open_payload(payload: &'a [u8]) -> Result<Self, ImagePayloadError> {
         RawImageView::open(payload)
             .map_err(ImagePayloadError::Media)?
@@ -430,7 +513,7 @@ impl<'a> ImageView<'a> {
             .ok_or(ImagePayloadError::NotRepresentableAsPacked)
     }
 
-    /// Opens a packed sectioned RAW IMAGE and validates its file placement.
+    /// 打开打包的分段 RAW IMAGE 并校验其在文件中的位置。
     pub fn open_payload_at(
         payload: &'a [u8],
         payload_offset: u32,
@@ -457,6 +540,7 @@ mod tests {
         ChunkType, ImageChunkInput, Reader, encode_chunk_image, encode_chunks, types::Color,
     };
 
+    /// 测试覆盖的 16 种颜色格式列表。
     const FORMATS: [ColorFormat; 16] = [
         ColorFormat::I1,
         ColorFormat::I2,
@@ -476,6 +560,7 @@ mod tests {
         ColorFormat::BGRA8888,
     ];
 
+    /// 返回测试中指定颜色格式期望的额外平面字节长度。
     fn expected_extra_len(format: ColorFormat) -> usize {
         match format {
             ColorFormat::I1 => 8,
@@ -487,6 +572,13 @@ mod tests {
         }
     }
 
+    /// 构造带有合法头部、主平面与额外平面均清零的 FLAT 文件字节。
+    ///
+    /// # 参数
+    /// - `format`: 颜色格式。
+    /// - `width`: 图像宽度（像素）。
+    /// - `height`: 图像高度（像素）。
+    /// - `stride`: 主平面行步长（字节）。
     fn flat_file(format: ColorFormat, width: u32, height: u32, stride: u32) -> Vec<u8> {
         let main_len = usize::try_from(stride.checked_mul(height).unwrap()).unwrap();
         let extra_len = usize::try_from(format.extra_size(width, height, stride).unwrap()).unwrap();
@@ -504,6 +596,10 @@ mod tests {
         bytes
     }
 
+    /// 从 CHUNK 文件字节中找到第一个合法 IMAGE 分块并返回其打包视图。
+    ///
+    /// # Panic
+    /// 找不到合法 IMAGE 分块时 panic。
     fn first_image(bytes: &[u8]) -> ImageView<'_> {
         let reader = Reader::open(bytes).unwrap();
         for chunk in reader.chunks() {
@@ -514,6 +610,7 @@ mod tests {
         panic!("missing IMAGE chunk")
     }
 
+    /// 验证全部格式在带行填充时编码与解码往返一致，长度、尾部保留与平面数据均符合预期。
     #[test]
     fn checked_encoder_round_trips_every_format_with_padded_rows() {
         let width = 9;
@@ -575,6 +672,7 @@ mod tests {
         assert_eq!(ImageView::open_payload(&encoded).unwrap().extra(), None);
     }
 
+    /// 验证编码先校验载荷再检查容量，且失败时不修改输出缓冲区。
     #[test]
     fn encode_into_validates_before_capacity_and_is_failure_atomic() {
         let valid = ImageAsset::new(2, 1, ColorFormat::RGB565A8, 4, Cow::Borrowed(&[1, 2, 3, 4]))
@@ -632,6 +730,7 @@ mod tests {
         assert_eq!(output, [0xa5; 8]);
     }
 
+    /// 验证几何尺寸溢出时载荷长度计算返回 `SizeOverflow` 且不分配内存。
     #[test]
     fn payload_size_arithmetic_checks_wire_boundaries_without_allocating() {
         let geometry_overflow =
@@ -644,6 +743,7 @@ mod tests {
         );
     }
 
+    /// 验证索引图像在载荷、分块与 FLAT 视图中都共享借用的有序内联调色板，且无调色板格式返回 `None`。
     #[test]
     fn indexed_images_share_borrowed_ordered_inline_palette_views() {
         for (format, entries) in [
@@ -753,6 +853,7 @@ mod tests {
         }
     }
 
+    /// 验证每种格式的公开载荷视图都直接借用源数据而不复制。
     #[test]
     fn public_payload_views_borrow_every_format_without_copying() {
         for format in FORMATS {
@@ -831,6 +932,7 @@ mod tests {
         }
     }
 
+    /// 验证分块的 `image()` 访问器按类型过滤，并借用非首个合法 IMAGE 分块。
     #[test]
     fn chunk_view_is_type_gated_and_borrows_non_primary_image() {
         let valid = encode_chunk_image(&ImageChunkInput {
@@ -878,6 +980,7 @@ mod tests {
         );
     }
 
+    /// 验证两种载荷打开器在相对布局与绝对对齐校验上的差异。
     #[test]
     fn payload_openers_separate_relative_layout_from_absolute_alignment() {
         let payload = ImageAsset::new(1, 1, ColorFormat::A8, 1, Cow::Borrowed(&[0x56]))
@@ -886,11 +989,12 @@ mod tests {
         let relative = ImageView::open_payload(&payload).unwrap();
         let placed = ImageView::open_payload_at(&payload, 4).unwrap();
         assert_eq!(relative.main().as_ptr(), placed.main().as_ptr());
-        // Tight RAW data has byte alignment; the container adds its own padding.
+        // 紧凑 RAW 数据按字节对齐；容器会自行添加填充。
         assert_eq!(relative, ImageView::open_payload_at(&payload, 3).unwrap());
         assert!(ImageView::open_payload_at(&payload, u32::MAX).is_err());
     }
 
+    /// 验证两种打开器对每个截断长度的头部都返回对应的 `Truncated` 错误。
     #[test]
     fn payload_openers_reject_every_short_header() {
         let mut bytes = [0; MEDIA_HEADER_LEN + 4];
@@ -910,6 +1014,7 @@ mod tests {
         }
     }
 
+    /// 验证分块视图不会越过其声明的记录边界。
     #[test]
     fn chunk_view_stays_within_its_table_record() {
         let encoded = encode_chunk_image(&ImageChunkInput {
@@ -939,6 +1044,7 @@ mod tests {
         assert_eq!(chunks.next().unwrap().payload(), b"sentinel");
     }
 
+    /// 验证带行填充的 RGB565 主平面直接借用源字节。
     #[test]
     fn borrows_padded_rgb565_main_from_source() {
         let bytes = flat_file(ColorFormat::RGB565, 3, 2, 8);
@@ -951,6 +1057,7 @@ mod tests {
         assert_eq!(image.extra(), None);
     }
 
+    /// 验证奇数宽度索引图像在行填充之后借用到调色板。
     #[test]
     fn borrows_indexed_palette_after_odd_width_rows() {
         let bytes = flat_file(ColorFormat::I4, 3, 2, 2);
@@ -963,6 +1070,7 @@ mod tests {
         );
     }
 
+    /// 验证 RGB565A8 的主平面按步长填充而 alpha 平面紧凑排列。
     #[test]
     fn rgb565a8_uses_padded_main_and_tight_alpha() {
         let bytes = flat_file(ColorFormat::RGB565A8, 3, 2, 8);
@@ -971,6 +1079,7 @@ mod tests {
         assert_eq!(image.extra().unwrap().len(), 6);
     }
 
+    /// 验证过小步长、未知颜色格式与截断平面都被拒绝。
     #[test]
     fn rejects_small_stride_unknown_format_and_truncated_planes() {
         let mut small_stride = flat_file(ColorFormat::RGB565, 3, 2, 6);
@@ -1012,6 +1121,7 @@ mod tests {
         }
     }
 
+    /// 验证尺寸溢出被拒绝，且 CHUNK 文件不提供 FLAT 图像视图。
     #[test]
     fn rejects_format_size_overflow_and_chunk_has_no_flat_view() {
         let mut overflow = flat_file(ColorFormat::RGB565, 1, 1, 2);

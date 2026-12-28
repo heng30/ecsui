@@ -27,6 +27,16 @@ struct ViewArgs {
 }
 
 impl Parse for ViewArgs {
+    /// 解析 `#[view(...)]` 的属性参数，校验 `component` 必填且各可选项不重复。
+    ///
+    /// # 参数
+    /// - `input`: `#[view(...)]` 里的 token 流。
+    ///
+    /// # 返回值
+    /// 解析完成的 `ViewArgs`，未指定时 `priority` 默认为 `60u8`、`invalidation` 默认为 `Visual`。
+    ///
+    /// # 错误
+    /// 参数名未知、重复或取值非法（如 `invalidation` 不是 `Visual`/`Layout`）时返回错误。
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
         let mut component = None;
         let mut name = None;
@@ -134,6 +144,17 @@ impl Parse for ViewArgs {
     }
 }
 
+/// 展开 `#[view(...)]` 属性宏，把标注的函数改写为视图定义模块。
+///
+/// # 参数
+/// - `attr`: `#[view(...)]` 的属性参数。
+/// - `item`: 被标注的函数项。
+///
+/// # 返回值
+/// 生成包含 `render`/`observe`/`view` 等条目的模块 token 流。
+///
+/// # 错误
+/// 属性参数非法、函数签名不合法或参数绑定无法解析时返回错误。
 pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
     let args = syn::parse2::<ViewArgs>(attr)?;
     let function = syn::parse2::<ItemFn>(item)?;
@@ -142,6 +163,16 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
     lower(function, args, bindings)
 }
 
+/// 校验 `#[view]` 标注函数的签名：不得为 `const`/`async`/`unsafe`、不得带 ABI 或可变参数，且返回类型必须省略（即 `()`）。
+///
+/// # 参数
+/// - `function`: 被标注的函数项。
+///
+/// # 返回值
+/// 校验通过时返回 `Ok(())`。
+///
+/// # 错误
+/// 签名包含上述任一不允许的形式时返回对应错误。
 fn validate_function(function: &ItemFn) -> syn::Result<()> {
     let signature = &function.sig;
     if let Some(token) = signature.constness {
@@ -171,6 +202,18 @@ fn validate_function(function: &ItemFn) -> syn::Result<()> {
     Ok(())
 }
 
+/// 解析并校验视图函数的全部参数绑定，检查重名、重复的组件/能力参数以及重复的 watch 选择器。
+///
+/// # 参数
+/// - `inputs`: 函数签名中的参数列表。
+/// - `component_type`: `component = T` 指定的组件类型。
+/// - `invalidation`: 该视图使用的失效策略。
+///
+/// # 返回值
+/// 按声明顺序排列的参数绑定 `BindingSpec` 列表。
+///
+/// # 错误
+/// 参数重名、同类型能力参数重复或 watch 选择器重复时返回错误。
 fn parse_parameters(
     inputs: &Punctuated<FnArg, Token![,]>,
     component_type: &Type,
@@ -231,6 +274,18 @@ fn parse_parameters(
     Ok(bindings)
 }
 
+/// 解析单个视图参数绑定，并校验其形态允许用于 `#[view]`。
+///
+/// # 参数
+/// - `input`: 单个函数参数。
+/// - `component_type`: `component = T` 指定的组件类型。
+/// - `invalidation`: 该视图使用的失效策略。
+///
+/// # 返回值
+/// 解析得到的 `BindingSpec`。
+///
+/// # 错误
+/// 参数是 `self` 接收者、带属性、不是普通标识符模式、角色不受支持或角色约束不满足时返回错误。
 fn parse_parameter(
     input: &FnArg,
     component_type: &Type,
@@ -292,6 +347,19 @@ fn parse_parameter(
     }
 }
 
+/// 构造 `component!()` 参数绑定，并检查宏体内不接受类型参数。
+///
+/// # 参数
+/// - `name`: 绑定名。
+/// - `type_role`: 参数类型位置的 `component!()` 宏。
+/// - `ty`: `component = T` 指定的组件类型。
+/// - `invalidation`: 该视图使用的失效策略。
+///
+/// # 返回值
+/// 只读、必需的组件绑定。
+///
+/// # 错误
+/// `component!(...)` 内写了类型参数时返回错误。
 fn parse_component(
     name: Ident,
     type_role: syn::TypeMacro,
@@ -316,6 +384,17 @@ fn parse_component(
     })
 }
 
+/// 构造 `res!()` 资源参数绑定，并拒绝可变借用。
+///
+/// # 参数
+/// - `name`: 绑定名。
+/// - `type_role`: 参数类型位置的 `res!()` 宏。
+///
+/// # 返回值
+/// 只读的资源绑定。
+///
+/// # 错误
+/// 声明为可变借用的资源时返回错误。
 fn parse_resource(name: Ident, type_role: syn::TypeMacro) -> syn::Result<BindingSpec> {
     let binding = parse_resource_role(name, type_role)?;
     if binding.access != BindingAccess::Read {
@@ -327,6 +406,17 @@ fn parse_resource(name: Ident, type_role: syn::TypeMacro) -> syn::Result<Binding
     Ok(binding)
 }
 
+/// 构造 `query!()` 查询参数绑定，并拒绝可变借用。
+///
+/// # 参数
+/// - `name`: 绑定名。
+/// - `type_role`: 参数类型位置的 `query!()` 宏。
+///
+/// # 返回值
+/// 只读的查询绑定。
+///
+/// # 错误
+/// 查询包含可变借用项时返回错误。
 fn parse_query(name: Ident, type_role: syn::TypeMacro) -> syn::Result<BindingSpec> {
     let binding = parse_query_role(name, type_role)?;
     if binding.access != BindingAccess::Read {
@@ -338,6 +428,18 @@ fn parse_query(name: Ident, type_role: syn::TypeMacro) -> syn::Result<BindingSpe
     Ok(binding)
 }
 
+/// 构造能力参数绑定（`entity!()`、`paint!()` 等），要求宏体内无参数。
+///
+/// # 参数
+/// - `name`: 绑定名。
+/// - `type_role`: 参数类型位置的能力宏。
+/// - `capability`: 能力种类。
+///
+/// # 返回值
+/// 对应的能力绑定；`paint` 为写访问，其余为读访问。
+///
+/// # 错误
+/// 能力宏带参数时返回错误。
 fn parse_capability(
     name: Ident,
     type_role: syn::TypeMacro,
@@ -363,6 +465,16 @@ fn parse_capability(
 struct EmptyRole;
 
 impl Parse for EmptyRole {
+    /// 解析空参数列表，任何参数都会被拒绝。
+    ///
+    /// # 参数
+    /// - `input`: 待解析的 token 流。
+    ///
+    /// # 返回值
+    /// 输入为空时返回 `EmptyRole`。
+    ///
+    /// # 错误
+    /// 输入非空时返回错误。
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
         if input.is_empty() {
             Ok(Self)
@@ -372,6 +484,13 @@ impl Parse for EmptyRole {
     }
 }
 
+/// 返回绑定能力的关键字名称。
+///
+/// # 参数
+/// - `capability`: 能力种类。
+///
+/// # 返回值
+/// 用于错误消息的静态字符串名称（如 `"entity"`、`"paint"`）。
 fn capability_name(capability: BindingCapability) -> &'static str {
     match capability {
         BindingCapability::Entity => "entity",
@@ -381,6 +500,18 @@ fn capability_name(capability: BindingCapability) -> &'static str {
     }
 }
 
+/// 把校验后的视图函数下沉为视图模块代码：生成 `render` 主函数、helper、资源/查询读取、模型投影与观察订阅，并拼装 `ViewDescriptor`。
+///
+/// # 参数
+/// - `function`: 被标注的函数项。
+/// - `args`: 解析后的 `#[view(...)]` 参数。
+/// - `bindings`: 校验后的参数绑定列表。
+///
+/// # 返回值
+/// 包含辅助函数与 `view()` 工厂模块的 token 流。
+///
+/// # 错误
+/// 函数属性分类失败、属性生成失败或参数降级失败时返回错误。
 fn lower(function: ItemFn, args: ViewArgs, bindings: Vec<BindingSpec>) -> syn::Result<TokenStream> {
     let function_name = function.sig.ident;
     let visibility = function.vis;
@@ -618,6 +749,13 @@ fn lower(function: ItemFn, args: ViewArgs, bindings: Vec<BindingSpec>) -> syn::R
     })
 }
 
+/// 为单个绑定生成 helper 函数的参数声明；模型投影绑定不产生 helper 参数。
+///
+/// # 参数
+/// - `binding`: 参数绑定。
+///
+/// # 返回值
+/// 成功时返回参数声明 token；该绑定不参与 helper 时返回 `None`；无法降级时返回 `Some(Err(..))`。
 fn lower_helper_parameter(binding: &BindingSpec) -> Option<syn::Result<TokenStream>> {
     let name = &binding.name;
     match &binding.source {
@@ -644,6 +782,14 @@ fn lower_helper_parameter(binding: &BindingSpec) -> Option<syn::Result<TokenStre
     }
 }
 
+/// 为单个绑定生成调用 helper 函数时的实参表达式。
+///
+/// # 参数
+/// - `binding`: 参数绑定。
+/// - `component_local`: 组件局部变量的标识符。
+///
+/// # 返回值
+/// 成功时返回实参 token；模型投影绑定返回 `None`；无法降级时返回 `Some(Err(..))`。
 fn lower_helper_argument(
     binding: &BindingSpec,
     component_local: &Ident,
@@ -672,6 +818,14 @@ fn lower_helper_argument(
     }
 }
 
+/// 为单个绑定生成 `render` 函数中的读取语句（资源与查询）。
+///
+/// # 参数
+/// - `binding`: 参数绑定。
+/// - `function_name`: 视图函数名，用于必需资源缺失时的 panic 消息。
+///
+/// # 返回值
+/// 成功时返回读取语句 token；组件、模型与能力绑定返回 `None`；无法降级时返回 `Some(Err(..))`。
 fn lower_render_fetch(
     binding: &BindingSpec,
     function_name: &Ident,
@@ -705,6 +859,18 @@ fn lower_render_fetch(
     }
 }
 
+/// 按声明顺序反向包裹函数体，为每个模型投影绑定插入 `ModelHandle::read` / `OptionalModelHandle::read_optional`。
+///
+/// # 参数
+/// - `bindings`: 参数绑定列表。
+/// - `component_local`: 组件局部变量的标识符。
+/// - `body`: 被包裹的原始函数体。
+///
+/// # 返回值
+/// 插入模型投影读取后的函数体 token。
+///
+/// # 错误
+/// 模型投影绑定声明为 `many` 基数时返回错误。
 fn lower_model_reads(
     bindings: &[BindingSpec],
     component_local: &Ident,
@@ -739,6 +905,18 @@ fn lower_model_reads(
     Ok(body)
 }
 
+/// 生成 `observe` 函数，为每个 `watch(...)` 选择器注册观察订阅。
+///
+/// # 参数
+/// - `bindings`: 参数绑定列表。
+/// - `component`: `component = T` 指定的组件类型。
+/// - `generics`: 原视图函数的泛型参数。
+///
+/// # 返回值
+/// `observe` 函数的 token 流；没有订阅时返回空 token 流。
+///
+/// # Panic
+/// 当 `watch` 选择器缺少对应的模型投影绑定（编译期已保证的内部不变式被破坏）时会 panic。
 fn lower_observation(
     bindings: &[BindingSpec],
     component: &Type,
@@ -805,6 +983,13 @@ fn lower_observation(
     })
 }
 
+/// 为资源或查询绑定生成混合站点（mixed-site）的局部变量标识符，避免与用户变量冲突。
+///
+/// # 参数
+/// - `name`: 绑定名。
+///
+/// # 返回值
+/// 形如 `__ecsui_resource_<name>` 的标识符。
 fn fetched_name(name: &Ident) -> Ident {
     format_ident!("__ecsui_resource_{name}", span = Span::mixed_site())
 }
@@ -814,12 +999,24 @@ mod tests {
     use super::expand;
     use quote::quote;
 
+    /// 调用 `expand` 并返回展开结果的字符串，展开失败时 panic。
+    ///
+    /// # 参数
+    /// - `attr`: `#[view(...)]` 的属性参数。
+    /// - `item`: 被标注的函数项。
+    ///
+    /// # 返回值
+    /// 展开后 token 流的字符串形式。
+    ///
+    /// # Panic
+    /// `expand` 返回错误时 panic。
     fn expand_ok(attr: proc_macro2::TokenStream, item: proc_macro2::TokenStream) -> String {
         expand(attr, item)
             .unwrap_or_else(|error| panic!("unexpected expansion error: {error}"))
             .to_string()
     }
 
+    /// 验证空函数体视图仍保留控件能力（attach/input/systems）与观察槽位，但不生成 `render` 与参数读取。
     #[test]
     fn empty_body_keeps_widget_capabilities_without_paint_or_parameter_fetches() {
         let expanded = expand_ok(
@@ -857,6 +1054,7 @@ mod tests {
         assert!(expanded.contains("query_dependencies : const { & [] }"));
     }
 
+    /// 验证 `query!()` 参数走共享降级路径，只读取一次当前行并把查询依赖写入 `query_dependencies`。
     #[test]
     fn query_parameters_use_shared_lowering_and_fetch_the_complete_current_row() {
         let expanded = expand_ok(
@@ -904,6 +1102,7 @@ mod tests {
         }
     }
 
+    /// 验证 `query_dependencies` 包含可选项与存在性过滤类型，但不包含 `Entity` 与组件类型。
     #[test]
     fn query_dependency_metadata_includes_optional_and_presence_filter_types_not_entity() {
         let expanded = expand_ok(
@@ -926,6 +1125,7 @@ mod tests {
         assert!(!expanded.contains("TypeId :: of :: < Board >"));
     }
 
+    /// 验证 `query!()` 拒绝可变项与缺少必需驱动项的写法，并返回对应错误消息。
     #[test]
     fn query_roles_reject_writes_and_keep_the_shared_positive_driver_rule() {
         for role in [quote!(mut Switch), quote!(Switch, mut Position)] {
@@ -973,6 +1173,7 @@ mod tests {
         );
     }
 
+    /// 验证空函数体视图中的 `query!()` 参数只做类型与依赖登记，不生成 `render` 或读取调用。
     #[test]
     fn empty_query_view_checks_types_and_dependencies_without_a_render_fetch() {
         let expanded = expand_ok(
@@ -992,6 +1193,7 @@ mod tests {
         assert!(!expanded.contains("read_for_view"));
     }
 
+    /// 验证泛型查询标记与依赖保留作者写的相对路径（`self::`、`super::`），并生成正确的泛型调用。
     #[test]
     fn generic_query_markers_and_static_dependencies_keep_relative_author_paths() {
         let expanded = expand_ok(
@@ -1018,6 +1220,7 @@ mod tests {
         assert!(expanded.contains("Some ((60u8 , render :: < T >))"));
     }
 
+    /// 验证只要函数体非空就按绘制视图处理，即使函数体里没有任何绘制调用。
     #[test]
     fn nonempty_body_remains_paint_even_without_drawing() {
         for body in [
@@ -1047,6 +1250,7 @@ mod tests {
         }
     }
 
+    /// 验证显式声明的各角色参数（组件、模型、资源、实体、绘制）降级为对应代码，且不重复生成模型类型路径。
     #[test]
     fn lowers_explicit_roles_without_repeating_the_raw_model_type() {
         let expanded = expand_ok(
@@ -1092,6 +1296,7 @@ mod tests {
         assert!(!expanded.contains("__ecsui_ctx"));
     }
 
+    /// 验证可选模型投影生成 `read_optional` 与惰性订阅，并只占一个观察槽位。
     #[test]
     fn lowers_optional_model_projection_to_one_static_observation_slot() {
         let expanded = expand_ok(
@@ -1114,6 +1319,7 @@ mod tests {
         );
     }
 
+    /// 验证跨多个模型投影绑定的重复 `watch` 选择器会被拒绝。
     #[test]
     fn rejects_duplicate_watch_across_projection_bindings() {
         let duplicate = expand(
@@ -1129,6 +1335,7 @@ mod tests {
         assert!(duplicate.to_string().contains("declared more than once"));
     }
 
+    /// 验证缺少 `component = T` 或模型投影来源不是 `component.field` 时报错。
     #[test]
     fn view_requires_component_metadata_and_projection_from_that_component() {
         let missing = expand(
@@ -1154,6 +1361,7 @@ mod tests {
         );
     }
 
+    /// 验证组件数据绑定是可选的、不接受类型参数，且 `component` 参数不可重复声明。
     #[test]
     fn component_data_binding_is_optional_and_does_not_repeat_the_type() {
         let marker = expand_ok(
@@ -1198,6 +1406,7 @@ mod tests {
         assert!(duplicate.to_string().contains("duplicate `component`"));
     }
 
+    /// 验证裸类型参数和可变资源参数会被拒绝。
     #[test]
     fn rejects_raw_parameters_and_mutable_resources() {
         let raw = expand(
@@ -1219,6 +1428,7 @@ mod tests {
         assert!(mutable.to_string().contains("mutably borrow a resource"));
     }
 
+    /// 验证可选资源绑定生成 `Option<ResourceRef>` 读取，并拒绝可变的可选资源。
     #[test]
     fn optional_resources_keep_the_shared_read_only_role_contract() {
         let expanded = expand_ok(
@@ -1253,6 +1463,7 @@ mod tests {
         }
     }
 
+    /// 验证同类型能力参数重复与参数上带属性都会被拒绝。
     #[test]
     fn rejects_duplicate_capabilities_and_parameter_attributes() {
         let duplicate = expand(

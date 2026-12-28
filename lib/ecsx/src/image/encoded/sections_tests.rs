@@ -7,10 +7,12 @@ use crate::{
     wire::{write_u16_le, write_u32_le},
 };
 
+/// 以固定 RLE 流构造带指定额外 DATA 字节与是否索引的测试载荷。
 fn payload(extra: usize, indexed: bool) -> alloc::vec::Vec<u8> {
     payload_with_stream(&[0x83, 7], extra, indexed)
 }
 
+/// 按给定流、额外 DATA 字节数与是否附带 INDEX 区段手动拼装媒体载荷，并刷新校验和。
 fn payload_with_stream(stream: &[u8], extra: usize, indexed: bool) -> alloc::vec::Vec<u8> {
     let mut coding = [0; 12];
     CodingTable::encode_into(&[Rle::new().record()], &mut coding).unwrap();
@@ -59,6 +61,7 @@ fn payload_with_stream(stream: &[u8], extra: usize, indexed: bool) -> alloc::vec
     bytes
 }
 
+/// 打开载荷并取出 CODINGS、DATA 区段，绑定为默认表面尺寸的 `EncodedImageView`。
 fn bind(bytes: &[u8]) -> EncodedImageView<'_> {
     let media = MediaPayload::open(bytes).unwrap();
     let surface = SurfaceDescriptor::new(4, 1, SampleLayout::A8, ColorDescription::NONE).unwrap();
@@ -77,6 +80,7 @@ fn bind(bytes: &[u8]) -> EncodedImageView<'_> {
     .unwrap()
 }
 
+/// 通过二分搜索求出给定视图通过预检所需的最小 `max_raster_work`。
 fn required_preflight_work(image: EncodedImageView<'_>) -> u64 {
     let (mut low, mut high) = (0, 100_000);
     while low < high {
@@ -93,6 +97,7 @@ fn required_preflight_work(image: EncodedImageView<'_>) -> u64 {
     low
 }
 
+/// 验证整图解码与预检对其验证的每个 DATA 正文都要计费，并拒绝重复的 DATA 区段。
 #[test]
 fn whole_decode_and_preflight_charge_every_data_body_they_verify() {
     let base = payload(0, false);
@@ -140,7 +145,7 @@ fn whole_decode_and_preflight_charge_every_data_body_they_verify() {
                 .bytes(),
             &[7; 4]
         );
-        // Shared binding is not a second public IMAGE directory policy.
+        // 共享绑定不构成第二套公开的 IMAGE 目录策略。
         assert!(matches!(
             EncodedImageView::open(&bytes),
             Err(EncodedImageError::DuplicateSection(MediaSectionKind::DATA))
@@ -148,6 +153,7 @@ fn whole_decode_and_preflight_charge_every_data_body_they_verify() {
     }
 }
 
+/// 验证所选空表面仍将整个媒体数据的校验和字节计入解码计划。
 #[test]
 fn empty_selected_surface_still_accounts_for_whole_media_validation() {
     for indexed in [false, true] {
@@ -187,6 +193,7 @@ fn empty_selected_surface_still_accounts_for_whole_media_validation() {
     }
 }
 
+/// 验证分区的校验和只覆盖其分区数据，而整图校验和覆盖全部 DATA 并暴露损坏。
 #[test]
 fn region_integrity_is_partition_scoped_while_whole_integrity_covers_all_data() {
     for indexed in [false, true] {

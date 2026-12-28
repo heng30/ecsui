@@ -10,10 +10,12 @@ mod owned;
 pub use crate::error::MetaAccessError;
 pub use owned::{Meta, MetaEncodeError, MetaEntry, MetaMutationError, MetaValue};
 
+/// META 载荷头部字节数（版本字节、标志字节与 2 字节条目数）。
 const HEADER_LEN: usize = 4;
+/// 单个 META 条目头部的字节数（2 字节键长、2 字节类型与标志、4 字节值长）。
 const ENTRY_HEADER_LEN: usize = 8;
 
-/// Failure while validating or opening a META payload.
+/// 校验或打开 META 载荷时发生的失败。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum MetaDecodeError {
@@ -27,8 +29,7 @@ pub enum MetaDecodeError {
         count: u32,
         limit: u32,
     },
-    /// An entry declares bytes beyond the CRC-covered payload prefix.
-    /// `available` excludes the four-byte CRC trailer.
+    /// 条目声明的范围超出 CRC 覆盖的载荷前缀；`available` 不包含四字节 CRC 尾部。
     EntryOutOfBounds {
         index: u16,
         declared_end: u64,
@@ -66,7 +67,7 @@ pub enum MetaDecodeError {
     SizeOverflow,
 }
 
-/// One borrowed META value.
+/// 单个借用的 META 值。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MetaValueRef<'a> {
     Text(&'a str),
@@ -78,14 +79,14 @@ pub enum MetaValueRef<'a> {
     },
 }
 
-/// One borrowed META entry.
+/// 单个借用的 META 条目。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MetaEntryRef<'a> {
     pub key: &'a str,
     pub value: MetaValueRef<'a>,
 }
 
-/// Zero-allocation view over one validated ordered META payload.
+/// 对已校验有序 META 载荷的零分配视图。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MetaView<'a> {
     entries: &'a [u8],
@@ -94,7 +95,7 @@ pub struct MetaView<'a> {
 }
 
 impl<'a> MetaView<'a> {
-    /// Opens and validates one complete META payload without allocating.
+    /// 在不分配内存的情况下打开并校验完整 META 载荷。
     pub fn open_payload(
         payload: &'a [u8],
         limits: &PayloadLimits,
@@ -102,17 +103,17 @@ impl<'a> MetaView<'a> {
         validate_payload_layout(payload, limits)?.validate_crc()
     }
 
-    /// Returns the number of entries in wire order.
+    /// 返回按线格式顺序排列的条目数量。
     pub const fn len(&self) -> usize {
         self.entry_count as usize
     }
 
-    /// Returns whether this META payload contains no entries.
+    /// 返回该 META 载荷是否不包含任何条目。
     pub const fn is_empty(&self) -> bool {
         self.entry_count == 0
     }
 
-    /// Iterates over all entries in wire order without allocating.
+    /// 在不分配内存的情况下按线格式顺序遍历所有条目。
     pub const fn entries(&self) -> MetaEntryIter<'a> {
         MetaEntryIter {
             remaining: self.entries,
@@ -120,17 +121,17 @@ impl<'a> MetaView<'a> {
         }
     }
 
-    /// Returns the first entry whose key is an exact, case-sensitive match.
+    /// 返回键完全匹配（区分大小写）的第一个条目。
     pub fn get_first(&self, key: &str) -> Option<MetaEntryRef<'a>> {
         self.entries().find(|entry| entry.key == key)
     }
 
-    /// Returns the last entry whose key is an exact, case-sensitive match.
+    /// 返回键完全匹配（区分大小写）的最后一个条目。
     pub fn get_last(&self, key: &str) -> Option<MetaEntryRef<'a>> {
         self.entries().filter(|entry| entry.key == key).last()
     }
 
-    /// Iterates over every exact key match in wire order without allocating.
+    /// 在不分配内存的情况下按键完全匹配迭代所有条目，保持线格式顺序。
     pub fn get_all<'b>(
         &'b self,
         key: &'b str,
@@ -150,14 +151,20 @@ pub(crate) struct ValidatedMetaLayout<'a> {
 }
 
 impl<'a> ValidatedMetaLayout<'a> {
+    /// 返回头部声明的条目数量。
     pub(crate) const fn entry_count(&self) -> u16 {
         self.entry_count
     }
 
+    /// 返回已扫描条目的键与值字节总数（不含条目头）。
     pub(crate) const fn meta_bytes(&self) -> usize {
         self.meta_bytes
     }
 
+    /// 校验信封 CRC 后构造可借用的 `MetaView`。
+    ///
+    /// # 错误
+    /// CRC 不匹配、长度不一致或信封错误时返回映射后的 `MetaDecodeError`。
     pub(crate) fn validate_crc(self) -> Result<MetaView<'a>, MetaDecodeError> {
         self.exact.validate_crc().map_err(map_envelope_error)?;
         Ok(MetaView {
@@ -168,6 +175,15 @@ impl<'a> ValidatedMetaLayout<'a> {
     }
 }
 
+/// 校验 META 载荷头部、条目数量与每个条目边界，返回尚未校验 CRC 的布局。
+///
+/// # 参数
+/// - `payload`: 完整的 META 载荷字节。
+/// - `limits`: 条目数、元数据字节数与解码字节数的上限配置。
+///
+/// # 错误
+/// 信封版本不支持、截断、长度不匹配、标志未知、条目数或字节数超限、
+/// 条目越界、键/文本编码非法以及尺寸溢出都会返回对应错误。
 pub(crate) fn validate_payload_layout<'a>(
     payload: &'a [u8],
     limits: &PayloadLimits,
@@ -228,12 +244,13 @@ impl<'a> IntoIterator for MetaView<'a> {
     type Item = MetaEntryRef<'a>;
     type IntoIter = MetaEntryIter<'a>;
 
+    /// 返回按线格式顺序遍历条目的迭代器。
     fn into_iter(self) -> Self::IntoIter {
         self.entries()
     }
 }
 
-/// Iterator over validated borrowed META entries.
+/// 已校验的借用 META 条目的迭代器。
 #[derive(Clone, Debug)]
 pub struct MetaEntryIter<'a> {
     remaining: &'a [u8],
@@ -243,6 +260,10 @@ pub struct MetaEntryIter<'a> {
 impl<'a> Iterator for MetaEntryIter<'a> {
     type Item = MetaEntryRef<'a>;
 
+    /// 解码并返回下一个条目；条目耗尽后返回 `None`。
+    ///
+    /// # Panic
+    /// 输入未经过 `MetaView::open_payload` 校验时 panic。
     fn next(&mut self) -> Option<Self::Item> {
         if self.remaining_entries == 0 {
             return None;
@@ -254,6 +275,7 @@ impl<'a> Iterator for MetaEntryIter<'a> {
         Some(entry)
     }
 
+    /// 返回剩余条目数的精确上下界。
     fn size_hint(&self) -> (usize, Option<usize>) {
         let remaining = usize::from(self.remaining_entries);
         (remaining, Some(remaining))
@@ -268,6 +290,21 @@ struct ScannedEntry {
     meta_bytes: usize,
 }
 
+/// 扫描指定偏移处的单个条目，校验边界、键/文本约束与聚合字节上限。
+///
+/// # 参数
+/// - `covered`: CRC 覆盖的载荷字节切片。
+/// - `offset`: 当前条目的起始偏移。
+/// - `index`: 当前条目的序号，用于错误定位。
+/// - `current_meta_bytes`: 此前条目累计的键与值字节数。
+/// - `limits`: 载荷上限配置。
+///
+/// # 返回值
+/// 返回条目结束偏移与累计后的键值字节数。
+///
+/// # 错误
+/// 头部不足、条目越界、空键、键不是合法 UTF-8 或包含 NUL、已知文本非法、
+/// 字节数超限以及尺寸溢出都会返回对应错误。
 fn scan_entry(
     covered: &[u8],
     offset: usize,
@@ -342,6 +379,10 @@ fn scan_entry(
     Ok(ScannedEntry { end, meta_bytes })
 }
 
+/// 从已校验的剩余字节中解码一个条目。
+///
+/// # 返回值
+/// 解码成功返回 `Some((条目引用, 剩余切片))`，字节不完整或类型不合法时返回 `None`。
 fn decode_validated_entry(remaining: &[u8]) -> Option<(MetaEntryRef<'_>, &[u8])> {
     let key_len = usize::from(read_u16_le(remaining, 0)?);
     let kind = *remaining.get(2)?;
@@ -359,6 +400,7 @@ fn decode_validated_entry(remaining: &[u8]) -> Option<(MetaEntryRef<'_>, &[u8])>
     Some((MetaEntryRef { key, value }, remaining.get(entry_end..)?))
 }
 
+/// 把通用信封错误映射为 META 解码错误。
 fn map_envelope_error(error: EnvelopeError) -> MetaDecodeError {
     match error {
         EnvelopeError::Truncated { needed, available } => {
@@ -383,15 +425,19 @@ mod tests {
     use super::*;
     use crate::{ChunkType, Reader, crc32, encode_chunks};
 
+    /// 空 META 载荷的已知合法字节序列（0 条目，含 CRC 尾部）。
     const EMPTY: [u8; 8] = [0x01, 0x00, 0x00, 0x00, 0x79, 0xb8, 0xf8, 0x99];
+    /// 含单个文本条目的合法 META 载荷字节序列。
     const TEXT: [u8; 18] = [
         0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x6b, 0x76, 0x20,
         0x0a, 0xe0, 0xcc,
     ];
+    /// 含单个字节值条目的合法 META 载荷字节序列。
     const BYTES: [u8; 19] = [
         0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x62, 0x00, 0xff,
         0xe3, 0x2b, 0x85, 0x94,
     ];
+    /// 含单个自定义 kind/flags 扩展条目的合法 META 载荷字节序列。
     const EXTENSION: [u8; 21] = [
         0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x80, 0xa5, 0x04, 0x00, 0x00, 0x00, 0x78, 0xde, 0xad,
         0xbe, 0xef, 0xdd, 0x4a, 0x22, 0xdb,
@@ -405,6 +451,7 @@ mod tests {
         value: &'a [u8],
     }
 
+    /// 按给定原始条目构造带 CRC 的 META 载荷。
     fn payload(entries: &[RawEntry<'_>]) -> Vec<u8> {
         let count = u16::try_from(entries.len()).unwrap();
         let mut covered = Vec::new();
@@ -420,11 +467,13 @@ mod tests {
         seal(covered)
     }
 
+    /// 为已覆盖的载荷内容追加 CRC32 小端尾部。
     fn seal(mut covered: Vec<u8>) -> Vec<u8> {
         covered.extend_from_slice(&crc32(&covered).to_le_bytes());
         covered
     }
 
+    /// 构造 `kind = 0`、`flags = 0` 的文本原始条目。
     fn text<'a>(key: &'a [u8], value: &'a [u8]) -> RawEntry<'a> {
         RawEntry {
             key,
@@ -434,6 +483,7 @@ mod tests {
         }
     }
 
+    /// 构造 `kind = 1`、`flags = 0` 的字节原始条目。
     fn bytes<'a>(key: &'a [u8], value: &'a [u8]) -> RawEntry<'a> {
         RawEntry {
             key,
@@ -443,6 +493,7 @@ mod tests {
         }
     }
 
+    /// 断言 `bytes` 的地址区间完全落在 `payload` 的地址区间内。
     fn assert_borrowed_from(payload: &[u8], bytes: &[u8]) {
         let payload_start = payload.as_ptr() as usize;
         let payload_end = payload_start + payload.len();
@@ -452,6 +503,7 @@ mod tests {
         assert!(borrowed_end <= payload_end);
     }
 
+    /// 验证空载荷、文本、字节与扩展四类独立字面量载荷的解析结果。
     #[test]
     fn independent_literals_cover_empty_text_bytes_and_extensions() {
         let zero = PayloadLimits::EMBEDDED
@@ -496,6 +548,7 @@ mod tests {
         );
     }
 
+    /// 验证键与值都借用输入载荷，且非规范 `(kind, flags)` 组合一律按扩展处理。
     #[test]
     fn values_borrow_the_payload_and_all_noncanonical_pairs_are_extensions() {
         let payload = payload(&[
@@ -560,6 +613,7 @@ mod tests {
         }
     }
 
+    /// 验证重复键查询保留线格式顺序，并严格按字节匹配（含 Unicode 归一化差异）。
     #[test]
     fn duplicate_queries_preserve_wire_order_and_match_exactly() {
         let payload = payload(&[
@@ -605,9 +659,12 @@ mod tests {
         );
     }
 
+    /// 验证条目迭代器可克隆、实现 `ExactSizeIterator` 与 `FusedIterator` 且保持紧凑尺寸。
     #[test]
     fn entry_iterator_is_cloneable_exact_sized_fused_and_compact() {
+        /// 编译期检查给定迭代器实现了 `ExactSizeIterator`。
         fn assert_exact<I: ExactSizeIterator>(_iter: &I) {}
+        /// 编译期检查给定迭代器实现了 `FusedIterator`。
         fn assert_fused<I: FusedIterator>(_iter: &I) {}
 
         let payload = payload(&[text(b"a", b"1"), text(b"b", b"2")]);
@@ -632,6 +689,7 @@ mod tests {
         assert!(size_of::<MetaEntryIter<'_>>() <= 24);
     }
 
+    /// 验证版本、标志、精确结尾与 CRC 校验按固定优先级报错。
     #[test]
     fn version_flags_exact_end_and_crc_have_stable_priority() {
         assert_eq!(
@@ -678,6 +736,7 @@ mod tests {
         ));
     }
 
+    /// 验证声明条目数对应的最小长度检查优先于条目数上限检查。
     #[test]
     fn declared_count_lower_bound_precedes_the_entry_limit() {
         let one_without_entry = seal(alloc::vec![1, 0, 1, 0]);
@@ -706,8 +765,10 @@ mod tests {
         );
     }
 
+    /// 验证条目范围先检查外部线格式长度，再检查物理边界。
     #[test]
     fn entry_ranges_check_the_outer_wire_size_before_physical_bounds() {
+        /// 构造声明指定值长度但实际未携带足够值字节的 META 载荷。
         fn declared_value_payload(value_len: u32) -> Vec<u8> {
             let mut covered = alloc::vec![1, 0, 1, 0, 1, 0, 1, 0];
             covered.extend_from_slice(&value_len.to_le_bytes());
@@ -740,6 +801,7 @@ mod tests {
         );
     }
 
+    /// 验证键与已知文本类型的字符串约束（空键、非法 UTF-8、NUL 键、非法文本，以及允许文本内 NUL）。
     #[test]
     fn keys_and_known_text_enforce_their_string_contracts() {
         assert_eq!(
@@ -773,6 +835,7 @@ mod tests {
         );
     }
 
+    /// 验证聚合 `meta_bytes` 统计所有键值字节且不含条目头部。
     #[test]
     fn aggregate_meta_bytes_include_every_key_and_value_but_not_headers() {
         let aggregate_payload = payload(&[
@@ -808,6 +871,7 @@ mod tests {
         );
     }
 
+    /// 验证 CHUNK 的 `meta` 访问器按类型过滤，并保留指向源数据的借用指针。
     #[test]
     fn chunk_accessor_is_type_gated_and_retains_source_pointers() {
         let bytes = encode_chunks(&[

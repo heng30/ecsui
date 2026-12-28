@@ -7,24 +7,33 @@ use crate::media::CodingRecord;
 #[cfg(test)]
 mod tests;
 
-/// Lossless literal/run coding of fixed-width byte elements.
+/// 定宽字节元素的无损字面量/游程编码。
 ///
-/// Element size defaults to one byte; widths of 2, 3, or 4 bytes may be selected.
-/// no sample layout, row boundary, color conversion, or history is implied.
+/// 元素大小默认为 1 字节，可选 2、3 或 4 字节。
+/// 不隐含样本布局、行边界、颜色转换或历史状态。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Rle {
     element: u8,
 }
 impl Default for Rle {
+    /// 返回使用默认元素大小（1 字节）的 RLE 编解码器。
     fn default() -> Self {
         Self::new()
     }
 }
 
 impl Rle {
+    /// 创建使用默认元素大小（1 字节）的 RLE 编解码器。
     pub const fn new() -> Self {
         Self { element: 1 }
     }
+    /// 设置每个元素的字节宽度并返回更新后的编解码器。
+    ///
+    /// # 参数
+    /// - `bytes`: 元素字节宽度，允许范围为 1..=4。
+    ///
+    /// # 错误
+    /// 宽度超出范围时返回 `RleError::InvalidElementSize`。
     pub fn with_element_size(mut self, bytes: u8) -> Result<Self, RleError> {
         if !(1..=4).contains(&bytes) {
             return Err(RleError::InvalidElementSize(bytes));
@@ -32,9 +41,11 @@ impl Rle {
         self.element = bytes;
         Ok(self)
     }
+    /// 返回每个元素的字节宽度。
     pub const fn element_size(self) -> u8 {
         self.element
     }
+    /// 返回与当前元素大小匹配的规范 `CodingRecord`；1 字节时省略参数。
     pub const fn record(self) -> CodingRecord<'static> {
         let params: &[u8] = match self.element {
             1 => &[],
@@ -44,6 +55,13 @@ impl Rle {
         };
         CodingRecord::new(CodingId::RLE, 1, params)
     }
+    /// 根据编码记录还原 RLE 编解码器配置。
+    ///
+    /// # 参数
+    /// - `record`: 编码记录，编码 ID 须为 `CodingId::RLE` 且修订须为 1。
+    ///
+    /// # 错误
+    /// 编码 ID、修订或参数不符时返回对应错误。
     pub fn from_record(record: CodingRecord<'_>) -> Result<Self, RleError> {
         if record.id() != CodingId::RLE {
             return Err(RleError::UnexpectedCoding(record.id()));
@@ -58,22 +76,22 @@ impl Rle {
         }
     }
 
-    /// Conservative bound: input bytes plus one control per input element.
+    /// 保守上界：输入字节数加上每个输入元素一个控制字节。
     pub fn encoded_bound(self, bytes: usize) -> Result<usize, RleError> {
         bytes
             .checked_add(self.element_count(bytes)?)
             .ok_or(RleError::SizeOverflow)
     }
 
-    /// Exact size of the smaller canonical threshold-two/threshold-three stream.
+    /// 返回阈值二与阈值三两种规范流中较小者的精确大小。
     pub fn encoded_len(self, input: &[u8]) -> Result<usize, RleError> {
         Ok(self.encoding(input)?.bytes)
     }
 
-    /// Counts both literal/run candidates before writing the smaller one.
+    /// 在写出较小者之前先统计两种字面量/游程候选项。
     ///
-    /// No temporary encoding is allocated. Errors leave output unchanged;
-    /// success writes only the encoded prefix. Equal sizes select threshold two.
+    /// 不分配临时编码。出错时输出保持不变；
+    /// 成功时只写入编码前缀。大小相等时选择阈值二。
     pub fn encode_into(self, input: &[u8], output: &mut [u8]) -> Result<usize, RleError> {
         let encoding = self.encoding(input)?;
         if output.len() < encoding.bytes {
@@ -94,7 +112,7 @@ impl Rle {
         Ok(encoding.bytes)
     }
 
-    /// Validates exact input consumption and decoded byte count before writes.
+    /// 在写入前校验精确的输入消耗与解码字节数。
     pub fn plan(self, input: &[u8], decoded_len: usize) -> Result<RleDecodePlan<'_>, RleError> {
         self.element_count(decoded_len)?;
         let mut cursor = Cursor::new(input);
@@ -118,6 +136,13 @@ impl Rle {
         })
     }
 
+    /// 将字节数换算为元素个数，并校验其为元素大小的整数倍。
+    ///
+    /// # 参数
+    /// - `bytes`: 以字节计的长度。
+    ///
+    /// # 错误
+    /// 不能整除时返回 `RleError::PartialElement`。
     fn element_count(self, bytes: usize) -> Result<usize, RleError> {
         let size = usize::from(self.element);
         if !bytes.is_multiple_of(size) {
@@ -128,6 +153,13 @@ impl Rle {
         }
         Ok(bytes / size)
     }
+    /// 分别计数阈值二与阈值三两种候选编码，返回较小者的编码参数。
+    ///
+    /// # 参数
+    /// - `input`: 待编码的原始字节切片。
+    ///
+    /// # 错误
+    /// 输入长度不是元素大小整数倍时返回 `RleError::PartialElement`。
     fn encoding(self, input: &[u8]) -> Result<Encoding, RleError> {
         self.element_count(input.len())?;
         let mut two = Emitter::count();
@@ -146,6 +178,15 @@ impl Rle {
             }
         })
     }
+    /// 计算从第 `index` 个元素开始、上限 128 的连续相同元素数量。
+    ///
+    /// # 参数
+    /// - `input`: 原始字节切片。
+    /// - `index`: 起始元素下标。
+    /// - `count`: 总元素个数。
+    ///
+    /// # 返回值
+    /// 游程长度（元素个数），范围为 1..=128。
     fn run(self, input: &[u8], index: usize, count: usize) -> usize {
         let size = usize::from(self.element);
         let value = &input[index * size..(index + 1) * size];
@@ -158,6 +199,15 @@ impl Rle {
         }
         len
     }
+    /// 按给定阈值将输入编码为字面量与游程并写入发射器。
+    ///
+    /// # 参数
+    /// - `input`: 待编码的原始字节切片。
+    /// - `threshold`: 将连续元素视为游程的最小长度（2 或 3）。
+    /// - `emitter`: 输出发射器，可处于计数模式或写入模式。
+    ///
+    /// # 错误
+    /// 输出字节数溢出或容量不足时返回 `BufferError`。
     fn emit(
         self,
         input: &[u8],
@@ -188,6 +238,16 @@ impl Rle {
         }
         Ok(())
     }
+    /// 从游标读取一个字面量或游程块，返回元素字节切片与重复次数。
+    ///
+    /// # 参数
+    /// - `cursor`: 输入字节游标。
+    ///
+    /// # 返回值
+    /// `(bytes, repeat)`：`bytes` 为元素字节切片，`repeat` 为该块重复次数。
+    ///
+    /// # 错误
+    /// 输入截断或读取溢出时返回对应的 `RleError`。
     fn read<'a>(self, cursor: &mut Cursor<'a>) -> Result<(&'a [u8], usize), RleError> {
         let op = cursor.byte()?;
         let count = usize::from(op & 127) + 1;
@@ -205,7 +265,7 @@ struct Encoding {
     bytes: usize,
 }
 
-/// Immutable validated RLE stream with an exact caller-output requirement.
+/// 不可变的已校验 RLE 流及其精确的调用方输出要求。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RleDecodePlan<'a> {
     codec: Rle,
@@ -213,16 +273,19 @@ pub struct RleDecodePlan<'a> {
     decoded_len: usize,
 }
 impl<'a> RleDecodePlan<'a> {
+    /// 返回该计划使用的 RLE 编解码器。
     pub const fn codec(self) -> Rle {
         self.codec
     }
+    /// 返回该计划借用的编码输入。
     pub const fn input(self) -> &'a [u8] {
         self.input
     }
+    /// 返回解码后的精确字节数。
     pub const fn decoded_len(self) -> usize {
         self.decoded_len
     }
-    /// Replays validated blocks without allocation or partial failure writes.
+    /// 重放已校验的块，不分配内存，也不会在失败时写入部分输出。
     pub fn decode_into(self, output: &mut [u8]) -> Result<usize, RleError> {
         if output.len() < self.decoded_len {
             return Err(RleError::OutputTooSmall {
@@ -247,6 +310,13 @@ impl<'a> RleDecodePlan<'a> {
         });
         Ok(self.decoded_len)
     }
+    /// 按块遍历已校验的 RLE 流，对每个块调用 `consume(元素字节, 重复次数)`。
+    ///
+    /// # 参数
+    /// - `consume`: 接收元素字节切片与重复次数的回调。
+    ///
+    /// # Panic
+    /// 输入必须由 `plan` 校验；否则内部 `expect` 会 panic。
     pub(crate) fn for_each_block(self, mut consume: impl FnMut(&[u8], usize)) {
         let mut cursor = Cursor::new(self.input);
         while cursor.position < self.input.len() {
@@ -256,7 +326,7 @@ impl<'a> RleDecodePlan<'a> {
     }
 }
 
-/// Invalid RLE profile, element geometry, bitstream, or caller buffer.
+/// 无效的 RLE 配置、元素几何、位流或调用方缓冲区。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum RleError {
@@ -272,6 +342,10 @@ pub enum RleError {
     TrailingData { offset: usize },
 }
 impl From<BufferError> for RleError {
+    /// 将缓冲区错误转换为 RLE 错误。
+    ///
+    /// # 参数
+    /// - `error`: 缓冲区层的错误。
     fn from(error: BufferError) -> Self {
         match error {
             BufferError::SizeOverflow => Self::SizeOverflow,

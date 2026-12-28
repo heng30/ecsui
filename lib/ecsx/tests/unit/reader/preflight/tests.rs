@@ -12,6 +12,7 @@ use crate::{
     crc32, encode_chunk_image, encode_chunks, encode_flat,
 };
 
+/// 构造一份合法的 `IMAGE` 区段载荷字节，供关键载荷预检用例使用。
 fn valid_image_payload() -> Vec<u8> {
     let pixels = [1, 2, 3, 4];
     let file = encode_chunk_image(&ImageChunkInput {
@@ -35,11 +36,19 @@ fn valid_image_payload() -> Vec<u8> {
     file[start..start + size].to_vec()
 }
 
+/// 用给定区段标志把合法图像载荷封装为单区段文件。
+///
+/// # 参数
+/// - `flags`: 写入区段目录的标志位。
+///
+/// # 返回值
+/// 编码后的完整文件字节。
 fn image_file(flags: u16) -> Vec<u8> {
     let payload = valid_image_payload();
     encode_chunks(&[(chunk_type::IMAGE, flags, &payload)])
 }
 
+/// 构造一份合法的 `FONT` 区段载荷字节（含字形表、cmap、步进与覆盖率资源）。
 fn valid_font_payload() -> Vec<u8> {
     use crate::font::{
         CmapEntry, FontAdvanceSource, FontAsset, FontFace, FontRepresentation, GlyphId, GlyphMap,
@@ -76,16 +85,41 @@ fn valid_font_payload() -> Vec<u8> {
         .unwrap()
 }
 
+/// 用给定区段标志把合法字体载荷封装为单区段文件。
+///
+/// # 参数
+/// - `flags`: 写入区段目录的标志位。
+///
+/// # 返回值
+/// 编码后的完整文件字节。
 fn font_file(flags: u16) -> Vec<u8> {
     let payload = valid_font_payload();
     encode_chunks(&[(chunk_type::FONT, flags, &payload)])
 }
 
+/// 用给定区段标志把场景编码结果封装为单区段 `VECTOR` 文件。
+///
+/// # 参数
+/// - `flags`: 写入区段目录的标志位。
+/// - `scene`: 待编码的场景。
+///
+/// # 返回值
+/// 编码后的完整文件字节。
+///
+/// # Panic
+/// 场景编码失败时 `unwrap` 会 panic。
 fn vector_file(flags: u16, scene: &Scene) -> Vec<u8> {
     let payload = scene.encode().unwrap();
     encode_chunks(&[(chunk_type::VECTOR, flags, &payload)])
 }
 
+/// 用给定区段标志构造一份合法的 `META` 单区段文件，载荷含一个文本条目。
+///
+/// # 参数
+/// - `flags`: 写入区段目录的标志位。
+///
+/// # 返回值
+/// 编码后的完整文件字节。
 fn meta_file(flags: u16) -> Vec<u8> {
     const PAYLOAD: [u8; 18] = [
         0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x6b, 0x76, 0x20,
@@ -94,6 +128,13 @@ fn meta_file(flags: u16) -> Vec<u8> {
     encode_chunks(&[(chunk_type::META, flags, &PAYLOAD)])
 }
 
+/// 用给定区段标志构造一份含 3 个 `RGBA8888` 颜色项的 `PALETTE` 单区段文件。
+///
+/// # 参数
+/// - `flags`: 写入区段目录的标志位。
+///
+/// # 返回值
+/// 编码后的完整文件字节。
 fn palette_file(flags: u16) -> Vec<u8> {
     let colors = [
         0x10, 0x20, 0x30, 0x40, 0xaa, 0xbb, 0xcc, 0xdd, 0x10, 0x20, 0x30, 0x40,
@@ -105,6 +146,13 @@ fn palette_file(flags: u16) -> Vec<u8> {
     encode_chunks(&[(chunk_type::PALETTE, flags, &payload)])
 }
 
+/// 用给定区段标志构造一份含单帧 2x1 `A8` 表面的 `FRAMES` 单区段文件。
+///
+/// # 参数
+/// - `flags`: 写入区段目录的标志位。
+///
+/// # 返回值
+/// 编码后的完整文件字节。
 fn frames_file(flags: u16) -> Vec<u8> {
     let sequence = FrameSequence::new(1, 1_000, 40).unwrap();
     let surface = SurfaceDescriptor::new(2, 1, SampleLayout::A8, ColorDescription::NONE).unwrap();
@@ -114,25 +162,73 @@ fn frames_file(flags: u16) -> Vec<u8> {
     encode_chunks(&[(chunk_type::FRAMES, flags, encoded.payload())])
 }
 
+/// 返回文件中第 `index` 个区段目录项的载荷偏移量。
+///
+/// # 参数
+/// - `bytes`: 完整文件字节切片。
+/// - `index`: 区段目录序号，从 0 开始。
+///
+/// # 返回值
+/// 该区段载荷在文件中的偏移量。
+///
+/// # Panic
+/// 目录项越界或字段不足 4 字节时 panic。
 fn payload_offset(bytes: &[u8], index: usize) -> u32 {
     let entry = CHUNK_FILE_HEADER_LEN + index * CHUNK_TABLE_ENTRY_LEN;
     u32::from_le_bytes(bytes[entry + 4..entry + 8].try_into().unwrap())
 }
 
+/// 返回文件中第 `index` 个区段目录项的载荷起始位置。
+///
+/// # 参数
+/// - `bytes`: 完整文件字节切片。
+/// - `index`: 区段目录序号，从 0 开始。
+///
+/// # 返回值
+/// 该区段载荷在文件中的起始位置。
+///
+/// # Panic
+/// 目录项越界或字段不足 4 字节时 panic。
 fn payload_start(bytes: &[u8], index: usize) -> usize {
     payload_offset(bytes, index) as usize
 }
 
+/// 将文件第一个区段载荷中指定相对偏移的字节改为给定值。
+///
+/// # 参数
+/// - `bytes`: 目标文件字节切片。
+/// - `relative`: 区段载荷内的相对偏移。
+/// - `value`: 要写入的字节值。
+///
+/// # Panic
+/// 相对偏移越界或文件结构不完整时 panic。
 fn set_payload_byte(bytes: &mut [u8], relative: usize, value: u8) {
     let start = payload_start(bytes, 0);
     bytes[start + relative] = value;
 }
 
+/// 以小端序写入文件第一个区段载荷中指定相对偏移处的 `u32`。
+///
+/// # 参数
+/// - `bytes`: 目标文件字节切片。
+/// - `relative`: 区段载荷内的相对偏移。
+/// - `value`: 要写入的 `u32` 值。
+///
+/// # Panic
+/// 相对偏移越界、剩余不足 4 字节或文件结构不完整时 panic。
 fn set_payload_u32(bytes: &mut [u8], relative: usize, value: u32) {
     let start = payload_start(bytes, 0);
     bytes[start + relative..start + relative + 4].copy_from_slice(&value.to_le_bytes());
 }
 
+/// 对文件第一个区段载荷执行给定修改回调，然后刷新载荷内部校验和。
+///
+/// # 参数
+/// - `bytes`: 目标文件字节切片。
+/// - `mutate`: 接收可变载荷切片的修改回调。
+///
+/// # Panic
+/// 文件头长度字段不合法或载荷范围越界时 panic。
 fn mutate_font_payload(bytes: &mut [u8], mutate: impl FnOnce(&mut [u8])) {
     let start = payload_start(bytes, 0);
     let size = u32::from_le_bytes(
@@ -145,11 +241,23 @@ fn mutate_font_payload(bytes: &mut [u8], mutate: impl FnOnce(&mut [u8])) {
     crate::media::refresh_checksums(payload);
 }
 
+/// 把文件中第一个区段表项的标志改写为 `CRITICAL`。
+///
+/// # 参数
+/// - `bytes`: 目标文件字节切片。
+///
+/// # Panic
+/// 文件过短、缺少区段表项时 panic。
 fn mark_first_chunk_critical(bytes: &mut [u8]) {
     bytes[CHUNK_FILE_HEADER_LEN + 2..CHUNK_FILE_HEADER_LEN + 4]
         .copy_from_slice(&ChunkFlags::CRITICAL.bits().to_le_bytes());
 }
 
+/// 断言打开文件时返回携带指定图像错误的关键载荷错误。
+///
+/// # 参数
+/// - `bytes`: 文件字节切片。
+/// - `expected`: 期望的底层 `ImageReadError`。
 fn assert_critical_image_failure(bytes: &[u8], expected: ImageReadError) {
     let offset = payload_offset(bytes, 0);
     assert_eq!(
@@ -165,6 +273,11 @@ fn assert_critical_image_failure(bytes: &[u8], expected: ImageReadError) {
     );
 }
 
+/// 断言打开文件时返回携带指定字体错误的关键载荷错误。
+///
+/// # 参数
+/// - `bytes`: 文件字节切片。
+/// - `expected`: 期望的底层 `FontError`。
 fn assert_critical_font_failure(bytes: &[u8], expected: FontError) {
     let offset = payload_offset(bytes, 0);
     assert_eq!(
@@ -180,6 +293,11 @@ fn assert_critical_font_failure(bytes: &[u8], expected: FontError) {
     );
 }
 
+/// 断言打开文件时返回携带指定元数据错误的关键载荷错误。
+///
+/// # 参数
+/// - `bytes`: 文件字节切片。
+/// - `expected`: 期望的底层 `MetaDecodeError`。
 fn assert_critical_meta_failure(bytes: &[u8], expected: MetaDecodeError) {
     let offset = payload_offset(bytes, 0);
     assert_eq!(
@@ -195,6 +313,11 @@ fn assert_critical_meta_failure(bytes: &[u8], expected: MetaDecodeError) {
     );
 }
 
+/// 断言打开文件时返回携带指定调色板错误的关键载荷错误。
+///
+/// # 参数
+/// - `bytes`: 文件字节切片。
+/// - `expected`: 期望的底层 `PaletteDecodeError`。
 fn assert_critical_palette_failure(bytes: &[u8], expected: PaletteDecodeError) {
     let offset = payload_offset(bytes, 0);
     assert_eq!(
@@ -210,6 +333,11 @@ fn assert_critical_palette_failure(bytes: &[u8], expected: PaletteDecodeError) {
     );
 }
 
+/// 断言打开文件时返回携带指定帧序列错误的关键载荷错误。
+///
+/// # 参数
+/// - `bytes`: 文件字节切片。
+/// - `expected`: 期望的底层 `FramesError`。
 fn assert_critical_frames_failure(bytes: &[u8], expected: FramesError) {
     let offset = payload_offset(bytes, 0);
     assert_eq!(
@@ -225,6 +353,8 @@ fn assert_critical_frames_failure(bytes: &[u8], expected: FramesError) {
     );
 }
 
+/// 断言合法关键 `IMAGE` 区段通过打开与显式预检，
+/// 且零分配预算不会拒绝只借用平面的图像。
 #[test]
 fn valid_critical_image_passes_open_and_explicit_preflight() {
     let bytes = image_file(ChunkFlags::CRITICAL.bits());
@@ -238,8 +368,7 @@ fn valid_critical_image_passes_open_and_explicit_preflight() {
     assert_eq!(options.payload_limits(), PayloadLimits::HOST);
     assert!(Reader::open_with(&bytes, &options).is_ok());
 
-    // IMAGE validation only borrows its planes, so an allocation budget of
-    // zero does not reject the payload.
+    // 图像校验只借用其平面数据，因此解码预算为零不会拒绝该载荷。
     let zero_allocation = PayloadLimits::EMBEDDED.with_max_decoded_bytes(0);
     assert_eq!(reader.validate_known_payloads(&zero_allocation), Ok(()));
     assert!(
@@ -251,6 +380,7 @@ fn valid_critical_image_passes_open_and_explicit_preflight() {
     );
 }
 
+/// 断言关键 `IMAGE` 区段接受内联调色板与 alpha 平面并可通过打开。
 #[test]
 fn critical_image_accepts_inline_palette_and_alpha_planes() {
     let indexed_main = [0; 4];
@@ -280,6 +410,7 @@ fn critical_image_accepts_inline_palette_and_alpha_planes() {
     assert!(Reader::open(&rgb565a8).is_ok());
 }
 
+/// 断言合法关键 `FONT` 区段通过打开与受限显式预检，并验证字形上限错误。
 #[test]
 fn valid_critical_font_passes_open_and_bounded_explicit_preflight() {
     let bytes = font_file(ChunkFlags::CRITICAL.bits());
@@ -317,6 +448,7 @@ fn valid_critical_font_passes_open_and_bounded_explicit_preflight() {
     );
 }
 
+/// 断言畸形字体仅在关键标志或显式扫描时严格报错，非关键区段可正常打开。
 #[test]
 fn malformed_font_is_strict_only_when_critical_or_explicitly_scanned() {
     let mut critical = font_file(ChunkFlags::CRITICAL.bits());
@@ -356,6 +488,7 @@ fn malformed_font_is_strict_only_when_critical_or_explicitly_scanned() {
     );
 }
 
+/// 断言合法关键 `VECTOR` 区段通过打开与受限预检，并验证场景操作上限错误。
 #[test]
 fn valid_critical_vector_passes_open_and_bounded_explicit_preflight() {
     let scene = Scene::from_ops(alloc::vec![SceneOp::PopClip]);
@@ -398,6 +531,7 @@ fn valid_critical_vector_passes_open_and_bounded_explicit_preflight() {
     );
 }
 
+/// 断言畸形矢量仅在关键标志或显式扫描时报错，非关键区段可正常打开。
 #[test]
 fn malformed_vector_is_strict_only_when_critical_or_explicitly_scanned() {
     let mut critical = vector_file(ChunkFlags::CRITICAL.bits(), &Scene::default());
@@ -434,6 +568,7 @@ fn malformed_vector_is_strict_only_when_critical_or_explicitly_scanned() {
     );
 }
 
+/// 断言合法关键 `META` 区段通过打开、显式预检与类型化访问，并接受未知扩展条目。
 #[test]
 fn valid_critical_meta_passes_open_explicit_preflight_and_typed_access() {
     let bytes = meta_file(ChunkFlags::CRITICAL.bits());
@@ -457,6 +592,7 @@ fn valid_critical_meta_passes_open_explicit_preflight_and_typed_access() {
     assert!(Reader::open(&extension).is_ok());
 }
 
+/// 断言畸形元数据仅在关键标志或显式扫描时报错，非关键区段可正常打开。
 #[test]
 fn malformed_meta_is_strict_only_when_critical_or_explicitly_scanned() {
     let mut critical = meta_file(ChunkFlags::CRITICAL.bits());
@@ -483,6 +619,7 @@ fn malformed_meta_is_strict_only_when_critical_or_explicitly_scanned() {
     );
 }
 
+/// 断言合法关键 `PALETTE` 区段通过受限预检并可类型化访问颜色列表。
 #[test]
 fn valid_critical_palette_passes_bounded_preflight_and_typed_access() {
     let bytes = palette_file(ChunkFlags::CRITICAL.bits());
@@ -504,6 +641,7 @@ fn valid_critical_palette_passes_bounded_preflight_and_typed_access() {
     assert_eq!(palette.colors().get(0), palette.colors().get(2));
 }
 
+/// 断言畸形调色板仅在关键标志或显式扫描时报错，非关键区段可正常打开。
 #[test]
 fn malformed_palette_is_strict_only_when_critical_or_explicitly_scanned() {
     let mut critical = palette_file(ChunkFlags::CRITICAL.bits());
@@ -553,6 +691,7 @@ fn malformed_palette_is_strict_only_when_critical_or_explicitly_scanned() {
     );
 }
 
+/// 断言关键 `FRAMES` 区段通过受限预检、暴露类型化访问，并验证帧数上限错误。
 #[test]
 fn frames_preflight_is_bounded_and_exposes_typed_access() {
     let bytes = frames_file(ChunkFlags::CRITICAL.bits());
@@ -586,6 +725,7 @@ fn frames_preflight_is_bounded_and_exposes_typed_access() {
     ));
 }
 
+/// 断言畸形帧序列仅在关键标志或显式扫描时报错，非关键区段可正常打开。
 #[test]
 fn malformed_frames_is_strict_only_when_critical_or_explicitly_scanned() {
     let mut critical = frames_file(ChunkFlags::CRITICAL.bits());
@@ -613,6 +753,7 @@ fn malformed_frames_is_strict_only_when_critical_or_explicitly_scanned() {
     );
 }
 
+/// 断言 `FLAT` 文件打开后无需额外检查即可通过已知载荷预检。
 #[test]
 fn flat_is_already_validated() {
     let pixel = [0];
@@ -632,6 +773,8 @@ fn flat_is_already_validated() {
     );
 }
 
+/// 断言关键 `IMAGE` 预检走区段化校验契约，
+/// 对头部校验和、不支持的区段、区段边界、表面元数据与像素完整性一致报错。
 #[test]
 fn critical_image_preflight_uses_the_sectioned_contract() {
     use crate::image::EncodedImageError;
@@ -648,8 +791,7 @@ fn critical_image_preflight_uses_the_sectioned_contract() {
             available: 5,
         }),
     );
-    // Header checksum, unsupported sections, section bounds, surface
-    // metadata and pixel integrity all pass through the same validator.
+    // 头部校验和、不支持的区段、区段边界、表面元数据和像素完整性都经过同一个校验器。
     for (offset, value) in [
         (7, 1),
         (MEDIA_HEADER_LEN, 3),
@@ -676,6 +818,7 @@ fn critical_image_preflight_uses_the_sectioned_contract() {
     }
 }
 
+/// 断言关键 `IMAGE` 预检校验精确载荷边界（截断与尾随字节）以及 CRC。
 #[test]
 fn critical_image_checks_exact_payload_boundary_and_crc() {
     let valid = valid_image_payload();
@@ -699,6 +842,7 @@ fn critical_image_checks_exact_payload_boundary_and_crc() {
     assert_critical_image_failure(&bytes, error);
 }
 
+/// 断言非关键畸形图像仍可打开，显式扫描时报告带精确位置的载荷错误。
 #[test]
 fn noncritical_malformed_image_opens_but_explicit_scan_reports_location() {
     use crate::media::{MEDIA_HEADER_LEN, MediaSectionKind};
@@ -724,6 +868,7 @@ fn noncritical_malformed_image_opens_but_explicit_scan_reports_location() {
     );
 }
 
+/// 断言自定义区段类型在非关键时被跳过，带关键标志时报告未知关键区段。
 #[test]
 fn custom_types_are_skipped_unless_critical() {
     let custom = encode_chunks(&[(0xbeef, 0, b"opaque")]);
@@ -745,6 +890,7 @@ fn custom_types_are_skipped_unless_critical() {
     );
 }
 
+/// 断言打开时只扫描关键区段，而显式扫描按区段表顺序报告首个错误。
 #[test]
 fn open_scans_only_critical_entries_but_explicit_scan_uses_table_order() {
     let image = valid_image_payload();
@@ -768,6 +914,7 @@ fn open_scans_only_critical_entries_but_explicit_scan_uses_table_order() {
     );
 }
 
+/// 断言保留的尾随字节不属于关键载荷预检范围，不会导致预检失败。
 #[test]
 fn preserved_trailing_bytes_are_not_part_of_critical_payload_preflight() {
     let mut bytes = image_file(ChunkFlags::CRITICAL.bits());

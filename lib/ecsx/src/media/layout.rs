@@ -5,9 +5,9 @@ use super::{
     MediaPayloadError, MediaSectionDescriptor,
 };
 
-/// Header and checked directory geometry for a sectioned payload.
+/// 分节负载的头部与已校验的目录几何信息。
 ///
-/// Parsing inspects only the fixed header and the supplied payload length. It does not validate metadata checksums, integrity tables or section contents. The payload length must come from the containing resource, not the current read window.
+/// 解析只检查固定头部和传入的负载长度，不校验元数据校验和、完整性表或区段内容。负载长度必须来自所在资源，而不是当前读取窗口。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MediaLayout {
     header: MediaHeader,
@@ -16,15 +16,19 @@ pub struct MediaLayout {
 }
 
 impl MediaLayout {
-    /// Prepare a whole-DATA checksum scan, or return `None` when this payload uses indexed integrity. Metadata and typed contents require separate validation.
+    /// 准备对整个 DATA 的校验和扫描；当该负载使用索引完整性时返回 `None`。元数据和带类型的内容需要单独校验。
     pub fn whole_data(self) -> Option<super::WholeDataScan> {
         super::WholeDataScan::new(self)
     }
 
-    /// Validate integrity-table association and exact DATA partition coverage through bounded metadata reads. This does not checksum metadata or DATA bytes.
+    /// 通过有界元数据读取校验完整性表的关联与 DATA 分区的精确覆盖范围。此操作不计算元数据或 DATA 字节的校验和。
     pub fn integrity(self) -> Result<super::integrity::MediaIntegrityScan, MediaPayloadError> {
         super::integrity::MediaIntegrityScan::new(self)
     }
+    /// 返回负载的完整编码长度，按是否使用索引完整性决定是否计入校验和尾部。
+    ///
+    /// # 返回值
+    /// 覆盖区长度，若未使用索引完整性则再加上 `MEDIA_CRC_LEN` 字节的校验和尾部。
     pub(super) fn payload_len(self) -> usize {
         self.covered_len as usize
             + if self.header.flags.has_indexed_integrity() {
@@ -34,10 +38,21 @@ impl MediaLayout {
             }
     }
 
-    /// Prepare a bounded metadata-checksum scan. The returned ranges may revisit the directory; the source must support those reads without buffering the complete payload.
+    /// 准备有界元数据校验和扫描。返回的区间可能再次访问目录；数据源必须支持这些读取而无需缓冲整个负载。
     pub fn metadata(self) -> super::MetadataScan {
         super::MetadataScan::new(self)
     }
+    /// 从头部字节和负载总长度解析布局，并校验版本、长度与区段目录边界。
+    ///
+    /// # 参数
+    /// - `header`: 负载起始处的头部字节，至少需要 `MEDIA_HEADER_LEN` 字节。
+    /// - `payload_len`: 包含校验和尾部或索引完整性区的整个负载长度。
+    ///
+    /// # 返回值
+    /// 解析成功时返回已检查头部与目录范围的布局。
+    ///
+    /// # 错误
+    /// 版本不受支持、头部或负载被截断、长度溢出、区段目录越界时返回 `MediaPayloadError`。
     pub fn parse(header: &[u8], payload_len: usize) -> Result<Self, MediaPayloadError> {
         if let Some(&version) = header.first()
             && version != MEDIA_VERSION
@@ -82,16 +97,20 @@ impl MediaLayout {
         })
     }
 
+    /// 返回解析得到的负载头部。
     pub const fn header(self) -> MediaHeader {
         self.header
     }
+    /// 返回区段目录表在负载中的字节范围。
     pub fn directory_range(self) -> Range<usize> {
         MEDIA_HEADER_LEN..self.directory_end as usize
     }
+    /// 返回整个 DATA 校验和尾部的位置；使用索引完整性时返回 `None`。
     pub fn checksum_trailer(self) -> Option<Range<usize>> {
         (!self.header.flags.has_indexed_integrity())
             .then_some(self.covered_len as usize..self.covered_len as usize + MEDIA_CRC_LEN)
     }
+    /// 创建从头开始遍历区段目录记录的扫描器。
     pub fn sections(self) -> SectionScan {
         SectionScan {
             layout: self,
@@ -101,9 +120,9 @@ impl MediaLayout {
     }
 }
 
-/// Ordered validation of isolated section records, with constant storage.
+/// 使用常量存储按顺序校验独立的区段记录。
 ///
-/// Accepting a record advances only after all structural checks succeed. Records are read in directory order; skipping a record cannot establish a validated scan.
+/// 只有所有结构检查都成功后才接受记录并前进。记录按目录顺序读取；跳过记录不能构成有效的扫描。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SectionScan {
     layout: MediaLayout,
@@ -112,9 +131,11 @@ pub struct SectionScan {
 }
 
 impl SectionScan {
+    /// 返回扫描器所属的负载布局。
     pub(super) const fn layout(&self) -> MediaLayout {
         self.layout
     }
+    /// 返回下一条待读取区段记录在负载中的字节范围；记录已全部读取时返回 `None`。
     pub fn record_range(&self) -> Option<Range<usize>> {
         if self.next >= self.layout.header.section_count {
             return None;
@@ -123,7 +144,7 @@ impl SectionScan {
         Some(start..start + MEDIA_SECTION_LEN)
     }
 
-    /// Consume the next complete record window. `Ok(None)` means every declared record has already been accepted; a short window is an error, not the end of the table.
+    /// 消费下一条完整的记录窗口。`Ok(None)` 表示所有声明的记录都已被接受；窗口过短是错误，而不是表结束。
     pub fn accept(
         &mut self,
         record: &[u8],

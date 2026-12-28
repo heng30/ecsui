@@ -7,25 +7,41 @@ use crate::{image::SampleLayout, media::CodingRecord};
 #[cfg(test)]
 mod tests;
 
+/// 频域变换使用的块边长。
 const BLOCK: usize = 8;
+/// 单个块中的系数数量。
 const COEFFICIENTS: usize = BLOCK * BLOCK;
+/// 单个块允许的最大分量数。
 const MAX_COMPONENTS: usize = 4;
 
-/// One revision-1 frequency profile.
+/// 一个修订版为 1 的频率配置。
 ///
-/// Reversible streams reconstruct every admitted sample exactly. Quantized
-/// streams carry an explicit quality from 1 through 100; alpha and indexes
-/// remain lossless at every quality.
+/// 可逆流能精确重建所有被接受的样本。量化流携带 1 到 100 的显式质量参数；
+/// 无论质量如何，alpha 与索引都保持无损。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Frequency {
     quality: Option<u8>,
 }
 
 impl Frequency {
+    /// 创建无损可逆的频率配置。
+    ///
+    /// # 返回值
+    /// 返回 `quality` 为 `None` 的 `Frequency`。
     pub const fn reversible() -> Self {
         Self { quality: None }
     }
 
+    /// 用 `1..=100` 的质量参数创建量化频率配置。
+    ///
+    /// # 参数
+    /// - `quality`: 量化质量，有效范围为 `1..=100`。
+    ///
+    /// # 返回值
+    /// 返回携带该质量参数的 `Frequency`。
+    ///
+    /// # 错误
+    /// `quality` 等于 0 或大于 100 时返回 `FrequencyError::InvalidQuality`。
     pub fn quantized(quality: u8) -> Result<Self, FrequencyError> {
         if !(1..=100).contains(&quality) {
             return Err(FrequencyError::InvalidQuality(quality));
@@ -35,14 +51,27 @@ impl Frequency {
         })
     }
 
+    /// 判断当前配置是否为无损可逆模式。
+    ///
+    /// # 返回值
+    /// 无质量参数时返回 `true`，否则返回 `false`。
     pub const fn is_reversible(self) -> bool {
         self.quality.is_none()
     }
 
+    /// 返回量化质量；可逆模式返回 `None`。
+    ///
+    /// # 返回值
+    /// 量化配置返回 `Some(quality)`，可逆配置返回 `None`。
     pub const fn quality(self) -> Option<u8> {
         self.quality
     }
 
+    /// 返回该配置对应的编码标识。
+    ///
+    /// # 返回值
+    /// 可逆模式返回 `CodingId::FREQUENCY_REVERSIBLE`，量化模式返回
+    /// `CodingId::FREQUENCY_QUANTIZED`。
     pub const fn coding_id(self) -> CodingId {
         match self.quality {
             None => CodingId::FREQUENCY_REVERSIBLE,
@@ -50,11 +79,10 @@ impl Frequency {
         }
     }
 
-    /// Writes profile parameters and returns a record borrowing that storage.
+    /// 写入配置参数，并返回借用该存储的编码记录。
     ///
-    /// Reversible coding borrows an empty prefix. Quantized coding writes its
-    /// one-byte quality. This keeps the record allocation-free without hiding
-    /// parameter ownership inside the coding value.
+    /// 可逆编码借用空前缀；量化编码写入一个字节的质量值。这样记录无需分配，
+    /// 也不会把参数所有权隐藏在编码值内部。
     pub fn record_into<'a>(self, params: &'a mut [u8; 1]) -> CodingRecord<'a> {
         let bytes = match self.quality {
             None => &params[..0],
@@ -66,6 +94,17 @@ impl Frequency {
         CodingRecord::new(self.coding_id(), 1, bytes)
     }
 
+    /// 从编码记录恢复频率配置，并校验编码标识、修订号与参数格式。
+    ///
+    /// # 参数
+    /// - `record`: 待解析的编码记录。
+    ///
+    /// # 返回值
+    /// 校验通过时返回对应的 `Frequency`。
+    ///
+    /// # 错误
+    /// 编码标识不属于频率编码、修订号不是 1、参数数量或质量值非法时返回
+    /// `FrequencyError`。
     pub fn from_record(record: CodingRecord<'_>) -> Result<Self, FrequencyError> {
         if !matches!(
             record.id(),
@@ -94,8 +133,8 @@ impl Frequency {
         }
     }
 
-    /// Conservative canonical bound: one control plus a five-byte signed value
-    /// per coefficient. Actual encoder coefficients are materially smaller.
+    /// 保守的规范编码上界：每个系数需要一个控制字节加一个五字节有符号值。
+    /// 实际编码器产生的系数明显更小。
     pub fn encoded_bound(self, geometry: FrequencyGeometry) -> Result<usize, FrequencyError> {
         geometry
             .coefficient_count()?
@@ -103,7 +142,7 @@ impl Frequency {
             .ok_or(FrequencyError::SizeOverflow)
     }
 
-    /// Counts exact canonical bytes without allocating or mutating output.
+    /// 在不分配内存、不修改输出的情况下统计精确的规范编码字节数。
     pub fn encoded_len(
         self,
         geometry: FrequencyGeometry,
@@ -114,10 +153,10 @@ impl Frequency {
         Ok(emitter.position)
     }
 
-    /// Encodes tight plane samples into a deterministic coefficient stream.
+    /// 将紧密排列的平面样本编码为确定性系数流。
     ///
-    /// Validation and exact sizing precede all writes. The output suffix is
-    /// preserved, and any error leaves the entire output unchanged.
+    /// 所有写入之前先完成校验与精确长度计算。输出后缀保持不变，任何错误都会使
+    /// 整个输出保持不变。
     pub fn encode_into(
         self,
         geometry: FrequencyGeometry,
@@ -142,7 +181,7 @@ impl Frequency {
         Ok(needed)
     }
 
-    /// Validates one exact plane stream and its reconstructed sample range.
+    /// 校验一条精确的平面流及其重建样本范围。
     pub fn plan<'a>(
         self,
         input: &'a [u8],
@@ -162,6 +201,17 @@ impl Frequency {
         })
     }
 
+    /// 校验平面流前缀，并返回解码计划与已消费的字节数。
+    ///
+    /// # 参数
+    /// - `input`: 待校验的编码字节。
+    /// - `geometry`: 解码平面的几何信息。
+    ///
+    /// # 返回值
+    /// 返回仅借用已消费前缀的 `FrequencyDecodePlan` 及消费字节数。
+    ///
+    /// # 错误
+    /// 前缀中的系数流非法或样本范围不匹配时返回 `FrequencyError`。
     pub(crate) fn plan_prefix<'a>(
         self,
         input: &'a [u8],
@@ -180,6 +230,16 @@ impl Frequency {
         ))
     }
 
+    /// 校验样本长度，按块执行正变换、量化并发射系数。
+    ///
+    /// # 参数
+    /// - `geometry`: 编码平面的几何信息。
+    /// - `samples`: 紧密排列的样本切片，长度须等于解码长度。
+    /// - `emitter`: 目标系数发射器。
+    ///
+    /// # 错误
+    /// 样本长度不匹配返回 `FrequencyError::SampleLengthMismatch`；量化溢出、
+    /// 系数溢出或发射写入失败时返回对应错误。
     fn encode(
         self,
         geometry: FrequencyGeometry,
@@ -211,6 +271,16 @@ impl Frequency {
         Ok(())
     }
 
+    /// 读取系数流、执行反量化与逆变换，并按需写回重建样本。
+    ///
+    /// # 参数
+    /// - `geometry`: 解码平面的几何信息。
+    /// - `cursor`: 系数流游标。
+    /// - `output`: 可选的输出平面；为 `None` 时只校验不写出。
+    ///
+    /// # 错误
+    /// 系数流截断、取值非法、反量化溢出或精确重建越界时返回
+    /// `FrequencyError`。
     fn replay(
         self,
         geometry: FrequencyGeometry,
@@ -242,6 +312,20 @@ impl Frequency {
         Ok(())
     }
 
+    /// 按给定步长对系数四舍五入量化，并检查溢出。
+    ///
+    /// # 参数
+    /// - `coefficient`: 待量化的变换系数。
+    /// - `geometry`: 提供分量与步长计算的平面几何。
+    /// - `component`: 分量索引。
+    /// - `index`: 块内系数索引。
+    ///
+    /// # 返回值
+    /// 返回量化后的系数值。
+    ///
+    /// # 错误
+    /// 绝对值、取整加法或结果转换溢出时返回
+    /// `FrequencyError::CoefficientOverflow`。
     fn quantize(
         self,
         coefficient: i64,
@@ -263,6 +347,19 @@ impl Frequency {
             .map_err(|_| FrequencyError::CoefficientOverflow)
     }
 
+    /// 将系数乘以步长反量化，并检查溢出。
+    ///
+    /// # 参数
+    /// - `coefficient`: 待反量化的系数。
+    /// - `geometry`: 提供分量与步长计算的平面几何。
+    /// - `component`: 分量索引。
+    /// - `index`: 块内系数索引。
+    ///
+    /// # 返回值
+    /// 返回反量化后的系数值。
+    ///
+    /// # 错误
+    /// 乘法溢出时返回 `FrequencyError::CoefficientOverflow`。
     fn dequantize(
         self,
         coefficient: i64,
@@ -275,6 +372,15 @@ impl Frequency {
             .ok_or(FrequencyError::CoefficientOverflow)
     }
 
+    /// 计算指定分量的量化步长；无损或受保护分量返回 1。
+    ///
+    /// # 参数
+    /// - `geometry`: 平面几何与分量信息。
+    /// - `component`: 分量索引。
+    /// - `index`: 块内系数索引。
+    ///
+    /// # 返回值
+    /// 返回至少为 1 的量化步长。
     fn step(self, geometry: FrequencyGeometry, component: u8, index: usize) -> u16 {
         let Some(quality) = self.quality else {
             return 1;
@@ -302,7 +408,7 @@ impl Frequency {
     }
 }
 
-/// Tight dimensions and component interpretation for one coded plane.
+/// 单个编码平面的紧致尺寸与分量解释。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FrequencyGeometry {
     layout: SampleLayout,
@@ -323,8 +429,7 @@ enum ColorTransform {
 }
 
 impl FrequencyGeometry {
-    /// Defines one local plane. Width and height are the plane/unit extents,
-    /// not the parent surface dimensions.
+    /// 定义一个局部平面。宽高是平面或单元的尺寸，而不是父表面的尺寸。
     pub fn for_plane(
         layout: SampleLayout,
         plane_index: u8,
@@ -362,26 +467,53 @@ impl FrequencyGeometry {
         Ok(geometry)
     }
 
+    /// 返回所属的样本布局。
+    ///
+    /// # 返回值
+    /// 返回构造该几何时传入的 `SampleLayout`。
     pub const fn layout(self) -> SampleLayout {
         self.layout
     }
 
+    /// 返回在布局中的平面索引。
+    ///
+    /// # 返回值
+    /// 返回构造时传入的平面索引。
     pub const fn plane_index(self) -> u8 {
         self.plane_index
     }
 
+    /// 返回平面宽度（像素或采样单元）。
+    ///
+    /// # 返回值
+    /// 返回构造时传入的宽度。
     pub const fn width(self) -> u32 {
         self.width
     }
 
+    /// 返回平面高度（像素或采样单元）。
+    ///
+    /// # 返回值
+    /// 返回构造时传入的高度。
     pub const fn height(self) -> u32 {
         self.height
     }
 
+    /// 返回每个位置的分量数。
+    ///
+    /// # 返回值
+    /// 返回由布局与平面索引决定的 `1..=4` 分量数。
     pub const fn components(self) -> u8 {
         self.components
     }
 
+    /// 计算解码后的字节数。
+    ///
+    /// # 返回值
+    /// 返回 `width * height * components`。
+    ///
+    /// # 错误
+    /// 结果超出 `usize` 范围时返回 `FrequencyError::SizeOverflow`。
     pub fn decoded_len(self) -> Result<usize, FrequencyError> {
         usize::try_from(u64::from(self.width) * u64::from(self.height))
             .ok()
@@ -389,6 +521,14 @@ impl FrequencyGeometry {
             .ok_or(FrequencyError::SizeOverflow)
     }
 
+    /// 计算所有块与分量的系数总数。
+    ///
+    /// # 返回值
+    /// 返回块数量乘以分量数再乘以每块系数数量后的结果。
+    ///
+    /// # 错误
+    /// 任一乘法溢出或结果无法放入 `usize` 时返回
+    /// `FrequencyError::SizeOverflow`。
     pub(crate) fn coefficient_count(self) -> Result<usize, FrequencyError> {
         let blocks = u64::from(self.width.div_ceil(BLOCK as u32))
             .checked_mul(u64::from(self.height.div_ceil(BLOCK as u32)))
@@ -398,10 +538,25 @@ impl FrequencyGeometry {
         usize::try_from(blocks).map_err(|_| FrequencyError::SizeOverflow)
     }
 
+    /// 判断给定分量是否为色度分量。
+    ///
+    /// # 参数
+    /// - `component`: 分量索引。
+    ///
+    /// # 返回值
+    /// 平面色度布局或 RGB/BGR 布局中索引为 1 或 2 的分量返回 `true`。
     fn is_chroma_component(self, component: u8) -> bool {
         self.planar_chroma || self.color != ColorTransform::None && matches!(component, 1 | 2)
     }
 
+    /// 将指定块与分量的样本加载为 `BLOCK × BLOCK` 整数数组，越界处复制边缘值。
+    ///
+    /// # 参数
+    /// - `samples`: 紧密排列的平面样本。
+    /// - `block_x`: 块的横向索引。
+    /// - `block_y`: 块的纵向索引。
+    /// - `component`: 分量索引。
+    /// - `values`: 接收 `BLOCK * BLOCK` 个变换输入值的数组。
     fn load_component(
         self,
         samples: &[u8],
@@ -421,6 +576,15 @@ impl FrequencyGeometry {
         }
     }
 
+    /// 读取单个分量样本并转换为变换域的整数表示。
+    ///
+    /// # 参数
+    /// - `samples`: 紧密排列的平面样本。
+    /// - `pixel`: 样本位置起始索引。
+    /// - `component`: 分量索引。
+    ///
+    /// # 返回值
+    /// 返回以 128 为中心的有符号样本值或对应的颜色变换分量。
     fn load_sample(self, samples: &[u8], pixel: usize, component: u8) -> i64 {
         match self.color {
             ColorTransform::None => i64::from(samples[pixel + usize::from(component)]) - 128,
@@ -452,6 +616,18 @@ impl FrequencyGeometry {
         }
     }
 
+    /// 将重建后的块样本写回输出平面，越界部分跳过。
+    ///
+    /// # 参数
+    /// - `components`: 所有分量的系数块。
+    /// - `block_x`: 块的横向索引。
+    /// - `block_y`: 块的纵向索引。
+    /// - `reversible`: 是否使用精确重建校验。
+    /// - `output`: 可选的输出平面；为 `None` 时只校验不写出。
+    ///
+    /// # 错误
+    /// 精确重建值超出字节范围时返回
+    /// `FrequencyError::ReconstructedOutOfRange`。
     fn store_block(
         self,
         components: &[[i64; COEFFICIENTS]; MAX_COMPONENTS],
@@ -484,6 +660,17 @@ impl FrequencyGeometry {
         Ok(())
     }
 
+    /// 由块系数重建单个像素的字节值。
+    ///
+    /// # 参数
+    /// - `components`: 所有分量的系数块。
+    /// - `index`: 块内像素索引。
+    /// - `reversible`: 是否对颜色分量使用精确重建校验。
+    /// - `output`: 接收重建字节的缓冲区。
+    ///
+    /// # 错误
+    /// 精确重建值超出字节范围时返回
+    /// `FrequencyError::ReconstructedOutOfRange`。
     fn reconstruct_pixel(
         self,
         components: &[[i64; COEFFICIENTS]; MAX_COMPONENTS],
@@ -526,7 +713,7 @@ impl FrequencyGeometry {
     }
 }
 
-/// Validated exact frequency stream and tight output requirement.
+/// 已验证的精确频率流与紧致输出要求。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FrequencyDecodePlan<'a> {
     codec: Frequency,
@@ -535,25 +722,45 @@ pub struct FrequencyDecodePlan<'a> {
 }
 
 impl<'a> FrequencyDecodePlan<'a> {
+    /// 返回解码使用的频率配置。
+    ///
+    /// # 返回值
+    /// 返回生成该计划的 `Frequency`。
     pub const fn codec(self) -> Frequency {
         self.codec
     }
 
+    /// 返回平面的几何信息。
+    ///
+    /// # 返回值
+    /// 返回生成该计划时校验通过的 `FrequencyGeometry`。
     pub const fn geometry(self) -> FrequencyGeometry {
         self.geometry
     }
 
+    /// 返回已验证的编码输入切片。
+    ///
+    /// # 返回值
+    /// 返回该计划借用的编码字节。
     pub const fn input(self) -> &'a [u8] {
         self.input
     }
 
+    /// 返回解码后的精确字节数。
+    ///
+    /// # 返回值
+    /// 返回该几何对应的样本字节数。
+    ///
+    /// # Panic
+    /// 若几何的 `decoded_len` 计算溢出则触发 `expect` panic，但已验证的计划不会
+    /// 出现这种情况。
     pub fn decoded_len(self) -> usize {
         self.geometry
             .decoded_len()
             .expect("validated frequency geometry")
     }
 
-    /// Replays validated blocks into tight caller storage.
+    /// 将已验证的块回放到紧致的调用方存储中。
     pub fn decode_into(self, output: &mut [u8]) -> Result<usize, FrequencyError> {
         let needed = self.decoded_len();
         if output.len() < needed {
@@ -570,6 +777,15 @@ impl<'a> FrequencyDecodePlan<'a> {
     }
 }
 
+/// 将一组系数按零游程与非零值字节编码后发射。
+///
+/// # 参数
+/// - `coefficients`: 待编码的系数数组。
+/// - `emitter`: 目标字节发射器。
+///
+/// # 错误
+/// 系数超出 `i32` 范围时返回 `FrequencyError::CoefficientOverflow`；
+/// 发射器写入失败时返回对应错误。
 fn emit_coefficients(
     coefficients: &[i64; COEFFICIENTS],
     emitter: &mut Emitter<'_>,
@@ -598,6 +814,15 @@ fn emit_coefficients(
     Ok(())
 }
 
+/// 从游标读取一组系数，并校验游程长度与字面量非零约束。
+///
+/// # 参数
+/// - `cursor`: 系数流游标。
+/// - `coefficients`: 接收解码系数的数组。
+///
+/// # 错误
+/// 输入截断、游程越界、非零块含零值、变长整数溢出或非规范编码时返回
+/// `FrequencyError`。
 fn read_coefficients(
     cursor: &mut Cursor<'_>,
     coefficients: &mut [i64; COEFFICIENTS],
@@ -629,6 +854,14 @@ fn read_coefficients(
     Ok(())
 }
 
+/// 以无符号 7 位变长整数格式发射一个 `u32`。
+///
+/// # 参数
+/// - `value`: 待编码的非负整数。
+/// - `emitter`: 目标字节发射器。
+///
+/// # 错误
+/// 发射器写入失败时返回 `BufferError`。
 fn emit_varint(mut value: u32, emitter: &mut Emitter<'_>) -> Result<(), BufferError> {
     let mut bytes = [0u8; 5];
     let mut len = 0;
@@ -646,6 +879,18 @@ fn emit_varint(mut value: u32, emitter: &mut Emitter<'_>) -> Result<(), BufferEr
     }
 }
 
+/// 读取一个 `u32` 变长整数，并拒绝溢出与非规范编码。
+///
+/// # 参数
+/// - `cursor`: 输入游标。
+///
+/// # 返回值
+/// 返回解码得到的 `u32` 值。
+///
+/// # 错误
+/// 输入截断时返回 `FrequencyError::Truncated`；第五字节超出 4 位或缺少
+/// 终止字节时返回 `FrequencyError::VarintOverflow`；多字节编码末字节为零时
+/// 返回 `FrequencyError::NonCanonicalVarint`。
 fn read_varint(cursor: &mut Cursor<'_>) -> Result<u32, FrequencyError> {
     let mut value = 0u32;
     for index in 0..5 {
@@ -665,14 +910,32 @@ fn read_varint(cursor: &mut Cursor<'_>) -> Result<u32, FrequencyError> {
     Err(FrequencyError::VarintOverflow)
 }
 
+/// 将有符号 32 位整数映射为无符号 ZigZag 编码。
+///
+/// # 参数
+/// - `value`: 待映射的有符号整数。
+///
+/// # 返回值
+/// 返回 ZigZag 编码后的无符号整数。
 const fn zigzag(value: i32) -> u32 {
     ((value as u32) << 1) ^ ((value >> 31) as u32)
 }
 
+/// 将 ZigZag 编码还原为有符号 32 位整数。
+///
+/// # 参数
+/// - `value`: ZigZag 编码后的无符号整数。
+///
+/// # 返回值
+/// 返回还原后的有符号整数。
 const fn unzigzag(value: u32) -> i32 {
     ((value >> 1) as i32) ^ -((value & 1) as i32)
 }
 
+/// 对 `BLOCK × BLOCK` 系数执行二维正向提升变换。
+///
+/// # 参数
+/// - `values`: 按行主序排列的系数数组，会被原地更新。
 fn forward_2d(values: &mut [i64; COEFFICIENTS]) {
     for row in values.chunks_exact_mut(BLOCK) {
         let row: &mut [i64; BLOCK] = row.try_into().expect("eight-wide row");
@@ -690,6 +953,10 @@ fn forward_2d(values: &mut [i64; COEFFICIENTS]) {
     }
 }
 
+/// 对 `BLOCK × BLOCK` 系数执行二维逆向提升变换。
+///
+/// # 参数
+/// - `values`: 按行主序排列的系数数组，会被原地更新。
 fn inverse_2d(values: &mut [i64; COEFFICIENTS]) {
     for x in 0..BLOCK {
         let mut column = [0i64; BLOCK];
@@ -707,6 +974,10 @@ fn inverse_2d(values: &mut [i64; COEFFICIENTS]) {
     }
 }
 
+/// 对一行系数执行一维正向提升变换。
+///
+/// # 参数
+/// - `values`: 长度为 `BLOCK` 的一维系数数组，会被原地更新。
 fn forward_1d(values: &mut [i64; BLOCK]) {
     let mut active = BLOCK;
     let mut temporary = [0i64; BLOCK];
@@ -724,6 +995,10 @@ fn forward_1d(values: &mut [i64; BLOCK]) {
     }
 }
 
+/// 对一行系数执行一维逆向提升变换。
+///
+/// # 参数
+/// - `values`: 长度为 `BLOCK` 的一维系数数组，会被原地更新。
 fn inverse_1d(values: &mut [i64; BLOCK]) {
     let mut active = 2;
     let mut temporary = [0i64; BLOCK];
@@ -741,6 +1016,18 @@ fn inverse_1d(values: &mut [i64; BLOCK]) {
     }
 }
 
+/// 将重建值收窄为字节。
+///
+/// # 参数
+/// - `value`: 重建出的整数值。
+/// - `exact`: 为 `true` 时要求值必须位于 `0..=255`，否则钳制。
+///
+/// # 返回值
+/// 返回收窄后的字节。
+///
+/// # 错误
+/// `exact` 为 `true` 且 `value` 超出 `u8` 范围时返回
+/// `FrequencyError::ReconstructedOutOfRange`。
 fn reconstructed_byte(value: i64, exact: bool) -> Result<u8, FrequencyError> {
     if exact {
         u8::try_from(value).map_err(|_| FrequencyError::ReconstructedOutOfRange(value))
@@ -749,7 +1036,7 @@ fn reconstructed_byte(value: i64, exact: bool) -> Result<u8, FrequencyError> {
     }
 }
 
-/// Invalid profile, geometry, coefficient stream, or caller storage.
+/// 无效的配置、几何、系数流或调用方存储。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum FrequencyError {
@@ -791,6 +1078,13 @@ pub enum FrequencyError {
 }
 
 impl From<BufferError> for FrequencyError {
+    /// 将缓冲区错误转换为频率编码错误。
+    ///
+    /// # 参数
+    /// - `error`: 待转换的缓冲区错误。
+    ///
+    /// # 返回值
+    /// 返回对应的 `FrequencyError` 变体。
     fn from(error: BufferError) -> Self {
         match error {
             BufferError::SizeOverflow => Self::SizeOverflow,

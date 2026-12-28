@@ -20,7 +20,7 @@ use crate::{
     },
 };
 
-/// Lossless coding profiles considered by [`FramesEncoder`].
+/// [`FramesEncoder`] 考虑的无损编码配置集合。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FrameEncodingSet {
     raw: bool,
@@ -33,7 +33,7 @@ pub struct FrameEncodingSet {
 }
 
 impl FrameEncodingSet {
-    /// Enables every lossless whole-frame profile.
+    /// 启用所有无损整帧编码配置。
     pub const fn lossless() -> Self {
         Self {
             raw: true,
@@ -46,42 +46,53 @@ impl FrameEncodingSet {
         }
     }
 
+    /// 设置是否启用原始（未压缩）整帧候选。
     pub const fn with_raw(mut self, enabled: bool) -> Self {
         self.raw = enabled;
         self
     }
 
+    /// 设置是否启用 RLE 编码候选。
     pub const fn with_rle(mut self, enabled: bool) -> Self {
         self.rle = enabled;
         self
     }
 
+    /// 设置是否启用像素编码候选。
     pub const fn with_pixel(mut self, enabled: bool) -> Self {
         self.pixel = enabled;
         self
     }
 
+    /// 设置是否启用 LZ4 编码候选。
     pub const fn with_lz4(mut self, enabled: bool) -> Self {
         self.lz4 = enabled;
         self
     }
 
+    /// 设置是否启用可逆频域编码候选。
     pub const fn with_reversible_frequency(mut self, enabled: bool) -> Self {
         self.frequency_reversible = enabled;
         self
     }
 
+    /// 启用指定质量的量化频域编码候选。
+    ///
+    /// # 错误
+    /// `quality` 不被 [`Frequency::quantized`] 接受时返回错误。
     pub fn with_quantized_frequency(mut self, quality: u8) -> Result<Self, FrequencyError> {
         Frequency::quantized(quality)?;
         self.frequency_quality = Some(quality);
         Ok(self)
     }
 
+    /// 关闭量化频域编码候选。
     pub const fn without_quantized_frequency(mut self) -> Self {
         self.frequency_quality = None;
         self
     }
 
+    /// 设置是否启用帧间差分编码候选。
     pub const fn with_delta(mut self, enabled: bool) -> Self {
         self.delta = enabled;
         self
@@ -89,12 +100,13 @@ impl FrameEncodingSet {
 }
 
 impl Default for FrameEncodingSet {
+    /// 返回启用全部无损整帧配置的默认集合。
     fn default() -> Self {
         Self::lossless()
     }
 }
 
-/// Coding selected for one stored frame group.
+/// 为单个已存储帧组选定的编码方式。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FrameEncoding {
     Raw,
@@ -107,6 +119,7 @@ pub enum FrameEncoding {
 }
 
 impl FrameEncoding {
+    /// 返回该编码方式对应的 `CodingId` 标识。
     pub const fn coding_id(self) -> CodingId {
         match self {
             Self::Raw => CodingId::RAW,
@@ -119,6 +132,7 @@ impl FrameEncoding {
         }
     }
 
+    /// 构造描述该编码方式及其参数的编码记录。
     fn record(&self) -> CodingRecord<'_> {
         match self {
             Self::Raw => CodingRecord::RAW,
@@ -135,12 +149,13 @@ impl FrameEncoding {
         }
     }
 
+    /// 仅量化频域编码为有损，其余均返回 `true`。
     const fn is_lossless(self) -> bool {
         !matches!(self, Self::FrequencyQuantized(_))
     }
 }
 
-/// One frame's selected representation and exact incremental storage cost.
+/// 单帧选定的表示形式及其精确的增量存储开销。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FrameWriteReport {
     frame: u32,
@@ -152,32 +167,38 @@ pub struct FrameWriteReport {
 }
 
 impl FrameWriteReport {
+    /// 返回该报告对应的帧号。
     pub const fn frame(self) -> u32 {
         self.frame
     }
 
+    /// 返回该帧选定的存储方式。
     pub const fn storage(self) -> FrameStorage {
         self.storage
     }
 
+    /// 返回该帧选定的编码方式；省略帧返回 `None`。
     pub const fn encoding(self) -> Option<FrameEncoding> {
         self.encoding
     }
 
+    /// 返回编码后负载的字节数。
     pub const fn encoded_bytes(self) -> u32 {
         self.encoded_bytes
     }
 
+    /// 返回该帧在容器中占用的总增量字节数（含对齐填充与记录开销）。
     pub const fn stored_bytes(self) -> u64 {
         self.stored_bytes
     }
 
+    /// 返回该帧距上一个独立帧的差分帧数。
     pub const fn delta_frames(self) -> u16 {
         self.delta_frames
     }
 }
 
-/// Finished canonical FRAMES payload plus deterministic authoring decisions.
+/// 完成的规范 `FRAMES` 负载，同时附带确定性的生成决策。
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EncodedFrames {
     payload: Vec<u8>,
@@ -185,20 +206,24 @@ pub struct EncodedFrames {
 }
 
 impl EncodedFrames {
+    /// 借出编码后的完整负载字节。
     pub fn payload(&self) -> &[u8] {
         &self.payload
     }
 
+    /// 取走编码后的完整负载字节。
     pub fn into_payload(self) -> Vec<u8> {
         self.payload
     }
 
+    /// 返回每帧的写入报告切片。
     pub fn reports(&self) -> &[FrameWriteReport] {
         &self.reports
     }
 }
 
 impl AsRef<[u8]> for EncodedFrames {
+    /// 以字节切片形式返回负载。
     fn as_ref(&self) -> &[u8] {
         self.payload()
     }
@@ -236,6 +261,10 @@ struct ChangedTiles {
 }
 
 impl ChangedTiles {
+    /// 逐个瓦片对比当前帧与上一帧，收集内容发生变化的瓦片及其紧凑数据。
+    ///
+    /// # 错误
+    /// 表面字节长度不匹配、区域映射失败、分配失败或尺寸溢出时返回错误。
     fn collect(
         surface: SurfaceDescriptor,
         grid: TileGrid,
@@ -287,38 +316,46 @@ impl ChangedTiles {
         Ok(changed)
     }
 
+    /// 返回发生变化的瓦片数量。
     fn len(&self) -> usize {
         self.cells.len()
     }
 
+    /// 判断是否没有发生变化的瓦片。
     fn is_empty(&self) -> bool {
         self.cells.is_empty()
     }
 
+    /// 返回第 `index` 个变化瓦片对应的网格区域。
+    ///
+    /// # Panic
+    /// `index` 越界时取网格单元会 panic。
     fn region(&self, index: usize) -> Region {
         self.grid
             .get(self.cells[index] as usize)
             .expect("collected tile remains in grid")
     }
 
+    /// 返回第 `index` 个变化瓦片在当前帧中的紧凑字节。
     fn current(&self, index: usize) -> &[u8] {
         &self.current[self.range(index)]
     }
 
+    /// 返回第 `index` 个变化瓦片在上一帧中的紧凑字节。
     fn previous(&self, index: usize) -> &[u8] {
         &self.previous[self.range(index)]
     }
 
+    /// 返回第 `index` 个变化瓦片在紧凑数组中的字节范围。
     fn range(&self, index: usize) -> core::ops::Range<usize> {
         self.offsets[index] as usize..self.offsets[index + 1] as usize
     }
 }
 
-/// Host-side builder for canonical sectioned FRAMES payloads.
+/// 宿主侧构建器，用于生成规范的分区式 `FRAMES` 负载。
 ///
-/// Input frames use the surface's tight plane order. The previous reconstructed
-/// frame and LZ4 workspace are reused across calls; the finished payload remains
-/// suitable for allocation-free readers and caller-aligned playback.
+/// 输入帧采用表面的紧凑平面顺序。上一次重建帧与 LZ4 工作区会在多次调用间
+/// 复用；最终生成的负载仍可供零分配读取器与调用方对齐的回放使用。
 #[derive(Debug)]
 pub struct FramesEncoder {
     sequence: FrameSequence,
@@ -343,6 +380,10 @@ pub struct FramesEncoder {
 }
 
 impl FramesEncoder {
+    /// 为指定帧序列与表面初始化编码器，并预分配上一帧、LZ4 表与候选存储。
+    ///
+    /// # 错误
+    /// 表面紧凑字节数无法计算或内存分配失败时返回错误。
     pub fn new(
         sequence: FrameSequence,
         surface: SurfaceDescriptor,
@@ -384,12 +425,20 @@ impl FramesEncoder {
         })
     }
 
+    /// 设置候选编码配置集合。
+    ///
+    /// # 错误
+    /// 已开始写入帧后返回 [`FrameWriteError::AlreadyStarted`]。
     pub fn with_profiles(mut self, profiles: FrameEncodingSet) -> Result<Self, FrameWriteError> {
         self.ensure_not_started()?;
         self.profiles = profiles;
         Ok(self)
     }
 
+    /// 设置帧选择策略，要求其最大差分帧数不超过序列上限。
+    ///
+    /// # 错误
+    /// 已开始写入帧或策略上限超过序列上限时返回错误。
     pub fn with_policy(mut self, policy: FramePolicy) -> Result<Self, FrameWriteError> {
         self.ensure_not_started()?;
         if policy.max_delta_frames() > self.sequence.max_delta_frames() {
@@ -402,7 +451,7 @@ impl FramesEncoder {
         Ok(self)
     }
 
-    /// Aligns every encoded unit start within DATA.
+    /// 对齐 `DATA` 中每个编码单元的起始位置。
     pub fn with_input_alignment(
         mut self,
         alignment: ByteAlignment,
@@ -412,7 +461,7 @@ impl FramesEncoder {
         Ok(self)
     }
 
-    /// Enables sparse frame candidates over a shared surface tile grid.
+    /// 启用基于共享表面瓦片网格的稀疏帧候选。
     pub fn with_tiles(mut self, width: u32, height: u32) -> Result<Self, FrameWriteError> {
         self.ensure_not_started()?;
         self.surface.tile_grid(width, height)?;
@@ -420,14 +469,14 @@ impl FramesEncoder {
         Ok(self)
     }
 
-    /// Disables sparse frame candidates while retaining whole-frame profiles.
+    /// 禁用稀疏帧候选，但保留整帧编码配置。
     pub fn without_tiles(mut self) -> Result<Self, FrameWriteError> {
         self.ensure_not_started()?;
         self.tile_size = None;
         Ok(self)
     }
 
-    /// Stores the exact RGBA color table required by indexed sample layouts.
+    /// 存储索引采样布局所需的精确 RGBA 调色板。
     pub fn with_color_table(mut self, rgba: &[u8]) -> Result<Self, FrameWriteError> {
         self.ensure_not_started()?;
         let expected = self
@@ -449,18 +498,22 @@ impl FramesEncoder {
         Ok(self)
     }
 
+    /// 返回已写入的帧数量。
     pub const fn frame_count(&self) -> u32 {
         self.selector.frame()
     }
 
+    /// 返回单帧紧凑采样占用的字节数。
     pub const fn sample_bytes(&self) -> usize {
         self.sample_bytes
     }
 
+    /// 返回已提交帧的写入报告切片。
     pub fn reports(&self) -> &[FrameWriteReport] {
         &self.reports
     }
 
+    /// 若尚未写任何帧则返回 `Ok(())`，否则返回 [`FrameWriteError::AlreadyStarted`]。
     fn ensure_not_started(&self) -> Result<(), FrameWriteError> {
         if self.selector.frame() == 0 {
             Ok(())
@@ -469,12 +522,12 @@ impl FramesEncoder {
         }
     }
 
-    /// Selects and stores one frame atomically.
+    /// 原子地选择并存储一帧（使用序列默认时长）。
     pub fn push(&mut self, samples: &[u8]) -> Result<FrameWriteReport, FrameWriteError> {
         self.push_with_duration(samples, self.sequence.default_duration_ticks())
     }
 
-    /// Selects and stores one frame with an explicit duration in sequence ticks.
+    /// 按给定序列时长（tick）原子地选择并存储一帧。
     pub fn push_with_duration(
         &mut self,
         samples: &[u8],
@@ -516,6 +569,10 @@ impl FramesEncoder {
         Ok(report)
     }
 
+    /// 校验帧数已满后组装并编码 `FRAMES` 负载。
+    ///
+    /// # 错误
+    /// 帧数不符、资源记录构造、时长或关键帧写入及负载编码失败时返回错误。
     pub fn finish(self) -> Result<EncodedFrames, FrameWriteError> {
         if self.selector.frame() != self.sequence.frame_count() {
             return Err(FrameWriteError::FrameCountMismatch {
@@ -544,6 +601,7 @@ impl FramesEncoder {
         })
     }
 
+    /// 生成当前帧的整帧与稀疏候选，并估算各自的存储字节数。
     fn prepare_candidates(&mut self, samples: &[u8]) -> Result<(), FrameWriteError> {
         self.candidates.clear();
         if !self.previous.is_empty() && self.previous == samples {
@@ -627,6 +685,7 @@ impl FramesEncoder {
         Ok(())
     }
 
+    /// 登记一个整帧候选，并将其对齐填充、负载与记录开销计入存储字节数。
     fn add_candidate(
         &mut self,
         storage: FrameStorage,
@@ -666,6 +725,8 @@ impl FramesEncoder {
         Ok(())
     }
 
+    /// 针对已变化的瓦片集合生成已启用编码的稀疏候选。
+    /// 若变化覆盖整个网格则直接跳过（否则整帧候选已覆盖）。
     fn prepare_sparse_candidates(&mut self, changed: &ChangedTiles) -> Result<(), FrameWriteError> {
         if changed.len() == changed.grid.len() {
             return Ok(());
@@ -709,6 +770,7 @@ impl FramesEncoder {
         Ok(())
     }
 
+    /// 编码所有变化瓦片并登记一个稀疏候选，同时构造选择位图与可选长度索引。
     fn add_sparse_candidate(
         &mut self,
         changed: &ChangedTiles,
@@ -810,6 +872,7 @@ impl FramesEncoder {
         Ok(())
     }
 
+    /// 用指定编码压缩单个区域的当前样本，并在有损时返回重建后的样本。
     fn encode_sparse_unit(
         &mut self,
         encoding: FrameEncoding,
@@ -863,6 +926,7 @@ impl FramesEncoder {
         }
     }
 
+    /// 将选中候选写入各组数据、索引与记录，更新上一帧与报告。
     fn commit(
         &mut self,
         choice: FrameChoice,
@@ -993,6 +1057,10 @@ struct TightSurface<'a> {
 }
 
 impl<'a> TightSurface<'a> {
+    /// 校验字节长度等于表面的紧凑采样长度后构造紧凑表面视图。
+    ///
+    /// # 错误
+    /// 长度不匹配时返回 [`FrameWriteError::SampleLengthMismatch`]。
     fn new(surface: SurfaceDescriptor, bytes: &'a [u8]) -> Result<Self, FrameWriteError> {
         let expected = tight_sample_bytes(surface)?;
         if bytes.len() != expected {
@@ -1004,6 +1072,7 @@ impl<'a> TightSurface<'a> {
         Ok(Self { surface, bytes })
     }
 
+    /// 计算区域按平面紧凑排列后的总字节数。
     fn region_byte_len(self, region: Region) -> Result<usize, FrameWriteError> {
         let mut total = 0usize;
         for index in 0..self.surface.plane_count() {
@@ -1023,6 +1092,7 @@ impl<'a> TightSurface<'a> {
         Ok(total)
     }
 
+    /// 将指定区域按平面紧凑排列拷贝到 `output`。
     fn copy_region(self, region: Region, output: &mut Vec<u8>) -> Result<(), FrameWriteError> {
         let needed = self.region_byte_len(region)?;
         output.clear();
@@ -1069,6 +1139,7 @@ impl<'a> TightSurface<'a> {
         Ok(())
     }
 
+    /// 将紧凑排列的区域样本写回目标的对应位置。
     fn replace_region(
         surface: SurfaceDescriptor,
         target: &mut [u8],
@@ -1133,6 +1204,7 @@ impl<'a> TightSurface<'a> {
     }
 }
 
+/// 分配并清零指定长度的字节缓冲区，分配失败时转为编码错误。
 fn allocated(len: usize) -> Result<Vec<u8>, FrameWriteError> {
     let mut bytes = Vec::new();
     bytes
@@ -1142,6 +1214,7 @@ fn allocated(len: usize) -> Result<Vec<u8>, FrameWriteError> {
     Ok(bytes)
 }
 
+/// 计算从 `offset` 对齐到 `alignment` 所需的填充字节数，溢出错时返回错误。
 fn aligned_padding(offset: usize, alignment: ByteAlignment) -> Result<usize, FrameWriteError> {
     let alignment = usize::try_from(alignment.get()).expect("u32 fits usize");
     let aligned = offset
@@ -1151,6 +1224,7 @@ fn aligned_padding(offset: usize, alignment: ByteAlignment) -> Result<usize, Fra
     Ok(aligned - offset)
 }
 
+/// 计算表面的紧凑采样总字节数，溢出时返回错误。
 fn tight_sample_bytes(surface: SurfaceDescriptor) -> Result<usize, FrameWriteError> {
     usize::try_from(
         surface
@@ -1160,6 +1234,7 @@ fn tight_sample_bytes(surface: SurfaceDescriptor) -> Result<usize, FrameWriteErr
     .map_err(|_| FrameWriteError::SizeOverflow)
 }
 
+/// 判断表面所有平面是否都支持频域几何。
 fn frequency_supported(surface: SurfaceDescriptor) -> bool {
     surface.planes().enumerate().all(|(index, plane)| {
         FrequencyGeometry::for_plane(
@@ -1172,6 +1247,7 @@ fn frequency_supported(surface: SurfaceDescriptor) -> bool {
     })
 }
 
+/// 判断区域在每个平面上的投影是否都支持频域几何。
 fn frequency_region_supported(surface: SurfaceDescriptor, region: Region) -> bool {
     (0..surface.plane_count()).all(|index| {
         region.for_plane(surface, index).is_ok_and(|plane| {
@@ -1186,6 +1262,7 @@ fn frequency_region_supported(surface: SurfaceDescriptor, region: Region) -> boo
     })
 }
 
+/// 为变化瓦片选择列表或位图编码，并生成对应的选择位图字节。
 fn encode_selection(
     grid: TileGrid,
     cells: &[u32],
@@ -1216,6 +1293,7 @@ fn encode_selection(
     Ok((selection, bytes))
 }
 
+/// 用频域编解码器逐平面编码整帧样本；有损时同时返回重建样本。
 fn encode_frequency(
     codec: Frequency,
     surface: SurfaceDescriptor,
@@ -1278,6 +1356,7 @@ fn encode_frequency(
     Ok((encoded, reconstructed))
 }
 
+/// 用频域编解码器逐平面编码指定区域样本；有损时同时返回重建样本。
 fn encode_frequency_region(
     codec: Frequency,
     surface: SurfaceDescriptor,
@@ -1339,7 +1418,7 @@ fn encode_frequency_region(
     Ok((encoded, reconstructed))
 }
 
-/// Failure while selecting, storing, or finishing a sectioned frame sequence.
+/// 选择、存储或结束分区式帧序列时的失败。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum FrameWriteError {
@@ -1367,72 +1446,84 @@ pub enum FrameWriteError {
 }
 
 impl From<FrameSelectionError> for FrameWriteError {
+    /// 包装为候选选择错误。
     fn from(error: FrameSelectionError) -> Self {
         Self::Candidate(error)
     }
 }
 
 impl From<RleError> for FrameWriteError {
+    /// 包装为 RLE 错误。
     fn from(error: RleError) -> Self {
         Self::Rle(error)
     }
 }
 
 impl From<PixelError> for FrameWriteError {
+    /// 包装为像素编码错误。
     fn from(error: PixelError) -> Self {
         Self::Pixel(error)
     }
 }
 
 impl From<Lz4Error> for FrameWriteError {
+    /// 包装为 LZ4 错误。
     fn from(error: Lz4Error) -> Self {
         Self::Lz4(error)
     }
 }
 
 impl From<FrameDeltaError> for FrameWriteError {
+    /// 包装为帧间差分错误。
     fn from(error: FrameDeltaError) -> Self {
         Self::Delta(error)
     }
 }
 
 impl From<FrequencyError> for FrameWriteError {
+    /// 包装为频域编码错误。
     fn from(error: FrequencyError) -> Self {
         Self::Frequency(error)
     }
 }
 
 impl From<RegionError> for FrameWriteError {
+    /// 包装为区域错误。
     fn from(error: RegionError) -> Self {
         Self::Region(error)
     }
 }
 
 impl From<TileGridError> for FrameWriteError {
+    /// 包装为瓦片网格错误。
     fn from(error: TileGridError) -> Self {
         Self::TileGrid(error)
     }
 }
 
 impl From<UnitSelectionError> for FrameWriteError {
+    /// 包装为单元选择编码错误。
     fn from(error: UnitSelectionError) -> Self {
         Self::UnitSelection(error)
     }
 }
 
 impl From<UnitIndexError> for FrameWriteError {
+    /// 包装为单元索引编码错误。
     fn from(error: UnitIndexError) -> Self {
         Self::UnitIndex(error)
     }
 }
 
 impl From<crate::image::EncodedGroupError> for FrameWriteError {
+    /// 包装为编码组错误。
     fn from(error: crate::image::EncodedGroupError) -> Self {
         Self::Group(error)
     }
 }
 
 impl From<FramesEncodeError> for FrameWriteError {
+    /// 包装为负载编码错误。
     fn from(error: FramesEncodeError) -> Self {
         Self::Payload(error)
     }
@@ -1448,10 +1539,12 @@ mod tests {
     };
     use alloc::vec;
 
+    /// 构造测试用 4x1 RGBA8888 表面描述符。
     fn surface() -> SurfaceDescriptor {
         SurfaceDescriptor::new(4, 1, SampleLayout::RGBA8888, ColorDescription::SRGB).unwrap()
     }
 
+    /// 验证编码器可依次选择关键帧、省略、差分与关键帧，并能精确回放。
     #[test]
     fn selects_keyframe_omission_and_delta_then_replays_exactly() {
         let sequence = FrameSequence::new(4, 1_000, 40)
@@ -1507,6 +1600,7 @@ mod tests {
         }
     }
 
+    /// 验证显式帧时长能往返保留，且时长为 0 的推入是原子失败。
     #[test]
     fn explicit_frame_durations_roundtrip_and_zero_is_atomic() {
         let sequence = FrameSequence::new(2, 1_000, 40)
@@ -1536,6 +1630,7 @@ mod tests {
         assert_eq!(frames.frame(1).unwrap().duration_ticks(), 75);
     }
 
+    /// 验证组起始地址对齐，且报告包含完整的增量字节数。
     #[test]
     fn aligns_group_starts_and_reports_complete_incremental_bytes() {
         let sequence = FrameSequence::new(2, 1_000, 40)
@@ -1581,6 +1676,7 @@ mod tests {
         assert!(slots[0].unwrap().get(0).unwrap().data_address_is_aligned());
     }
 
+    /// 验证长度、帧数与策略校验在修改输出前完成。
     #[test]
     fn validates_lengths_counts_and_policy_before_mutating_output() {
         let sequence = FrameSequence::new(2, 1_000, 40)
@@ -1612,6 +1708,7 @@ mod tests {
         ));
     }
 
+    /// 验证量化后保存的是重建历史，下一次差分基于它而不是原始样本。
     #[test]
     fn quantized_history_is_reconstructed_before_the_next_delta() {
         let surface =
@@ -1673,6 +1770,7 @@ mod tests {
         );
     }
 
+    /// 验证仅启用量化配置时需要显式允许有损策略。
     #[test]
     fn quantized_only_profile_requires_explicit_loss_policy() {
         let surface =
@@ -1699,6 +1797,7 @@ mod tests {
         assert_eq!(encoder.frame_count(), 0);
     }
 
+    /// 验证可逆频域编码能无损往返联合 YUV 平面。
     #[test]
     fn reversible_frequency_roundtrips_joint_yuv_planes() {
         let surface = SurfaceDescriptor::new(
@@ -1751,6 +1850,7 @@ mod tests {
         assert_eq!(decoded, source);
     }
 
+    /// 验证稀疏原始帧只存储变化的瓦片，并能精确回放。
     #[test]
     fn sparse_raw_frame_stores_only_changed_tiles_and_replays_exactly() {
         let surface =
@@ -1807,6 +1907,7 @@ mod tests {
         assert_eq!(tight_frame(playback.present(1).unwrap()), second);
     }
 
+    /// 验证稀疏边缘瓦片使用紧凑长度编码，且单元起始对齐。
     #[test]
     fn sparse_edge_tiles_use_compact_lengths_and_aligned_unit_starts() {
         let surface =
@@ -1872,6 +1973,7 @@ mod tests {
         assert!(group.iter().all(|unit| unit.data_address_is_aligned()));
     }
 
+    /// 验证稀疏区域能保留联合 YUV 边界与打包相邻样本。
     #[test]
     fn sparse_regions_preserve_joint_yuv_edges_and_packed_neighbours() {
         let nv12 = SurfaceDescriptor::new(
@@ -1908,6 +2010,7 @@ mod tests {
         sparse_raw_roundtrip(indexed, 8, 1, &first, &second);
     }
 
+    /// 验证量化稀疏编码的历史记录的是重建后的瓦片。
     #[test]
     fn quantized_sparse_history_tracks_the_reconstructed_tiles() {
         let surface =
@@ -1957,6 +2060,7 @@ mod tests {
         );
     }
 
+    /// 验证每种无损稀疏编码配置都能正确回放选中的瓦片。
     #[test]
     fn every_lossless_sparse_profile_replays_the_selected_tiles() {
         let surface =
@@ -2015,6 +2119,7 @@ mod tests {
         }
     }
 
+    /// 构造仅启用原始整帧编码的测试配置。
     fn raw_only_profiles() -> FrameEncodingSet {
         FrameEncodingSet::lossless()
             .with_rle(false)
@@ -2024,6 +2129,7 @@ mod tests {
             .with_delta(false)
     }
 
+    /// 构造仅启用指定编码方式的测试配置。
     fn only_profile(encoding: FrameEncoding) -> FrameEncodingSet {
         FrameEncodingSet {
             raw: false,
@@ -2036,6 +2142,7 @@ mod tests {
         }
     }
 
+    /// 构造稀疏原始帧序列并验证回放结果与输入一致。
     fn sparse_raw_roundtrip(
         surface: SurfaceDescriptor,
         tile_width: u32,
@@ -2084,6 +2191,7 @@ mod tests {
         assert_eq!(tight_frame(playback.present(1).unwrap()), second);
     }
 
+    /// 将表面视图的各平面依次拼接为紧凑字节数组。
     fn tight_frame(view: crate::image::SurfaceView<'_>) -> Vec<u8> {
         view.planes()
             .flat_map(|plane| plane.rows().unwrap())

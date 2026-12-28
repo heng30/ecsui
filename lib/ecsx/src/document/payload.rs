@@ -25,6 +25,16 @@ pub(super) enum ResolvedNodePayload<'a> {
 }
 
 impl<'a> ResolvedNodePayload<'a> {
+    /// 将解析后的负载打开为帧序列视图。
+    ///
+    /// # 参数
+    /// - `limits`: 打开帧序列时使用的负载上限。
+    ///
+    /// # 返回值
+    /// 连续负载按固定偏移或未放置方式打开为 `FramesView`；提升图像则因尺寸溢出失败。
+    ///
+    /// # 错误
+    /// 负载不是合法帧序列或超出上限时返回 `FramesError`。
     pub(super) fn frames_view(
         self,
         limits: &PayloadLimits,
@@ -40,6 +50,16 @@ impl<'a> ResolvedNodePayload<'a> {
         }
     }
 
+    /// 将解析后的负载打开为字体视图。
+    ///
+    /// # 参数
+    /// - `limits`: 打开字体时使用的负载上限。
+    ///
+    /// # 返回值
+    /// 连续负载按固定偏移或未放置方式打开为 `FontView`；提升图像则因尺寸溢出失败。
+    ///
+    /// # 错误
+    /// 负载不是合法字体或超出上限时返回 `FontError`。
     pub(super) fn font_view(
         self,
         limits: &PayloadLimits,
@@ -54,6 +74,10 @@ impl<'a> ResolvedNodePayload<'a> {
             Self::PromotedImage(_) => Err(crate::font::FontError::SizeOverflow),
         }
     }
+    /// 返回连续负载的原始字节切片；提升图像没有原始连续字节。
+    ///
+    /// # 返回值
+    /// 连续负载返回 `Some`，提升图像返回 `None`。
     pub(super) const fn bytes(self) -> Option<&'a [u8]> {
         match self {
             Self::Contiguous { bytes, .. } => Some(bytes),
@@ -61,6 +85,13 @@ impl<'a> ResolvedNodePayload<'a> {
         }
     }
 
+    /// 计算该负载编码后的字节长度。
+    ///
+    /// # 返回值
+    /// 连续负载直接返回字节长度；提升图像返回其规划负载的编码长度。
+    ///
+    /// # 错误
+    /// 提升图像无法规划负载或尺寸溢出时返回 `EncodeError`。
     pub(super) fn encoded_len(self) -> Result<usize, EncodeError> {
         match self {
             Self::Contiguous { bytes, .. } => Ok(bytes.len()),
@@ -68,6 +99,16 @@ impl<'a> ResolvedNodePayload<'a> {
         }
     }
 
+    /// 将负载编码后复制到调用方提供的缓冲区。
+    ///
+    /// # 参数
+    /// - `out`: 接收负载字节的目标缓冲区。
+    ///
+    /// # 返回值
+    /// 实际写入的字节数。
+    ///
+    /// # 错误
+    /// 缓冲区容量不足返回 `EncodeError::BufferTooSmall`；提升图像规划或编码失败时返回其他 `EncodeError`。
     pub(super) fn copy_into(self, out: &mut [u8]) -> Result<usize, EncodeError> {
         match self {
             Self::Contiguous { bytes, .. } => {
@@ -86,6 +127,13 @@ impl<'a> ResolvedNodePayload<'a> {
         }
     }
 
+    /// 将负载编码为拥有式字节向量。
+    ///
+    /// # 返回值
+    /// 包含完整负载字节的 `Vec<u8>`。
+    ///
+    /// # 错误
+    /// 分配失败、提升图像规划失败或尺寸溢出时返回 `EncodeError`。
     pub(super) fn to_vec(self) -> Result<Vec<u8>, EncodeError> {
         match self {
             Self::Contiguous { bytes, .. } => {
@@ -101,6 +149,13 @@ impl<'a> ResolvedNodePayload<'a> {
         }
     }
 
+    /// 判断该负载的规范编码字节是否与候选切片一致。
+    ///
+    /// # 参数
+    /// - `candidate`: 用于比较的负载字节。
+    ///
+    /// # 返回值
+    /// 字节完全一致时返回 `true`；提升图像只有在能够规划且与候选一致时才返回 `true`。
     pub(super) fn equals(self, candidate: &[u8]) -> bool {
         match self {
             Self::Contiguous { bytes, .. } => bytes == candidate,
@@ -110,6 +165,16 @@ impl<'a> ResolvedNodePayload<'a> {
         }
     }
 
+    /// 校验图像负载契约并推导其主显示提示。
+    ///
+    /// # 参数
+    /// - `limits`: 用于编码图像预检的负载上限。
+    ///
+    /// # 返回值
+    /// 由负载表面推导出的 `PrimaryHints`，包含采样布局、宽高与行步长。
+    ///
+    /// # 错误
+    /// 负载无法解析为图像、主平面缺失或编码图像预检失败时返回 `ImagePayloadError`。
     pub(super) fn validate_image_contract(
         self,
         limits: &PayloadLimits,
@@ -137,6 +202,13 @@ impl<'a> ResolvedNodePayload<'a> {
         ))
     }
 
+    /// 将负载打开为图像引用视图。
+    ///
+    /// # 返回值
+    /// 连续负载返回按固定偏移或未放置方式打开的 `ImageRef`；提升图像返回由平面规划得到的原始图像引用。
+    ///
+    /// # 错误
+    /// 负载头部或区段无效时返回 `ImagePayloadError`。
     pub(super) fn image_view(self) -> Result<ImageRef<'a>, ImagePayloadError> {
         match self {
             Self::Contiguous { bytes, placement } => match placement {
@@ -150,6 +222,13 @@ impl<'a> ResolvedNodePayload<'a> {
         }
     }
 
+    /// 判断该负载所表示的表面是否与候选表面相等。
+    ///
+    /// # 参数
+    /// - `candidate`: 用于比较的表面视图。
+    ///
+    /// # 返回值
+    /// 负载可解析且其负载字节与候选表面匹配时返回 `true`。
     pub(super) fn equals_surface(self, candidate: SurfaceView<'_>) -> bool {
         match self {
             Self::Contiguous { bytes, placement } => {
@@ -165,6 +244,16 @@ impl<'a> ResolvedNodePayload<'a> {
         }
     }
 
+    /// 判断该负载是否与给定的编码图像资产等价，并检查其对齐约束。
+    ///
+    /// # 参数
+    /// - `candidate`: 要比较的编码图像资产。
+    ///
+    /// # 返回值
+    /// 负载字节匹配且满足固定偏移对齐要求时返回 `Ok(true)`；提升图像或字节不匹配返回 `Ok(false)`。
+    ///
+    /// # 错误
+    /// 资产负载匹配检查失败时返回 `ImageEncodeError`。
     pub(super) fn equals_encoded(
         self,
         candidate: EncodedImageAsset<'_>,
@@ -188,6 +277,13 @@ impl<'a> ResolvedNodePayload<'a> {
         })
     }
 
+    /// 将负载解析为紧凑表示的图像平面集合。
+    ///
+    /// # 返回值
+    /// 可表示的图像平面集合 `ResolvedImagePlanes`。
+    ///
+    /// # 错误
+    /// 负载不是紧凑表示的图像或解析失败时返回 `ImagePayloadError`。
     pub(super) fn image_planes(self) -> Result<ResolvedImagePlanes<'a>, ImagePayloadError> {
         let packed = match self {
             Self::Contiguous { bytes, placement } => {
@@ -210,12 +306,33 @@ impl<'a> ResolvedNodePayload<'a> {
     }
 }
 
+/// 从已解析的图像视图构造平面集合。
+///
+/// # 参数
+/// - `image`: 已解析的图像视图。
+///
+/// # 返回值
+/// 对应的图像平面集合。
+///
+/// # 错误
+/// 视图布局无法表示或尺寸溢出时返回 `ImagePayloadError`。
 fn resolved_image_planes(
     image: ImageView<'_>,
 ) -> Result<ResolvedImagePlanes<'_>, ImagePayloadError> {
     ImagePlanes::from_view(image)
 }
 
+/// 从 FLAT 记录解析其图像平面集合。
+///
+/// # 参数
+/// - `document`: 提供源字节与负载上限的文档。
+/// - `record`: 描述主图像与附加平面的 FLAT 记录。
+///
+/// # 返回值
+/// 从记录的平面解析出的图像平面集合。
+///
+/// # 错误
+/// 源区段无法解析或平面组合无效时返回 `ImagePayloadError`。
 pub(super) fn resolve_flat_record<'document>(
     document: &'document Document<'_>,
     record: &'document FlatRecord<'_>,
@@ -226,6 +343,17 @@ pub(super) fn resolve_flat_record<'document>(
     ImagePlanes::new(record.image, main, extra)
 }
 
+/// 解析 chunk 节点的负载存储，得到可访问的负载描述。
+///
+/// # 参数
+/// - `document`: 拥有源字节与 FLAT 附件的文档。
+/// - `node`: 要解析负载的 chunk 节点。
+///
+/// # 返回值
+/// 连续负载（含固定偏移或未放置）或提升图像负载。
+///
+/// # 错误
+/// 源区段越界或提升 FLAT 记录解析失败时返回 `ImagePayloadError`。
 pub(super) fn resolve_node_payload<'document>(
     document: &'document Document<'_>,
     node: &'document ChunkNode<'_>,
@@ -261,12 +389,29 @@ pub(super) fn resolve_node_payload<'document>(
     }
 }
 
+/// 将图像负载错误统一映射为编码错误。
+///
+/// # 参数
+/// - `_`: 被忽略的图像负载错误，统一视为负载无效。
+///
+/// # 返回值
+/// 指向 `ChunkType::IMAGE` 的 `EncodeError::InvalidPayload`。
 pub(super) fn encode_error_for_image(_: ImagePayloadError) -> EncodeError {
     EncodeError::InvalidPayload {
         chunk_type: ChunkType::IMAGE,
     }
 }
 
+/// 为图像平面集合规划编码负载。
+///
+/// # 参数
+/// - `image`: 要编码的图像平面集合。
+///
+/// # 返回值
+/// 图像负载编码计划 `ImagePayloadPlan`。
+///
+/// # 错误
+/// 尺寸溢出（含表面尺寸溢出）返回 `EncodeError::SizeOverflow`，其他问题返回指向 IMAGE 的 `InvalidPayload`。
 fn plan_image_payload(image: ResolvedImagePlanes<'_>) -> Result<ImagePayloadPlan<'_>, EncodeError> {
     ImagePayloadPlan::from_planes(image).map_err(|error| match error {
         ImagePayloadError::SizeOverflow
@@ -279,6 +424,13 @@ fn plan_image_payload(image: ResolvedImagePlanes<'_>) -> Result<ImagePayloadPlan
     })
 }
 
+/// 将图像资产编码错误映射为文档编码错误。
+///
+/// # 参数
+/// - `error`: 图像资产编码阶段返回的错误。
+///
+/// # 返回值
+/// 负载无效映射为指向 IMAGE 的 `InvalidPayload`，缓冲区不足与分配失败原样对应。
 fn encode_error_for_image_encoding(error: ImageAssetEncodeError) -> EncodeError {
     match error {
         ImageAssetEncodeError::InvalidPayload(_) => EncodeError::InvalidPayload {

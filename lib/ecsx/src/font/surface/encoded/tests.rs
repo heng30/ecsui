@@ -10,6 +10,21 @@ use crate::{
 #[repr(align(64))]
 struct Buffer([u8; 256]);
 
+/// 将测试负载与字形映射绑定为编码字形视图，按需读取 `CODINGS` 与分组区段。
+///
+/// # 参数
+/// - `bytes`: 完整的 MIRX 媒体负载切片
+/// - `map`: 字形映射，决定单元或图集布局
+/// - `layout`: 样本布局
+/// - `packing`: 字形打包方式
+/// - `width`: 光栅宽度（像素）
+/// - `height`: 光栅高度（像素）
+///
+/// # 返回值
+/// 绑定成功的 `EncodedGlyphs`。
+///
+/// # Panic
+/// 当测试负载格式不正确或区段缺失时，内部的 `unwrap`/`expect` 会 panic。
 fn bind<'map, 'data>(
     bytes: &'data [u8],
     map: GlyphMap<'map>,
@@ -43,6 +58,9 @@ fn bind<'map, 'data>(
     record.encoded_glyphs(media, map).unwrap()
 }
 
+/// 验证独立字形单元共享标量解码计划，且在输出或工作区不足时保持错误原子性。
+///
+/// 同时覆盖 `Rle` 与 `Lz4` 编码、预检上限、分组绑定以及对齐与越界检查。
 #[test]
 fn independent_glyph_units_share_scalar_plans_and_aligned_error_atomic_output() {
     let surface = SurfaceDescriptor::new(2, 4, SampleLayout::A8, ColorDescription::NONE).unwrap();
@@ -138,6 +156,9 @@ fn independent_glyph_units_share_scalar_plans_and_aligned_error_atomic_output() 
     }
 }
 
+/// 验证隐式图集流保留打包区域数据，并在解码计划生成后释放映射元数据依赖。
+///
+/// 覆盖 `A1`/`A2`/`A4`/`A8` 四种样本布局，并与原始字形复制结果逐字节比对。
 #[test]
 fn implicit_atlas_streams_preserve_packed_regions_and_release_map_metadata() {
     for layout in [
@@ -195,6 +216,9 @@ fn implicit_atlas_streams_preserve_packed_regions_and_release_map_metadata() {
     }
 }
 
+/// 验证所选字形的完整性校验遵循分区范围，空字形请求不执行校验。
+///
+/// 对比整体校验与索引校验，并确认损坏字节只让受影响的字形解码失败。
 #[test]
 fn selected_glyph_integrity_respects_partition_scope_and_empty_requests() {
     let surface = SurfaceDescriptor::new(2, 4, SampleLayout::A8, ColorDescription::NONE).unwrap();
@@ -251,6 +275,9 @@ fn selected_glyph_integrity_respects_partition_scope_and_empty_requests() {
     }
 }
 
+/// 验证元数据准入不代表编解码器受支持，也不代表文件放置地址有效。
+///
+/// 覆盖未知编解码器、`PIXEL` 记录、预检失败以及文件偏移对齐校验。
 #[test]
 fn metadata_admission_does_not_imply_codec_support_or_valid_file_placement() {
     let surface = SurfaceDescriptor::new(2, 2, SampleLayout::A8, ColorDescription::NONE).unwrap();

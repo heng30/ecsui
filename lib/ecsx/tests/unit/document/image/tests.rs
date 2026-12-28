@@ -12,6 +12,7 @@ use crate::{
     ColorFormat, ImagePayloadError, Layout, Reader, TrailingBytesPolicy, crc32, encode_chunks,
 };
 
+/// 用于覆盖所有颜色格式的测试列表。
 const FORMATS: [ColorFormat; 16] = [
     ColorFormat::I1,
     ColorFormat::I2,
@@ -31,10 +32,29 @@ const FORMATS: [ColorFormat; 16] = [
     ColorFormat::BGRA8888,
 ];
 
+/// 根据计数器值构造测试用块 ID。
+///
+/// # 参数
+/// - `counter`: 块编号。
+///
+/// # 返回值
+/// 对应的 `ChunkId`。
 fn id(counter: u32) -> ChunkId {
     ChunkId::new(counter)
 }
 
+/// 构造借用主平面与可选扩展平面的图像资产。
+///
+/// # 参数
+/// - `width`: 图像宽度（像素）。
+/// - `height`: 图像高度（像素）。
+/// - `format`: 颜色格式。
+/// - `stride`: 每行字节步长。
+/// - `main`: 主平面像素字节。
+/// - `extra`: 可选的扩展平面字节。
+///
+/// # 返回值
+/// 借用传入切片的 `ImageAsset`。
 fn borrowed_asset<'a>(
     width: u32,
     height: u32,
@@ -50,29 +70,63 @@ fn borrowed_asset<'a>(
     }
 }
 
+/// 按 `A8` 格式的最小步长构造借用图像资产。
+///
+/// # 参数
+/// - `main`: 主平面像素字节。
+/// - `width`: 图像宽度（像素）。
+/// - `height`: 图像高度（像素）。
+///
+/// # 返回值
+/// 指定尺寸的 `A8` 图像资产。
 fn a8_asset(main: &[u8], width: u32, height: u32) -> ImageAsset<'_> {
     let stride = ColorFormat::A8.minimum_stride(width).unwrap();
     borrowed_asset(width, height, ColorFormat::A8, stride, main, None)
 }
 
+/// 构造一个负载长度不足的无效 `A8` 图像资产。
+///
+/// # 返回值
+/// 2×2 `A8` 但主平面只有 1 字节的资产，用于验证校验失败路径。
 fn invalid_asset() -> ImageAsset<'static> {
     a8_asset(&[0], 2, 2)
 }
 
+/// 把单个 IMAGE 块负载封装为带指定标志位的完整 MIRX 文件字节。
+///
+/// # 参数
+/// - `payload`: IMAGE 块负载。
+/// - `flags`: 该块的标志位。
+///
+/// # 返回值
+/// 编码后的文件字节。
 fn image_file(payload: &[u8], flags: ChunkFlags) -> Vec<u8> {
     encode_chunks(&[(ChunkType::IMAGE.raw(), flags.bits(), payload)])
 }
 
+/// 重新计算并回写 CHUNK 文件头部的 CRC32 校验和。
+///
+/// # 参数
+/// - `source`: 可变的 MIRX 文件字节，需至少包含 44 字节头部。
 fn refresh_chunk_header_crc(source: &mut [u8]) {
     let checksum = crc32(&source[..40]);
     source[40..44].copy_from_slice(&checksum.to_le_bytes());
 }
 
+/// 读取块表中指定索引项的负载偏移字段。
+///
+/// # 参数
+/// - `source`: MIRX 文件字节，需包含对应块表项。
+/// - `index`: 块表项索引（从 0 开始）。
+///
+/// # 返回值
+/// 该块负载在文件中的字节偏移。
 fn payload_offset(source: &[u8], index: usize) -> usize {
     let entry = CHUNK_FILE_HEADER_LEN + index * crate::CHUNK_TABLE_ENTRY_LEN;
     u32::from_le_bytes(source[entry + 4..entry + 8].try_into().unwrap()) as usize
 }
 
+/// 验证类型化压入对所有颜色格式都能从短期平面数据往返编码并保留元数据。
 #[test]
 fn typed_push_round_trips_every_format_from_short_lived_planes() {
     for (index, format) in FORMATS.into_iter().enumerate() {
@@ -149,6 +203,7 @@ fn typed_push_round_trips_every_format_from_short_lived_planes() {
     }
 }
 
+/// 验证类型化查询保留借用、拥有与提升平面各自的存储指针与世界来源。
 #[test]
 fn typed_query_preserves_borrowed_owned_and_promoted_plane_pointers() {
     let main = [1, 2, 3, 4];
@@ -331,6 +386,7 @@ fn typed_query_preserves_borrowed_owned_and_promoted_plane_pointers() {
     );
 }
 
+/// 验证类型化查询对无效 ID、类型不匹配与无效负载分别返回对应错误。
 #[test]
 fn typed_query_reports_lookup_type_and_payload_boundaries() {
     let source = encode_chunks(&[
@@ -378,6 +434,7 @@ fn typed_query_reports_lookup_type_and_payload_boundaries() {
     );
 }
 
+/// 验证类型化查询对源负载保持绝对地址对齐检查，并在替换后恢复可用性。
 #[test]
 fn typed_query_keeps_absolute_alignment_checks_for_source_payloads() {
     let main = [1, 2, 3, 4];
@@ -434,6 +491,7 @@ fn typed_query_keeps_absolute_alignment_checks_for_source_payloads() {
     );
 }
 
+/// 验证类型化压入优先报告结构性错误，且在 Flat 布局下失败时保持原子性。
 #[test]
 fn typed_push_preserves_structural_error_priority_and_flat_atomicity() {
     let invalid = invalid_asset();
@@ -476,6 +534,7 @@ fn typed_push_preserves_structural_error_priority_and_flat_atomicity() {
     );
 }
 
+/// 验证完全相同的类型化替换不分配新存储，并保持文档未修改与借用输出。
 #[test]
 fn canonical_typed_replacement_is_an_allocation_free_storage_noop() {
     let main = [1, 2, 3, 4];
@@ -520,6 +579,7 @@ fn canonical_typed_replacement_is_an_allocation_free_storage_noop() {
     assert_eq!(finished.as_ref(), source);
 }
 
+/// 验证类型化替换会修复畸形负载、更新主块提示并清除 Flat 提升状态。
 #[test]
 fn typed_replacement_repairs_payloads_updates_primary_and_clears_promotion() {
     let malformed = image_file(b"malformed", ChunkFlags::NONE);
@@ -626,6 +686,7 @@ fn typed_replacement_repairs_payloads_updates_primary_and_clears_promotion() {
     assert!(chunks.promoted_flat.is_none());
 }
 
+/// 验证类型化替换先检查布局、块 ID 与块类型，再校验资产本身。
 #[test]
 fn typed_replace_checks_layout_id_and_type_before_the_asset() {
     let invalid = invalid_asset();
@@ -663,6 +724,7 @@ fn typed_replace_checks_layout_id_and_type_before_the_asset() {
     );
 }
 
+/// 验证类型化替换要么拒绝保留标志位，要么仅复用打开文档时授予的保留位许可。
 #[test]
 fn typed_replace_requires_or_reuses_reserved_bit_preservation_grants() {
     let original = [1, 2, 3, 4];

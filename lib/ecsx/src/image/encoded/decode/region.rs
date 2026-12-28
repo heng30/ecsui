@@ -15,6 +15,7 @@ pub(super) enum DecodeScope {
 }
 
 impl DecodeScope {
+    /// 返回该作用域下要解码的单元迭代器；区域模式只取与请求区域相交的单元。
     pub(super) fn units<'a>(
         self,
         group: UnitGroup<'a>,
@@ -41,6 +42,7 @@ pub(super) enum PlannedUnits<'a> {
 }
 
 impl PlannedUnits<'_> {
+    /// 返回区域单元的工作量上界；整图模式返回 0。
     fn work_bound(&self) -> u64 {
         match self {
             Self::Whole(_) => 0,
@@ -51,6 +53,7 @@ impl PlannedUnits<'_> {
 
 impl<'a> Iterator for PlannedUnits<'a> {
     type Item = DecodeUnitRef<'a>;
+    /// 返回下一个计划单元，迭代结束时返回 `None`。
     fn next(&mut self) -> Option<Self::Item> {
         match self {
             Self::Whole(units) => units.next(),
@@ -66,6 +69,7 @@ struct Checksums {
 }
 
 impl Checksums {
+    /// 校验 DATA 中请求范围的校验和，计入预检预算并累计已校验字节数；已覆盖的前缀会跳过。
     fn verify(
         &mut self,
         image: EncodedImageView<'_>,
@@ -76,7 +80,7 @@ impl Checksums {
             return Ok(());
         }
         let media = image.media();
-        // Includes bounded section scans and both integrity index searches.
+        // 包含有界的区段扫描与两次完整性索引查找。
         preflight.spend(u64::from(media.header().section_count()) * 2 + 64)?;
         let plan = media
             .data_check_plan(range.start.max(self.end)..range.end)
@@ -95,14 +99,13 @@ impl Checksums {
 }
 
 impl<'a, 'g> ImageGroups<'a, 'g> {
-    /// Preflights selected scalar units and plans exact cropped reconstruction.
+    /// 预检选中的标量单元，并规划精确裁切的重建。
     ///
-    /// Source groups already have verified static coverage. Complete intersecting
-    /// units are decoded into reusable workspace, then only the requested sample
-    /// intersections are copied. Chroma boundaries are exact, not expanded.
-    /// Shared checksum partitions are verified once; whole-DATA integrity still
-    /// requires one complete DATA scan. Unselected coding syntax is not consumed.
-    /// No allocation or file I/O occurs. All failures precede final output writes.
+    /// 源组已经拥有校验过的静态覆盖率。完整的相交单元会被解码到可复用工作区，
+    /// 然后只复制被请求的采样交集。色度边界保持精确，不做扩展。
+    /// 共享的校验和分区只校验一次；整 DATA 完整性仍需要一次完整的 DATA 扫描。
+    /// 未选中的编解码器语法不会被消费。不进行分配，也不做文件 I/O。
+    /// 所有失败都发生在最终输出写入之前。
     ///
     /// ```
     /// use ecsx::{reader::PayloadLimits, types::{ByteAlignment, DataIntegrity}, coding::Rle, image::{
@@ -142,7 +145,7 @@ impl<'a, 'g> ImageGroups<'a, 'g> {
         self.decode_region_plan_for(requested, DecodeRequest::new(requirements), limits)
     }
 
-    /// Preflights cropped reconstruction for explicit execution and memory policy.
+    /// 针对显式执行与内存策略预检裁切重建。
     pub fn decode_region_plan_for(
         self,
         requested: Region,

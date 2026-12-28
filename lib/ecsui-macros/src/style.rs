@@ -9,6 +9,10 @@ use quote::{format_ident, quote};
 use syn::spanned::Spanned;
 use syn::{Expr, ExprLit, Lit};
 
+/// 依据 `FIELDS` 样式字段表生成 `declare_styles!` 调用的词法流，按 common、text、button 目标分组，并汇总响应式属性映射。
+///
+/// # 返回值
+/// 返回包含分组字段表与属性映射的 `declare_styles!` 宏调用词法流。
 pub(crate) fn emit_schema() -> TokenStream {
     let mut common = Vec::new();
     let mut text = Vec::new();
@@ -49,11 +53,26 @@ pub(crate) fn emit_schema() -> TokenStream {
 }
 
 pub(crate) trait StyleFieldCodegen {
+    /// 把属性值表达式转换为布局赋值使用的词法流，`constant` 为真时按预设字面量直接构造。
+    ///
+    /// # 参数
+    /// - `value`: 属性值表达式
+    /// - `constant`: 是否以预设常量形态构造
     fn layout_value(&self, value: &Expr, constant: bool) -> TokenStream;
+    /// 按字段转换规则把预设属性值包装为 `Option` 表达式词法流。
+    ///
+    /// # 参数
+    /// - `name`: 属性名，用于选择 `font` 等特殊转换
+    /// - `value`: 属性值表达式
     fn preset_value(&self, name: &str, value: &Expr) -> TokenStream;
 }
 
 impl StyleFieldCodegen for StyleFieldSpec {
+    /// 按字段的转换类型把值表达式转换为布局赋值词法流：尺寸字面量转 `Dimension::px`，弹性系数转 `Fixed`，其余原样输出。
+    ///
+    /// # 参数
+    /// - `value`: 属性值表达式
+    /// - `constant`: 为真时尺寸按字面量直接构造 `Dimension::px`
     fn layout_value(&self, value: &Expr, constant: bool) -> TokenStream {
         match self.convert {
             Convert::Dimension if constant => dimension(value),
@@ -63,6 +82,11 @@ impl StyleFieldCodegen for StyleFieldSpec {
         }
     }
 
+    /// 按字段的转换类型把预设值包装为 `Option` 词法流，例如颜色转 `ThemedColor`、字体栈转 `FontStack`、尺寸字面量转 `FontSize::pixels`，其余回退到布局转换。
+    ///
+    /// # 参数
+    /// - `name`: 属性名，`font` 走字体栈分支
+    /// - `value`: 属性值表达式
     fn preset_value(&self, name: &str, value: &Expr) -> TokenStream {
         match self.convert {
             Convert::Color => color(value),
@@ -92,6 +116,16 @@ impl StyleFieldCodegen for StyleFieldSpec {
     }
 }
 
+/// 解析样式 DSL 的 IR 并展开为构造 `StylePreset` 的表达式，需要时用 `let` 块绑定共享的局部变量。
+///
+/// # 参数
+/// - `input`: 样式 DSL 的词法流
+///
+/// # 返回值
+/// 返回构造 `StylePreset` 的表达式词法流。
+///
+/// # 错误
+/// IR 解析失败、`padding` 二元组非法、动画键未知或文本与按钮字段混合时报错。
 pub(crate) fn expand(input: TokenStream) -> syn::Result<TokenStream> {
     let ir = parse_style(input)?;
     let mut common = Vec::new();
@@ -236,6 +270,14 @@ pub(crate) fn expand(input: TokenStream) -> syn::Result<TokenStream> {
     })
 }
 
+/// 把进入与退出动画表达式拼成 `PresencePhase` 二元组数组的词法流。
+///
+/// # 参数
+/// - `enter`: 进入阶段表达式
+/// - `exit`: 退出阶段表达式
+///
+/// # 返回值
+/// 两者都为 `None` 时返回 `None`，否则返回构造数组的词法流。
 pub(crate) fn presence_array(
     enter: Option<&syn::Expr>,
     exit: Option<&syn::Expr>,
@@ -248,6 +290,16 @@ pub(crate) fn presence_array(
     Some(quote!([#enter #exit]))
 }
 
+/// 为每个过渡条目生成具名局部 `let` 绑定，并按 `AnimSlot` 排序后组装静态切片块表达式。
+///
+/// # 参数
+/// - `entries`: 过渡 IR 条目列表
+///
+/// # 返回值
+/// 返回块表达式词法流，块内先定义过渡局部变量，再产出按槽位排序的 `AnimSlot` 对数组。
+///
+/// # 错误
+/// 条目没有匹配到任何动画槽位时报错。
 pub(crate) fn transition_array(entries: &[ecsil::anim::TransitionIr]) -> syn::Result<TokenStream> {
     let mut locals = Vec::new();
     let mut pairs = Vec::new();
@@ -271,6 +323,16 @@ pub(crate) fn transition_array(entries: &[ecsil::anim::TransitionIr]) -> syn::Re
     Ok(quote!({ #(#locals)* [#(#pairs),*] }))
 }
 
+/// 把 `padding` 属性值转换为 `Padding` 构造表达式：支持二元组、整数字面量和 `Dimension` 值。
+///
+/// # 参数
+/// - `value`: `padding` 属性值表达式
+///
+/// # 返回值
+/// 返回构造 `Padding` 的词法流；其它表达式原样透传。
+///
+/// # 错误
+/// 二元组成员数不为 2 时报错。
 pub(crate) fn padding(value: &Expr) -> syn::Result<TokenStream> {
     match value {
         Expr::Tuple(tuple) => {
@@ -298,6 +360,10 @@ pub(crate) fn padding(value: &Expr) -> syn::Result<TokenStream> {
     }
 }
 
+/// 按值表达式的类型前缀包装为 `ThemedColor`：`ColorToken` 走 `Token`，`Color` 走 `Raw`，`ThemedColor` 原样返回，其余回退到 `Into`。
+///
+/// # 参数
+/// - `value`: 颜色值表达式
 fn color(value: &Expr) -> TokenStream {
     match type_prefix(value).as_deref() {
         Some("ColorToken") => quote! { ::ecsui::ui::theme::ThemedColor::Token(#value) },
@@ -307,6 +373,10 @@ fn color(value: &Expr) -> TokenStream {
     }
 }
 
+/// 把颜色值包装为可选颜色：`None` 路径直接返回 `None`，否则把 `color` 结果包成 `Some`。
+///
+/// # 参数
+/// - `value`: 颜色值表达式
 fn optional_color(value: &Expr) -> TokenStream {
     if matches!(value, Expr::Path(path) if path.path.is_ident("None")) {
         quote! { None }
@@ -316,6 +386,10 @@ fn optional_color(value: &Expr) -> TokenStream {
     }
 }
 
+/// 把值表达式转换为 `Dimension`：无后缀或 `i32`/`u16` 整数字面量转 `Dimension::px`，`Dimension` 类型原样透传，否则回退到 `Dimension::from`。
+///
+/// # 参数
+/// - `value`: 尺寸表达式
 fn dimension(value: &Expr) -> TokenStream {
     if let Expr::Lit(ExprLit {
         lit: Lit::Int(number),
@@ -332,6 +406,10 @@ fn dimension(value: &Expr) -> TokenStream {
     }
 }
 
+/// 把值表达式转换为 `Fixed`：整数字面量、浮点字面量（含一元负号）以及已是 `Fixed` 的表达式分别直接构造，其余回退到 `Fixed::from`。
+///
+/// # 参数
+/// - `value`: 数值表达式
 fn fixed(value: &Expr) -> TokenStream {
     match value {
         Expr::Unary(unary) if matches!(unary.op, syn::UnOp::Neg(_)) => match unary.expr.as_ref() {
@@ -369,6 +447,13 @@ fn fixed(value: &Expr) -> TokenStream {
     }
 }
 
+/// 从路径表达式或函数调用路径中取出倒数第二段标识符，用作类型名前缀。
+///
+/// # 参数
+/// - `expr`: 待检查的表达式
+///
+/// # 返回值
+/// 路径段不少于两段时返回类型前缀，否则返回 `None`。
 fn type_prefix(expr: &Expr) -> Option<String> {
     let path = match expr {
         Expr::Path(path) => &path.path,
@@ -385,6 +470,10 @@ fn type_prefix(expr: &Expr) -> Option<String> {
     Some(path.segments[len - 2].ident.to_string())
 }
 
+/// 将整数字面量转换为 `i32` 词法流：`u16` 后缀的字面量追加 `as i32`，其余原样返回。
+///
+/// # 参数
+/// - `number`: 整数字面量
 fn as_i32(number: &syn::LitInt) -> TokenStream {
     if number.suffix() == "u16" {
         quote! { #number as i32 }

@@ -1,5 +1,6 @@
 use super::*;
 
+/// 验证配置标识、修订号、参数校验与编码上界计算。
 #[test]
 fn profile_identity_and_bounds_are_exact() {
     let codec = FrameDelta::new();
@@ -18,6 +19,7 @@ fn profile_identity_and_bounds_are_exact() {
     ));
 }
 
+/// 验证规范游程与字面量块能往返重建模 256 回绕残差，且不覆写输出后缀。
 #[test]
 fn canonical_runs_and_literals_roundtrip_wrapping_residuals() {
     let reference = [250, 1, 2, 3, 4, 5, 6];
@@ -41,6 +43,7 @@ fn canonical_runs_and_literals_roundtrip_wrapping_residuals() {
     assert_eq!(&decoded[current.len()..], &[0xa5; 2]);
 }
 
+/// 验证全等数据与长字面量边界产生确定性编码，并能在上界内往返。
 #[test]
 fn all_equal_and_long_literal_boundaries_are_deterministic() {
     let reference = [7; 260];
@@ -71,6 +74,7 @@ fn all_equal_and_long_literal_boundaries_are_deterministic() {
     assert_eq!(decoded, current);
 }
 
+/// 验证重复的通道残差使用单个有界周期模式编码并可正确解码。
 #[test]
 fn repeated_channel_residuals_use_one_bounded_pattern() {
     let codec = FrameDelta::new();
@@ -93,6 +97,7 @@ fn repeated_channel_residuals_use_one_bounded_pattern() {
     assert_eq!(decoded, current);
 }
 
+/// 验证各类已校验的块会分发到调用方选定的执行内核。
 #[test]
 fn validated_blocks_dispatch_through_the_selected_kernel() {
     #[derive(Default)]
@@ -102,16 +107,31 @@ fn validated_blocks_dispatch_through_the_selected_kernel() {
         patterns: usize,
     }
     impl FrameDeltaKernel for CountingKernel {
+        /// 记录字面量块调用次数，并委托标量内核执行。
+        ///
+        /// # 参数
+        /// - `output`: 待更新的输出区间。
+        /// - `residuals`: 字面量残差切片。
         fn add_literals(&mut self, output: &mut [u8], residuals: &[u8]) {
             self.literals += 1;
             ScalarFrameDelta.add_literals(output, residuals);
         }
 
+        /// 记录重复块调用次数，并委托标量内核执行。
+        ///
+        /// # 参数
+        /// - `output`: 待更新的输出区间。
+        /// - `residual`: 要累加的残差。
         fn add_repeat(&mut self, output: &mut [u8], residual: u8) {
             self.repeats += 1;
             ScalarFrameDelta.add_repeat(output, residual);
         }
 
+        /// 记录模式块调用次数，并委托标量内核执行。
+        ///
+        /// # 参数
+        /// - `output`: 待更新的输出区间。
+        /// - `residuals`: 非空的周期残差序列。
         fn add_pattern(&mut self, output: &mut [u8], residuals: &[u8]) {
             self.patterns += 1;
             ScalarFrameDelta.add_pattern(output, residuals);
@@ -147,6 +167,7 @@ fn validated_blocks_dispatch_through_the_selected_kernel() {
     );
 }
 
+/// 验证所有失败都发生在写入输出之前，失败时输出保持不变。
 #[test]
 fn all_failures_precede_output_writes() {
     let codec = FrameDelta::new();

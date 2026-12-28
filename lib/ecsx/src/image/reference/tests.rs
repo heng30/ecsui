@@ -10,10 +10,12 @@ use crate::{
     wire::write_u16_le,
 };
 
+/// 构造测试使用的 3×2、I2 索引色、SRGB 表面。
 fn surface() -> SurfaceDescriptor {
     SurfaceDescriptor::new(3, 2, SampleLayout::I2, ColorDescription::SRGB).unwrap()
 }
 
+/// 验证 RAW 与编码图像共享元数据但保持各自独立的样本访问契约。
 #[test]
 fn common_metadata_preserves_distinct_sample_access_contracts() {
     let palette = [17; 16];
@@ -75,6 +77,7 @@ fn common_metadata_preserves_distinct_sample_access_contracts() {
     );
 }
 
+/// 验证 RAW 数据完整性检查是即时的，而编码存储需要显式校验。
 #[test]
 fn data_integrity_is_eager_for_raw_and_explicit_for_encoded() {
     let palette = [17; 16];
@@ -105,6 +108,7 @@ fn data_integrity_is_eager_for_raw_and_explicit_for_encoded() {
     }
 }
 
+/// 验证区段存在性只选择一个解析器且不会回退到另一种存储形式。
 #[test]
 fn section_presence_selects_one_parser_without_fallback() {
     let surface = SurfaceDescriptor::new(4, 1, SampleLayout::A8, ColorDescription::NONE).unwrap();
@@ -134,7 +138,7 @@ fn section_presence_selects_one_parser_without_fallback() {
             .decode_plan(SurfaceRequirements::new()),
         Err(UnitDecodeError::UnsupportedCoding(unknown.id()))
     );
-    // A present but optional CODINGS section is not a RAW fallback signal.
+    // 存在但为可选的 CODINGS 区段不会成为回退到 RAW 的信号。
     write_u16_le(&mut bytes, 22, 0);
     refresh_crc(&mut bytes);
     assert_eq!(
@@ -143,7 +147,7 @@ fn section_presence_selects_one_parser_without_fallback() {
             EncodedImageError::SectionMustBeRequired(MediaSectionKind::CODINGS)
         ))
     );
-    // Group records without CODINGS cannot select a different wire generation.
+    // 没有 CODINGS 时，分组记录无法选择不同的线格式代际。
     write_u16_le(&mut bytes, 20, MediaSectionKind::UNIT_GROUPS.raw());
     write_u16_le(&mut bytes, 22, 1);
     refresh_crc(&mut bytes);
@@ -155,6 +159,7 @@ fn section_presence_selects_one_parser_without_fallback() {
     );
 }
 
+/// 验证文件位置会跨越分派保留下来，在两种存储形式中都参与地址对齐检查。
 #[test]
 fn file_position_survives_dispatch_for_both_storage_forms() {
     let surface = SurfaceDescriptor::new(4, 1, SampleLayout::A8, ColorDescription::NONE).unwrap();

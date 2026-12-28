@@ -7,6 +7,17 @@ use crate::{
     media::{UnitIndex, UnitIndexEncoding, UnitSelection},
 };
 
+/// 从已编码负载中读取指定序号的原生分组记录。
+///
+/// # 参数
+/// - `payload`: 完整的 IMAGE 负载字节
+/// - `index`: 目标分组记录序号，从 0 开始
+///
+/// # 返回值
+/// 解析出的第 `index` 条 `UnitGroupRecord`
+///
+/// # Panic
+/// 负载无法打开、缺少 `UNIT_GROUPS` 区段或该位置记录无效时会 panic
 fn encoded_group(payload: &[u8], index: usize) -> UnitGroupRecord {
     let image = EncodedImageView::open(payload).unwrap();
     let records = image
@@ -17,6 +28,7 @@ fn encoded_group(payload: &[u8], index: usize) -> UnitGroupRecord {
     UnitGroupRecord::open(&records[index * UNIT_GROUP_RECORD_LEN..]).unwrap()
 }
 
+/// 验证语义分组会去重编码记录，并按选择表大小在 `List` 与 `Bitmap` 之间选择存储方式，同时分配规范索引偏移。
 #[test]
 fn semantic_groups_deduplicate_codings_and_choose_selection_storage() {
     let surface = SurfaceDescriptor::new(512, 1, SampleLayout::A8, ColorDescription::NONE).unwrap();
@@ -70,6 +82,7 @@ fn semantic_groups_deduplicate_codings_and_choose_selection_storage() {
     );
 }
 
+/// 验证语义分组的编码遍历按首次出现顺序去重，并支持反向迭代与精确长度。
 #[test]
 fn semantic_coding_iteration_preserves_first_occurrence_order() {
     let surface = SurfaceDescriptor::new(1, 1, SampleLayout::A8, ColorDescription::NONE).unwrap();
@@ -94,6 +107,7 @@ fn semantic_coding_iteration_preserves_first_occurrence_order() {
     assert_eq!(codings.next(), None);
 }
 
+/// 验证语义分组按范围长度与对齐情况选择省略、`Lengths16`、`Lengths32` 或 `Offsets` 的规范范围存储。
 #[test]
 fn semantic_groups_choose_canonical_range_storage() {
     let coding = Rle::new().record();
@@ -164,6 +178,7 @@ fn semantic_groups_choose_canonical_range_storage() {
     );
 }
 
+/// 验证平面分组共享编码配置并在没有单元表的情况下保持对齐，同时检查解码输出、负载匹配与编码输出尾部保留。
 #[test]
 fn planar_groups_share_profiles_and_preserve_alignment_without_unit_tables() {
     let surface = SurfaceDescriptor::new(
@@ -242,6 +257,7 @@ fn planar_groups_share_profiles_and_preserve_alignment_without_unit_tables() {
     }
 }
 
+/// 验证可变索引在三种编码下保留精确单元长度、对齐填充与规范工作量计费。
 #[test]
 fn variable_indexes_preserve_exact_lengths_padding_and_canonical_work() {
     let surface = SurfaceDescriptor::new(5, 1, SampleLayout::A8, ColorDescription::NONE).unwrap();
@@ -323,6 +339,7 @@ fn variable_indexes_preserve_exact_lengths_padding_and_canonical_work() {
     }
 }
 
+/// 验证结构错误时输出保持不变，覆盖校验要求有界准入，并检查空分组表与静态图像引用模式被拒绝。
 #[test]
 fn structural_errors_preserve_output_and_coverage_requires_bounded_admission() {
     let surface = SurfaceDescriptor::new(2, 1, SampleLayout::A8, ColorDescription::NONE).unwrap();
@@ -369,7 +386,7 @@ fn structural_errors_preserve_output_and_coverage_requires_bounded_admission() {
     );
     let many_codings = [codings[0]; 32];
     let asset = EncodedImageAsset::from_records(surface, &many_codings, &reference, &[0x81, 42]);
-    // Resource gates must run before scanning even malformed native records.
+    // 资源关卡必须在扫描原生记录前运行，即使记录格式错误。
     assert!(matches!(
         asset.preflight(&PayloadLimits::EMBEDDED.with_max_raster_groups(0)),
         Err(ImageEncodeError::Preflight(

@@ -2,6 +2,7 @@ use super::*;
 use crate::image::{ColorDescription, GroupPlanes, Region, SurfaceDescriptor, UnitGroup};
 use alloc::vec;
 
+/// 断言对每种已知布局，RAW 与 RLE 共享同一逻辑行、填充与对齐结果，且输出缓冲区逐字节一致。
 #[test]
 fn raw_and_rle_share_logical_rows_padding_and_alignment_for_every_layout() {
     let mut visited = 0;
@@ -60,6 +61,7 @@ fn raw_and_rle_share_logical_rows_padding_and_alignment_for_every_layout() {
     assert!(visited >= 22);
 }
 
+/// 断言 RAW 单元保留平面坐标与源区域，且解码结果生命周期独立于输入。
 #[test]
 fn raw_units_retain_plane_coordinates_and_detach_output_lifetime() {
     let mut output = [0xad; 16];
@@ -100,6 +102,7 @@ fn raw_units_retain_plane_coordinates_and_detach_output_lifetime() {
     assert_eq!(&output[8..], &[0xad; 8]);
 }
 
+/// 断言 RAW 的修订、参数、长度与输出缓冲区错误都在写入前被拒绝。
 #[test]
 fn raw_profile_length_and_output_errors_precede_all_writes() {
     let surface = SurfaceDescriptor::new(2, 1, SampleLayout::A8, ColorDescription::NONE).unwrap();

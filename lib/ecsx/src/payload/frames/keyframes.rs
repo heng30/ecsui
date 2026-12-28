@@ -3,7 +3,7 @@ use crate::wire::{read_u16_le, read_u32_le};
 #[cfg(test)]
 use crate::wire::{write_u16_le, write_u32_le};
 
-/// Borrowed sorted recovery points for bounded random access.
+/// 用于有界随机访问的借用有序恢复点列表。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct KeyframeIndex<'a> {
     bytes: &'a [u8],
@@ -11,7 +11,7 @@ pub struct KeyframeIndex<'a> {
     width: IndexWidth,
 }
 
-/// Validated native recovery points before canonical wire emission.
+/// 规范化线格式输出前已校验的原生恢复点。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct KeyframeIndexAsset<'a> {
     frames: &'a [u32],
@@ -26,6 +26,7 @@ enum IndexWidth {
 }
 
 impl IndexWidth {
+    /// 根据序列帧数选择端点宽度：帧数不超过 `u16::MAX + 1` 时用 `U16`，否则用 `U32`。
     const fn for_sequence(sequence: FrameSequence) -> Self {
         if sequence.frame_count() <= u16::MAX as u32 + 1 {
             Self::U16
@@ -34,6 +35,7 @@ impl IndexWidth {
         }
     }
 
+    /// 返回单个索引项占用的字节数（`U16` 为 2，`U32` 为 4）。
     const fn bytes(self) -> usize {
         match self {
             Self::U16 => 2,
@@ -43,6 +45,10 @@ impl IndexWidth {
 }
 
 impl<'a> KeyframeIndex<'a> {
+    /// 打开并校验关键帧索引，校验其长度、根帧、顺序与增量边界。
+    ///
+    /// # 错误
+    /// 字节长度非法或校验失败时返回对应错误。
     pub fn open(bytes: &'a [u8], sequence: FrameSequence) -> Result<Self, KeyframeIndexError> {
         let width = IndexWidth::for_sequence(sequence);
         if bytes.is_empty() || !bytes.len().is_multiple_of(width.bytes()) {
@@ -57,18 +63,22 @@ impl<'a> KeyframeIndex<'a> {
         Ok(index)
     }
 
+    /// 返回索引项数量。
     pub const fn len(self) -> usize {
         self.bytes.len() / self.width.bytes()
     }
 
+    /// 始终返回 `false`，因为合法索引至少包含根帧。
     pub const fn is_empty(self) -> bool {
         false
     }
 
+    /// 读取指定下标的恢复帧号；下标越界时返回 `None`。
     pub fn get(self, index: usize) -> Option<u32> {
         read_frame(self.bytes, index, self.width)
     }
 
+    /// 按升序创建恢复帧号迭代器。
     pub fn iter(self) -> KeyframeIter<'a> {
         KeyframeIter {
             bytes: self.bytes,
@@ -78,7 +88,10 @@ impl<'a> KeyframeIndex<'a> {
         }
     }
 
-    /// Finds the closest indexed recovery point at or before `frame`.
+    /// 查找不大于 `frame` 的最大已索引恢复点。
+    ///
+    /// # 返回值
+    /// 找到时返回该帧号；`frame` 超出序列帧数范围或之前无恢复点时返回 `None`。
     pub fn previous(self, frame: u32) -> Option<u32> {
         if frame >= self.sequence.frame_count() {
             return None;
@@ -101,12 +114,14 @@ impl<'a> IntoIterator for KeyframeIndex<'a> {
     type Item = u32;
     type IntoIter = KeyframeIter<'a>;
 
+    /// 将索引转为按升序遍历恢复帧号的迭代器。
     fn into_iter(self) -> Self::IntoIter {
         self.iter()
     }
 }
 
 impl<'a> KeyframeIndexAsset<'a> {
+    /// 由帧号切片与序列构造测试用索引资产，并校验索引合法性与长度溢出。
     pub(super) fn new(
         frames: &'a [u32],
         sequence: FrameSequence,
@@ -124,18 +139,25 @@ impl<'a> KeyframeIndexAsset<'a> {
         })
     }
 
+    /// 返回编码后的字节长度（帧数乘以索引项宽度）。
     pub(super) const fn encoded_len(self) -> usize {
         self.frames.len() * self.width.bytes()
     }
 
+    /// 返回原始恢复帧号切片。
     pub(crate) const fn frames(self) -> &'a [u32] {
         self.frames
     }
 
+    /// 返回单个索引项占用的字节数。
     pub(crate) const fn entry_bytes(self) -> usize {
         self.width.bytes()
     }
 
+    /// 将恢复帧号按小端序写入 `output`，返回写入的字节数。
+    ///
+    /// # Panic
+    /// `output` 长度不足时断言 panic。
     #[cfg(test)]
     pub(super) fn encode_into(self, output: &mut [u8]) -> usize {
         let needed = self.encoded_len();
@@ -162,6 +184,7 @@ pub struct KeyframeIter<'a> {
 impl Iterator for KeyframeIter<'_> {
     type Item = u32;
 
+    /// 返回下一个恢复帧号，耗尽或读取越界时返回 `None`。
     fn next(&mut self) -> Option<Self::Item> {
         if self.front >= self.back {
             return None;
@@ -171,11 +194,13 @@ impl Iterator for KeyframeIter<'_> {
         Some(frame)
     }
 
+    /// 跳过 `n` 项后返回其后的恢复帧号，越界时返回 `None`。
     fn nth(&mut self, n: usize) -> Option<Self::Item> {
         self.front = self.front.saturating_add(n).min(self.back);
         self.next()
     }
 
+    /// 返回剩余未遍历索引项数的精确上下界。
     fn size_hint(&self) -> (usize, Option<usize>) {
         let len = self.back - self.front;
         (len, Some(len))
@@ -183,6 +208,7 @@ impl Iterator for KeyframeIter<'_> {
 }
 
 impl DoubleEndedIterator for KeyframeIter<'_> {
+    /// 从末尾返回最后一个恢复帧号，耗尽或读取越界时返回 `None`。
     fn next_back(&mut self) -> Option<Self::Item> {
         if self.front >= self.back {
             return None;
@@ -191,6 +217,7 @@ impl DoubleEndedIterator for KeyframeIter<'_> {
         read_frame(self.bytes, self.back, self.width)
     }
 
+    /// 从末尾跳过 `n` 项后返回其前的恢复帧号，越界时返回 `None`。
     fn nth_back(&mut self, n: usize) -> Option<Self::Item> {
         self.back = self.back.saturating_sub(n).max(self.front);
         self.next_back()
@@ -200,6 +227,7 @@ impl DoubleEndedIterator for KeyframeIter<'_> {
 impl ExactSizeIterator for KeyframeIter<'_> {}
 impl core::iter::FusedIterator for KeyframeIter<'_> {}
 
+/// 读取指定下标的恢复帧号；偏移溢出或字节不足时返回 `None`。
 fn read_frame(bytes: &[u8], index: usize, width: IndexWidth) -> Option<u32> {
     let offset = index.checked_mul(width.bytes())?;
     match width {
@@ -208,6 +236,7 @@ fn read_frame(bytes: &[u8], index: usize, width: IndexWidth) -> Option<u32> {
     }
 }
 
+/// 校验恢复点序列：非空、首帧为 0、严格递增、不越界，且帧间隔与尾部均不超出序列的增量上限。
 fn validate(
     frames: impl IntoIterator<Item = u32>,
     sequence: FrameSequence,
@@ -255,7 +284,7 @@ fn validate(
     Ok(())
 }
 
-/// Failure while reading or emitting a bounded keyframe index.
+/// 读取或写出有界关键帧索引时的失败。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum KeyframeIndexError {
@@ -290,6 +319,7 @@ mod tests {
 
     use super::*;
 
+    /// 构造测试用序列，指定总帧数与最大增量帧数。
     fn sequence(frames: u32, bound: u16) -> FrameSequence {
         FrameSequence::new(frames, 60, 1)
             .unwrap()
@@ -297,6 +327,7 @@ mod tests {
             .unwrap()
     }
 
+    /// 验证紧凑索引可往返编码，并能二分查找不大于目标帧的恢复点。
     #[test]
     fn compact_index_roundtrips_and_seeks_backwards() {
         let frames = [0, 4, 8];
@@ -314,6 +345,7 @@ mod tests {
         assert_eq!(index.previous(10), None);
     }
 
+    /// 验证恢复点间隔与尾部长度均受序列增量上限约束。
     #[test]
     fn gaps_and_tail_obey_the_single_sequence_bound() {
         let sequence = sequence(10, 2);
@@ -337,6 +369,7 @@ mod tests {
         assert!(KeyframeIndexAsset::new(&[0, 3, 6, 9], sequence).is_ok());
     }
 
+    /// 验证根帧、严格递增顺序与帧边界检查都严格生效。
     #[test]
     fn roots_order_and_bounds_are_strict() {
         let sequence = sequence(5, 4);
@@ -364,6 +397,7 @@ mod tests {
         );
     }
 
+    /// 验证大序列自动选用 `u32` 索引，且无需额外宽度字段。
     #[test]
     fn large_sequences_use_u32_indices_without_a_width_field() {
         let sequence = FrameSequence::new(70_000, 1, 1)

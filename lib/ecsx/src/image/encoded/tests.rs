@@ -7,10 +7,12 @@ use crate::media::{
 use crate::wire::{write_u16_le, write_u32_le};
 use alloc::{vec, vec::Vec};
 
+/// 返回用于测试的 4×1 `A8` 表面描述符。
 fn surface() -> SurfaceDescriptor {
     SurfaceDescriptor::new(4, 1, SampleLayout::A8, ColorDescription::NONE).unwrap()
 }
 
+/// 验证输入对齐由各组声明共同决定（16/64/4 得到 64），且声明本身不校验覆盖。
 #[test]
 fn input_alignment_is_a_shared_declaration_not_a_decode_claim() {
     let records = [
@@ -38,7 +40,7 @@ fn input_alignment_is_a_shared_declaration_not_a_decode_claim() {
         image.input_alignment().map(crate::ByteAlignment::get),
         Ok(64)
     );
-    // Declarations alone do not validate overlapping full-surface groups.
+    // 声明本身不校验重叠的整表面组。
     assert!(
         image
             .validate_groups(&mut CoverageBudget::new(1000))
@@ -51,6 +53,7 @@ fn input_alignment_is_a_shared_declaration_not_a_decode_claim() {
     );
 }
 
+/// 验证编码元数据完整性校验与带步长的像素解码共用同一套单元几何，且打开与组准备不会隐式扫描 DATA。
 #[test]
 fn encoded_metadata_integrity_and_strided_pixel_execution_share_unit_geometry() {
     use crate::coding::Pixel;
@@ -94,7 +97,7 @@ fn encoded_metadata_integrity_and_strided_pixel_execution_share_unit_geometry() 
             .descriptor()
             .offset() as usize;
         bytes[data] ^= 1;
-        // Metadata opening and group preparation do not scan DATA implicitly.
+        // 元数据打开与组准备不会隐式扫描 DATA。
         let view = EncodedImageView::open(&bytes).unwrap();
         let mut slots = [None];
         let groups = view
@@ -103,10 +106,24 @@ fn encoded_metadata_integrity_and_strided_pixel_execution_share_unit_geometry() 
         assert!(groups.validate_unit(0, 0).is_err());
     }
 }
+/// 返回一个测试用自定义编码记录（编码 ID 19，无额外参数）。
 fn coding() -> CodingRecord<'static> {
     CodingRecord::new(CodingId::new(19), 1, &[])
 }
 
+/// 手动拼装测试用媒体载荷，其中表面与编码区段必填，其余区段按 `Option` 是否存在可选添加。
+///
+/// # 参数
+/// - `surface`: 写入 `SURFACE` 区段的表面描述符。
+/// - `codings`: 写入 `CODINGS` 区段的编码记录列表。
+/// - `groups`: 存在时写入 `UNIT_GROUPS` 区段。
+/// - `indexes`: 存在时写入 `UNIT_INDEX` 区段。
+/// - `data`: 写入 `DATA` 区段的原始字节。
+/// - `palette`: 存在时写入 `COLOR_TABLE` 区段。
+/// - `integrity`: 存在时根据各长度生成 `INTEGRITY` 区段，并据此推导 DATA 偏移。
+///
+/// # 返回值
+/// 返回带头部、区段表、校验和与末尾填充的完整载荷字节。
 pub(super) fn payload(
     surface: SurfaceDescriptor,
     codings: &[CodingRecord<'_>],
@@ -177,6 +194,7 @@ pub(super) fn payload(
     bytes
 }
 
+/// 构造两个各含两个单元的稀疏组记录，后者带索引偏移。
 fn split_records() -> [UnitGroupRecord; 2] {
     [
         UnitGroupRecord::new(0, 0..2)
@@ -190,8 +208,10 @@ fn split_records() -> [UnitGroupRecord; 2] {
             .with_index_offset(8),
     ]
 }
+/// 两个组共四个单元的索引表，按小端 `u32` 排列为 `0..4` 的单元序号。
 const SPLIT_INDEX: [u8; 16] = [0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0];
 
+/// 验证常量空间校验与准备阶段校验对重叠、时间参考、缺失编码与数据长度违规给出相同结果。
 #[test]
 fn constant_space_and_prepared_validation_share_static_contracts() {
     let mut overlap = SPLIT_INDEX;
@@ -256,6 +276,7 @@ fn constant_space_and_prepared_validation_share_static_contracts() {
         .unwrap();
 }
 
+/// 验证常量空间校验会计入重复解析工作量，预算不足时整体失败且不消耗预算。
 #[test]
 fn constant_space_validation_charges_repeated_parsing_before_work() {
     let bytes = payload(
@@ -300,6 +321,7 @@ fn constant_space_validation_charges_repeated_parsing_before_work() {
         .unwrap();
 }
 
+/// 验证组校验不宣称校验和或编解码器支持：损坏 DATA 与不支持的编码在后续步骤才暴露。
 #[test]
 fn group_validation_does_not_claim_checksum_or_codec_support() {
     let mut bytes = payload(
@@ -334,6 +356,7 @@ fn group_validation_does_not_claim_checksum_or_codec_support() {
     ));
 }
 
+/// 验证隐式组元数据与 DATA 校验保持分离，并报告越界的组或单元查询。
 #[test]
 fn implicit_group_metadata_and_data_validation_remain_separate() {
     let bytes = payload(
@@ -394,6 +417,7 @@ fn implicit_group_metadata_and_data_validation_remain_separate() {
     );
 }
 
+/// 验证准备好的稀疏组保留各自的局部校验和边界，单个组损坏不影响其他组的校验。
 #[test]
 fn prepared_sparse_groups_preserve_local_checksum_boundaries() {
     let mut bytes = payload(
@@ -428,6 +452,7 @@ fn prepared_sparse_groups_preserve_local_checksum_boundaries() {
     assert!(workspace[2].is_none());
 }
 
+/// 验证歧义或非规范区段不会生成默认组，并拒绝重复、意外、未知必填或未标记必填的区段。
 #[test]
 fn ambiguous_and_noncanonical_sections_do_not_create_default_groups() {
     let ambiguous = payload(
@@ -500,6 +525,7 @@ fn ambiguous_and_noncanonical_sections_do_not_create_default_groups() {
     );
 }
 
+/// 验证静态覆盖顺序、重叠、参考模式与数据范围等检查在成功之前生效。
 #[test]
 fn static_coverage_order_and_reference_checks_precede_success() {
     let mut wrong_index = SPLIT_INDEX;
@@ -575,6 +601,7 @@ fn static_coverage_order_and_reference_checks_precede_success() {
     ));
 }
 
+/// 验证调色板对齐与存在性要求以及工作区容量和预算契约都会被显式检查。
 #[test]
 fn palette_alignment_and_workspace_contracts_are_explicit() {
     let indexed = SurfaceDescriptor::new(4, 1, SampleLayout::I1, ColorDescription::SRGB).unwrap();

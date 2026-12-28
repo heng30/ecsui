@@ -13,15 +13,26 @@ use crate::{
     FlatImageInput, ImageView, Layout, Reader, TrailingBytesPolicy, encode_chunks, encode_flat,
 };
 
+/// 测试用自定义分块类型 `0xa001`（非零，构造必成功）。
 const CUSTOM_A: ChunkType = match ChunkType::new(0xa001) {
     Some(value) => value,
     None => panic!("nonzero chunk type"),
 };
+/// 测试用自定义分块类型 `0xb001`（非零，构造必成功）。
 const CUSTOM_B: ChunkType = match ChunkType::new(0xb001) {
     Some(value) => value,
     None => panic!("nonzero chunk type"),
 };
 
+/// 按给定的重定位假设、关键语义假设与保留位策略组合出 `RawChunkPolicy`。
+///
+/// # 参数
+/// - `relocation`: 重定位能力假设。
+/// - `critical`: 关键语义理解假设。
+/// - `reserved`: 保留标志位处理策略。
+///
+/// # 返回值
+/// 组合后的 `RawChunkPolicy`。
 const fn policy(
     relocation: RelocationAssumption,
     critical: CriticalAssumption,
@@ -34,6 +45,7 @@ const fn policy(
     }
 }
 
+/// 返回假设可重定位、推断关键语义且拒绝保留位的策略。
 const fn relocatable_policy() -> RawChunkPolicy {
     policy(
         RelocationAssumption::AssumeRelocatable,
@@ -42,6 +54,14 @@ const fn relocatable_policy() -> RawChunkPolicy {
     )
 }
 
+/// 构造存放借用负载、无标志且可重定位策略的 `RawChunkInput`。
+///
+/// # 参数
+/// - `chunk_type`: 分块类型。
+/// - `payload`: 借用负载切片。
+///
+/// # 返回值
+/// 组装好的 `RawChunkInput`。
 fn raw<'a>(chunk_type: ChunkType, payload: &'a [u8]) -> RawChunkInput<'a> {
     RawChunkInput {
         chunk_type,
@@ -51,6 +71,17 @@ fn raw<'a>(chunk_type: ChunkType, payload: &'a [u8]) -> RawChunkInput<'a> {
     }
 }
 
+/// 对文档求布局计划并断言结果为 CHUNK 布局，返回该计划。
+///
+/// # 参数
+/// - `document`: 待求计划的文档。
+/// - `options`: 编码选项。
+///
+/// # 返回值
+/// CHUNK 布局计划。
+///
+/// # Panic
+/// 文档布局不是 CHUNK 时 panic。
 fn chunk_plan<'document, 'source>(
     document: &'document Document<'source>,
     options: &EncodeOptions,
@@ -61,6 +92,17 @@ fn chunk_plan<'document, 'source>(
     }
 }
 
+/// 对文档求布局计划并断言结果为 FLAT 布局，返回该计划。
+///
+/// # 参数
+/// - `document`: 待求计划的文档。
+/// - `options`: 编码选项。
+///
+/// # 返回值
+/// FLAT 布局计划。
+///
+/// # Panic
+/// 文档布局不是 FLAT 时 panic。
 fn flat_plan<'document>(
     document: &'document Document<'_>,
     options: &EncodeOptions,
@@ -71,6 +113,13 @@ fn flat_plan<'document>(
     }
 }
 
+/// 构造 1x1 A8 图像负载并在数据前插入指定数量的填充字节。
+///
+/// # 参数
+/// - `padding`: 插入的填充字节数。
+///
+/// # 返回值
+/// 带填充的图像负载字节。
 fn image_payload(padding: u32) -> Vec<u8> {
     let payload = crate::ImageAsset::new(1, 1, ColorFormat::A8, 1, Cow::Borrowed(&[0x5a]))
         .encode_payload()
@@ -78,6 +127,13 @@ fn image_payload(padding: u32) -> Vec<u8> {
     crate::image::test_support::pad_data(payload, padding as usize, 2)
 }
 
+/// 构造 1x2、步长 4 的 A8 图像负载并在数据前插入指定数量的填充字节。
+///
+/// # 参数
+/// - `padding`: 插入的填充字节数。
+///
+/// # 返回值
+/// 带填充的图像负载字节。
 fn padded_image_payload(padding: u32) -> Vec<u8> {
     let payload = crate::ImageAsset::new(
         1,
@@ -91,6 +147,10 @@ fn padded_image_payload(padding: u32) -> Vec<u8> {
     crate::image::test_support::pad_data(payload, padding as usize, 2)
 }
 
+/// 构造 2x2 A8 的 FLAT 布局 MIRX 源字节。
+///
+/// # 返回值
+/// 编码后的 FLAT 文件字节。
 fn flat_source() -> Vec<u8> {
     let format = ColorFormat::A8;
     let width = 2;
@@ -107,6 +167,16 @@ fn flat_source() -> Vec<u8> {
     })
 }
 
+/// 取出文档状态中的可变 `ChunkSet`。
+///
+/// # 参数
+/// - `document`: 待借用的可变文档。
+///
+/// # 返回值
+/// 分块集合的可变引用。
+///
+/// # Panic
+/// 文档不是 CHUNK 布局时 panic。
 fn chunk_set_mut<'document, 'source>(
     document: &'document mut Document<'source>,
 ) -> &'document mut ChunkSet<'source> {
@@ -116,6 +186,7 @@ fn chunk_set_mut<'document, 'source>(
     }
 }
 
+/// 验证空 CHUNK 文档的计划为规范头部、零主分块且计划类型体积受限。
 #[test]
 fn empty_chunk_plan_has_canonical_header_and_zero_primary() {
     let document = Document::new();
@@ -138,6 +209,7 @@ fn empty_chunk_plan_has_canonical_header_and_zero_primary() {
     );
 }
 
+/// 验证当前 FLAT 文档在保持类策略下不变，在 ForceChunk 下变为单条分段主图像且复用源数据指针。
 #[test]
 fn current_flat_stays_flat_or_becomes_one_segmented_primary_image() {
     let format = ColorFormat::I4;
@@ -217,6 +289,7 @@ fn current_flat_stays_flat_or_becomes_one_segmented_primary_image() {
     assert_eq!((placement.chunk_offset + data_offset) % 4, 0);
 }
 
+/// 验证可解析的原始图像只做满足绝对数据对齐的最小外部填充。
 #[test]
 fn parseable_raw_images_use_the_minimum_absolute_data_alignment() {
     let payloads = [
@@ -265,6 +338,7 @@ fn parseable_raw_images_use_the_minimum_absolute_data_alignment() {
     assert_eq!(plan.file_size(), cursor);
 }
 
+/// 验证图像对齐约束覆盖所有游标余数与数据偏移余数组合。
 #[test]
 fn raw_image_alignment_covers_every_cursor_and_data_offset_residue() {
     for cursor in 100..104 {
@@ -285,6 +359,7 @@ fn raw_image_alignment_covers_every_cursor_and_data_offset_residue() {
     }
 }
 
+/// 验证畸形图像按原字节写出，且其后的负载重新对齐。
 #[test]
 fn malformed_image_remains_verbatim_and_following_payloads_realign() {
     let mut malformed = [0u8; 20];
@@ -321,6 +396,7 @@ fn malformed_image_remains_verbatim_and_following_payloads_realign() {
     assert!(chunks.next().is_none());
 }
 
+/// 验证主分块状态能区分显式零提示与缺失提示地降级为线格式。
 #[test]
 fn primary_states_lower_without_confusing_explicit_zero_with_missing() {
     let image = image_payload(0);
@@ -381,6 +457,7 @@ fn primary_states_lower_without_confusing_explicit_zero_with_missing() {
     );
 }
 
+/// 验证保留尾随字节与主提示缺失的错误先于能力检查报告。
 #[test]
 fn trailing_blocker_and_primary_missing_precede_capabilities() {
     let mut trailing_source = encode_chunks(&[(CUSTOM_A.raw(), 0, b"trailing")]);
@@ -411,6 +488,7 @@ fn trailing_blocker_and_primary_missing_precede_capabilities() {
     );
 }
 
+/// 验证能力错误按分块表顺序与描述符优先级报告。
 #[test]
 fn capability_errors_follow_table_and_descriptor_priority() {
     let source = encode_chunks(&[(CUSTOM_A.raw(), 0x0002, b"reserved")]);
@@ -476,6 +554,7 @@ fn capability_errors_follow_table_and_descriptor_priority() {
     );
 }
 
+/// 验证布局与线格式算术在边界值上的溢出检查。
 #[test]
 fn layout_and_wire_arithmetic_boundaries_are_checked() {
     assert_eq!(checked_chunk_count(u16::MAX as usize), Ok(u16::MAX));
@@ -518,6 +597,7 @@ fn layout_and_wire_arithmetic_boundaries_are_checked() {
     );
 }
 
+/// 验证 ForceFlat 遇到 CHUNK 文档直接报错而不尝试降级。
 #[test]
 fn force_flat_rejects_chunk_without_attempting_demotion() {
     let document = Document::new();
@@ -528,6 +608,7 @@ fn force_flat_rejects_chunk_without_attempting_demotion() {
     );
 }
 
+/// 验证空 CHUNK 文档编码出逐字节规范的头部。
 #[test]
 fn empty_chunk_emits_exact_canonical_header() {
     let document = Document::new();
@@ -547,6 +628,7 @@ fn empty_chunk_emits_exact_canonical_header() {
     assert_eq!(Reader::open(&encoded).unwrap().chunks().len(), 0);
 }
 
+/// 验证分块写出为原子操作，头部规范、负载逐字节原样且不越界改写缓冲。
 #[test]
 fn chunk_emission_is_atomic_canonical_and_verbatim() {
     let first_payload = [0x7a];
@@ -619,6 +701,7 @@ fn chunk_emission_is_atomic_canonical_and_verbatim() {
     assert!(chunks.next().is_none());
 }
 
+/// 验证原始图像对齐只写零填充外部字节并保留内部字节原样。
 #[test]
 fn raw_image_alignment_emits_zero_external_padding_and_verbatim_internal_bytes() {
     let parseable = padded_image_payload(1);
@@ -694,6 +777,7 @@ fn raw_image_alignment_emits_zero_external_padding_and_verbatim_internal_bytes()
     assert_eq!(allocated.len(), 316 + frames.len());
 }
 
+/// 验证零长负载按对齐放置且末尾不追加多余填充。
 #[test]
 fn zero_length_payloads_align_without_final_padding() {
     let mut document = Document::new();
@@ -723,6 +807,7 @@ fn zero_length_payloads_align_without_final_padding() {
     assert!(chunks[1..].iter().all(|chunk| chunk.payload().is_empty()));
 }
 
+/// 验证重叠的源区间被展平为独立负载且可见字节不变。
 #[test]
 fn overlapping_source_ranges_are_flattened_without_changing_visible_bytes() {
     let mut source = encode_chunks(&[(CUSTOM_A.raw(), 0, b"abcd"), (CUSTOM_B.raw(), 0, b"wxyz")]);
@@ -756,6 +841,7 @@ fn overlapping_source_ranges_are_flattened_without_changing_visible_bytes() {
     assert!(chunks.next().is_none());
 }
 
+/// 验证 `encode_into` 失败时不会改动目标缓冲任何字节。
 #[test]
 fn encode_into_failures_leave_the_entire_buffer_unchanged() {
     let mut document = Document::new();
@@ -799,6 +885,7 @@ fn encode_into_failures_leave_the_entire_buffer_unchanged() {
     assert_eq!(ample, before);
 }
 
+/// 验证当前 FLAT 文档的公开编码输出规范且不改写目标缓冲尾部。
 #[test]
 fn current_flat_public_encoding_is_canonical_and_suffix_safe() {
     let format = ColorFormat::I4;
@@ -844,6 +931,7 @@ fn current_flat_public_encoding_is_canonical_and_suffix_safe() {
     }
 }
 
+/// 验证 ForceChunk 把 FLAT 文档编码为单条规范分段 IMAGE 分块。
 #[test]
 fn force_chunk_flat_emits_one_canonical_segmented_image() {
     let format = ColorFormat::RGB565A8;
@@ -890,6 +978,7 @@ fn force_chunk_flat_emits_one_canonical_segmented_image() {
     assert_eq!(image.extra(), Some(alpha.as_slice()));
 }
 
+/// 验证未修改的借用 FLAT 文档 `finish` 返回精确的原源切片。
 #[test]
 fn finish_clean_borrowed_flat_returns_the_exact_source_slice() {
     let source = flat_source();
@@ -906,6 +995,7 @@ fn finish_clean_borrowed_flat_returns_the_exact_source_slice() {
     assert_eq!(bytes.as_ptr(), source_pointer);
 }
 
+/// 验证未修改的拥有源文档 `finish` 移动原完整分配且保留尾随字节。
 #[test]
 fn finish_clean_owned_moves_the_full_source_allocation() {
     let mut encoded = encode_chunks(&[(CUSTOM_A.raw(), 0, b"opaque")]);
@@ -932,6 +1022,7 @@ fn finish_clean_owned_moves_the_full_source_allocation() {
     assert!(bytes.ends_with(b"preserved-tail"));
 }
 
+/// 验证未修改的不规范不透明文档 `finish` 原样返回借用字节。
 #[test]
 fn finish_clean_passthrough_keeps_noncanonical_opaque_state() {
     let noncanonical = encode_chunks(&[(CUSTOM_A.raw(), 0, b"x"), (CUSTOM_B.raw(), 0, b"yz")]);
@@ -947,6 +1038,7 @@ fn finish_clean_passthrough_keeps_noncanonical_opaque_state() {
     assert_eq!(read_u32_le(bytes, 64), Some(77));
 }
 
+/// 验证已修改文档、脏 FLAT 文档与无源新文档都走默认编码重写为拥有字节。
 #[test]
 fn finish_dirty_and_new_documents_use_default_encoding() {
     let source = encode_chunks(&[(CUSTOM_A.raw(), 0, b"source")]);
@@ -995,6 +1087,7 @@ fn finish_dirty_and_new_documents_use_default_encoding() {
     assert_eq!(bytes, expected_new);
 }
 
+/// 验证已修改且保留尾随字节的文档 `finish` 返回只读尾随字节错误。
 #[test]
 fn finish_dirty_trailing_state_keeps_default_error() {
     let mut trailing_source = encode_chunks(&[(CUSTOM_A.raw(), 0, b"trailing")]);
@@ -1009,6 +1102,7 @@ fn finish_dirty_trailing_state_keeps_default_error() {
     );
 }
 
+/// 验证丢弃尾随字节后 `finish` 重写出不含尾部的拥有字节。
 #[test]
 fn finish_after_discarding_trailing_bytes_rewrites_without_the_tail() {
     let mut source = encode_chunks(&[(CUSTOM_A.raw(), 0, b"source")]);
@@ -1039,6 +1133,7 @@ fn finish_after_discarding_trailing_bytes_rewrites_without_the_tail() {
     assert_eq!(reader.logical_len(), bytes.len());
 }
 
+/// 验证已修改的拥有源文档在 `finish` 时使用新的输出分配。
 #[test]
 fn finish_dirty_owned_source_uses_a_new_output_allocation() {
     let encoded = encode_chunks(&[(CUSTOM_A.raw(), 0, b"source")]);

@@ -1,3 +1,4 @@
+/// 验证 `#[view]` 生成的视图显式要求参数角色：显式角色通过，原始参数、非组件过滤、重复观察、空角色与原始构造配置均编译失败。
 #[test]
 fn generated_views_use_explicit_parameter_roles() {
     let cases = trybuild::TestCases::new();

@@ -5,31 +5,37 @@ use super::*;
 use crate::header::{CHUNK_TABLE_ENTRY_LEN, chunk_type};
 use crate::{crc32, encode_chunks};
 
+/// 写入声明文件大小并刷新分块头部校验和。
 fn set_file_size(bytes: &mut [u8], file_size: u32) {
     bytes[16..20].copy_from_slice(&file_size.to_le_bytes());
     refresh_crc(bytes);
 }
 
+/// 写入分块表偏移并刷新分块头部校验和。
 fn set_table_offset(bytes: &mut [u8], table_offset: u32) {
     bytes[12..16].copy_from_slice(&table_offset.to_le_bytes());
     refresh_crc(bytes);
 }
 
+/// 将指定分块表条目的负载偏移与大小写入字节缓冲区。
 fn set_payload_range(bytes: &mut [u8], index: usize, offset: u32, size: u32) {
     let entry = CHUNK_FILE_HEADER_LEN + index * CHUNK_TABLE_ENTRY_LEN;
     bytes[entry + 4..entry + 8].copy_from_slice(&offset.to_le_bytes());
     bytes[entry + 8..entry + 12].copy_from_slice(&size.to_le_bytes());
 }
 
+/// 重新计算并写入分块头部前 40 字节的 CRC32 校验和。
 fn refresh_crc(bytes: &mut [u8]) {
     let checksum = crc32(&bytes[..40]);
     bytes[40..44].copy_from_slice(&checksum.to_le_bytes());
 }
 
+/// 构造保留尾随字节的读取选项。
 fn preserve() -> ReadOptions {
     ReadOptions::new().with_trailing_bytes(TrailingBytesPolicy::Preserve)
 }
 
+/// 验证分块表必须位于声明文件范围之内，即使声明长度为零。
 #[test]
 fn table_must_fit_inside_the_declared_file() {
     let mut bytes = encode_chunks(&[(chunk_type::META, 0, b"")]);
@@ -53,6 +59,7 @@ fn table_must_fit_inside_the_declared_file() {
     ));
 }
 
+/// 验证分块表与空负载可以恰好结束于逻辑文件末尾。
 #[test]
 fn table_and_empty_payload_may_end_at_logical_eof() {
     let bytes = encode_chunks(&[(chunk_type::META, 0, b"")]);
@@ -67,6 +74,7 @@ fn table_and_empty_payload_may_end_at_logical_eof() {
     assert_eq!(Reader::open(&empty).unwrap().chunks().len(), 0);
 }
 
+/// 验证负载范围不能借用被保留的尾随字节区域。
 #[test]
 fn payload_cannot_borrow_preserved_trailing_bytes() {
     for (start_delta, size) in [(0, 4), (-2, 4), (1, 0)] {
@@ -87,6 +95,7 @@ fn payload_cannot_borrow_preserved_trailing_bytes() {
     }
 }
 
+/// 验证负载范围不能指向文件头部区域。
 #[test]
 fn payload_ranges_cannot_point_into_the_header() {
     for (offset, size) in [(0, 1), (43, 1), (43, 2), (43, 0)] {
@@ -103,6 +112,7 @@ fn payload_ranges_cannot_point_into_the_header() {
     }
 }
 
+/// 验证负载范围不能指向分块表区域，但可紧邻表尾。
 #[test]
 fn payload_ranges_cannot_point_into_the_table() {
     let table_start = CHUNK_FILE_HEADER_LEN as u32;
@@ -137,6 +147,7 @@ fn payload_ranges_cannot_point_into_the_table() {
     );
 }
 
+/// 验证负载可以使用重定位后分块表之前的空隙，但不可覆盖该表。
 #[test]
 fn payload_may_use_the_gap_before_a_relocated_table() {
     let base = encode_chunks(&[(chunk_type::META, 0, b"body")]);
@@ -174,6 +185,7 @@ fn payload_may_use_the_gap_before_a_relocated_table() {
     );
 }
 
+/// 验证相互重叠的负载范围在结构上仍然合法。
 #[test]
 fn overlapping_payloads_remain_legal() {
     let mut bytes = encode_chunks(&[

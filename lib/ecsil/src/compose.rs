@@ -1,4 +1,4 @@
-//! Normalized IR for `#[compose]` / `#[compose(export)]` functions and role parameters.
+//! `#[compose]` / `#[compose(export)]` 函数与角色参数的归一化 IR。
 
 use syn::parse::{Parse, ParseStream};
 use syn::{Block, FnArg, Ident, ItemFn, Pat, ReturnType, Token, Type};
@@ -9,6 +9,7 @@ mod keyword {
     syn::custom_keyword!(without);
 }
 
+/// 查询返回条目数与 `with`/`without` 过滤器总数各自允许的上限。
 pub const MAX_QUERY_ARITY: usize = 8;
 
 #[derive(Clone)]
@@ -29,6 +30,16 @@ pub struct QueryIr {
 }
 
 impl Parse for QueryIr {
+    /// 解析查询签名，归一化可选/可变/借用写法并收集 `with`/`without` 过滤器。
+    ///
+    /// # 参数
+    /// - `input`: 查询签名的 `ParseStream`
+    ///
+    /// # 返回值
+    /// 包含返回条目列表与过滤器列表的 `QueryIr`
+    ///
+    /// # 错误
+    /// 同时声明 `optional` 与 `mut`、重复 `Entity`、条目或过滤器超过上限、无任何条目、过滤器重复或冲突，以及缺少必需组件项或 `with` 过滤器时返回错误
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
         use quote::ToTokens;
 
@@ -195,6 +206,16 @@ pub struct ComposeFnIr {
     pub body: Block,
 }
 
+/// 把参数类型中的角色宏（如 `query!`、`model!`、`res!`）解析为对应参数类别。
+///
+/// # 参数
+/// - `ty`: 参数声明的类型
+///
+/// # 返回值
+/// 识别出的 `ComposeParamKind`；非角色宏或未知宏返回包装原类型的 `Plain`
+///
+/// # 错误
+/// 角色宏未用圆括号分隔、无参角色带了参数，或 `model!`/`res!` 内部类型无法解析时返回错误
 pub fn parse_role_type(ty: &Type) -> syn::Result<ComposeParamKind> {
     let Type::Macro(mac) = ty else {
         return Ok(ComposeParamKind::Plain(ty.clone()));
@@ -281,6 +302,17 @@ pub fn parse_role_type(ty: &Type) -> syn::Result<ComposeParamKind> {
     }
 }
 
+/// 把 `#[compose]` 函数的签名与函数体归一化为 `ComposeFnIr`。
+///
+/// # 参数
+/// - `item`: 带 `#[compose]` 的函数项
+/// - `exported`: 该函数是否带 `export` 标记
+///
+/// # 返回值
+/// 包含函数名、导出标记、解析后的参数类别、返回类型与函数体的 IR
+///
+/// # 错误
+/// 参数包含 `self`、参数模式不是简单标识符，或参数类型解析失败时返回错误
 pub fn parse_compose_fn(item: &ItemFn, exported: bool) -> syn::Result<ComposeFnIr> {
     let mut params = Vec::with_capacity(item.sig.inputs.len());
     for arg in &item.sig.inputs {

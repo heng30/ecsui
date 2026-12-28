@@ -9,6 +9,7 @@ use crate::{
     },
 };
 
+/// 验证从已打开图像借用编码表生成的资产，在不复制记录数组的情况下编码出与原生记录相同的字节，并检查编码遍历顺序、隐式分组歧义与预检错误一致。
 #[test]
 fn retained_coding_tables_emit_identical_native_bytes_without_record_arrays() {
     let surface = SurfaceDescriptor::new(4, 1, SampleLayout::A8, ColorDescription::NONE).unwrap();
@@ -54,6 +55,7 @@ fn retained_coding_tables_emit_identical_native_bytes_without_record_arrays() {
     );
 }
 
+/// 验证资产预检只接受受支持的语法而不执行序列化，并检查畸形数据、未知编码、各类资源上限与超大对齐填充的拒绝行为。
 #[test]
 fn asset_preflight_admits_exactly_supported_syntax_without_serializing() {
     use crate::{
@@ -89,7 +91,7 @@ fn asset_preflight_admits_exactly_supported_syntax_without_serializing() {
     ] {
         assert!(asset.preflight(&limits).is_err());
     }
-    // Small decoded output cannot authorize a two-gigabyte padding allocation.
+    // 很小的解码输出不能授权两 GB 的填充分配。
     let padded = asset.with_input_alignment(crate::ByteAlignment::new(1 << 31).unwrap());
     assert!(padded.encoded_len().unwrap() > 1 << 31);
     assert_eq!(
@@ -100,6 +102,7 @@ fn asset_preflight_admits_exactly_supported_syntax_without_serializing() {
     );
 }
 
+/// 验证资产预检把读取器工作量与规范输出长度合并计费，且不重复计算配置项，并对齐下边界恰好可接纳。
 #[test]
 fn asset_preflight_charges_reader_work_and_canonical_output_without_double_profiles() {
     use crate::PayloadLimits;
@@ -153,6 +156,7 @@ fn asset_preflight_charges_reader_work_and_canonical_output_without_double_profi
     }
 }
 
+/// 验证省略分组表的单流在 PIXEL、RLE、LZ4 各标量配置下都能往返编码、打开、校验并解码。
 #[test]
 fn single_stream_omission_round_trips_each_scalar_profile() {
     let surface =
@@ -212,6 +216,7 @@ fn single_stream_omission_round_trips_each_scalar_profile() {
     }
 }
 
+/// 验证资产保存的输入对齐与数据实际内存地址无关，并检查带对齐填充的 DATA 偏移、对齐检测及未对齐缓冲区被拒绝。
 #[test]
 fn stored_input_alignment_and_actual_addresses_are_distinct() {
     #[repr(align(64))]
@@ -252,7 +257,7 @@ fn stored_input_alignment_and_actual_addresses_are_distinct() {
         unaligned.groups_into(&mut slots, &mut CoverageBudget::new(100)),
         Err(EncodedImageError::FileAddressUnaligned { alignment, .. }) if alignment == 64
     ));
-    // The writer accepts byte slices; serialization cannot align their allocation.
+    // 写入器接受字节切片；序列化无法对齐它们的内存分配。
     let mut shifted = Aligned([0xad; 512]);
     asset.encode_into(&mut shifted.0[1..]).unwrap();
     let view = EncodedImageView::open(&shifted.0[1..1 + len]).unwrap();
@@ -269,6 +274,7 @@ fn stored_input_alignment_and_actual_addresses_are_distinct() {
     );
 }
 
+/// 验证调色板与 YUV 元数据保持在编码流之外，并检查缺失或多余调色板的编码错误与解码结果。
 #[test]
 fn palette_and_yuv_metadata_remain_outside_the_coded_stream() {
     let palette = [0x44; 16];
@@ -321,6 +327,7 @@ fn palette_and_yuv_metadata_remain_outside_the_coded_stream() {
     assert_eq!(decoded.plane(1).unwrap().bytes(), &[128; 8]);
 }
 
+/// 验证元数据创作可保留未知编码配置而不承诺可解码，并检查畸形 RLE 流只在解码计划阶段报错。
 #[test]
 fn metadata_authoring_preserves_unknown_profiles_without_promising_decodability() {
     let surface = SurfaceDescriptor::new(4, 1, SampleLayout::A8, ColorDescription::NONE).unwrap();
@@ -362,6 +369,7 @@ fn metadata_authoring_preserves_unknown_profiles_without_promising_decodability(
     ));
 }
 
+/// 验证空表面的分组表可省略，非法预检或缓冲区过小时输出保持不变，并检查编码成功只写入所需前缀及负载比较逐字节敏感。
 #[test]
 fn omitted_empty_groups_and_preflight_errors_preserve_output() {
     let empty =

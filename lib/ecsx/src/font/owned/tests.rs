@@ -6,6 +6,10 @@ use crate::{
     types::Fixed,
 };
 
+/// 构造一份包含原始与编码两种表面的字体资产并交给回调检查。
+///
+/// # 参数
+/// - `check`: 接收借用字体资产的断言回调
 fn asset(check: impl FnOnce(FontAsset<'_>)) {
     let map = GlyphMap::cells(2, 2, 2).unwrap();
     let raw = RawGlyphs::builder(map, SampleLayout::A8)
@@ -53,6 +57,7 @@ fn asset(check: impl FnOnce(FontAsset<'_>)) {
     );
 }
 
+/// 返回表面资产底层存储字节：原始表面取字形字节，编码表面取图像数据。
 fn stored_data(surface: GlyphSurfaceAsset<'_>) -> &[u8] {
     match surface {
         GlyphSurfaceAsset::Raw { glyphs, .. } => glyphs.as_bytes(),
@@ -60,6 +65,7 @@ fn stored_data(surface: GlyphSurfaceAsset<'_>) -> &[u8] {
     }
 }
 
+/// 断言拥有字体的元数据编辑不会修改编码数据与共享序号，且可往返编码。
 #[test]
 fn owned_metadata_edits_preserve_encoded_data_and_shared_ordinals() {
     let mut result = None;
@@ -111,6 +117,7 @@ fn owned_metadata_edits_preserve_encoded_data_and_shared_ordinals() {
     assert_eq!(&output[len..], &[0xcc; 8]);
 }
 
+/// 断言语义图像组在字体发射与拥有转换过程中保持不变。
 #[test]
 fn semantic_image_groups_survive_font_emission_and_ownership() {
     let map = GlyphMap::cells(2, 2, 2).unwrap();
@@ -170,6 +177,7 @@ fn semantic_image_groups_survive_font_emission_and_ownership() {
         .unwrap();
 }
 
+/// 断言拥有转换在分配前按上限覆盖元数据与编码存储，且边界值可复现。
 #[test]
 fn owning_limits_cover_metadata_and_encoded_storage_before_allocation() {
     asset(|asset| {
@@ -205,6 +213,7 @@ fn owning_limits_cover_metadata_and_encoded_storage_before_allocation() {
     });
 }
 
+/// 断言线格式与拥有字体往返时保留原始和编码表面的完整性分区，并拒绝不合规分区。
 #[test]
 fn wire_owned_round_trip_preserves_raw_and_encoded_integrity_partitions() {
     asset(|asset| {
@@ -278,6 +287,7 @@ fn wire_owned_round_trip_preserves_raw_and_encoded_integrity_partitions() {
     assert_eq!(output, [0xcc; 512]);
 }
 
+/// 断言 ECSX 容器与分块引用两种入口都能解码出相同的字体。
 #[test]
 fn font_from_ecsx_and_chunk_ref_decode_font() {
     use crate::document::{Document, EncodeOptions};
@@ -300,12 +310,12 @@ fn font_from_ecsx_and_chunk_ref_decode_font() {
         doc.set_primary(font_id).unwrap();
         let bytes = doc.encode(&EncodeOptions::default()).unwrap();
 
-        // One-line container decode matches exact wire round-trip font.
+        // 单行容器解码结果与精确线格式往返的字体一致。
         let decoded = Font::from_ecsx(&bytes).unwrap();
         assert_eq!(decoded, expected);
         assert_eq!(decoded.encode().unwrap(), expected_payload);
 
-        // Reader::chunks().decode_font() works symmetrically with decode_vector().
+        // Reader::chunks().decode_font() 与 decode_vector() 对称工作。
         let reader = Reader::open(&bytes).unwrap();
         let meta_chunk = reader
             .chunks()
@@ -318,14 +328,14 @@ fn font_from_ecsx_and_chunk_ref_decode_font() {
             Some(expected.clone())
         );
 
-        // Limits are enforced.
+        // 资源上限会被强制执行。
         let tight = PayloadLimits::EMBEDDED.with_max_decoded_bytes(4);
         assert!(matches!(
             Font::from_ecsx_with_limits(&bytes, &tight),
             Err(FontLoadError::InvalidFont(_))
         ));
 
-        // Missing chunk & invalid container errors.
+        // 缺失分块与非法容器错误。
         assert!(matches!(
             Scene::from_ecsx(&bytes),
             Err(VectorLoadError::MissingVector)

@@ -13,8 +13,8 @@ use crate::{
     media::{MediaPayload, MediaPayloadError, MediaSection, MediaSectionKind},
 };
 
-/// Borrowed metadata and referenced sample storage for one FONT face.
-/// Opening does not scan DATA or establish scalar codec support.
+/// 单个 FONT 字面的借用元数据与所引用样本存储。
+/// 打开时不扫描 DATA，也不确立标量编解码器支持。
 #[derive(Clone, Copy, Debug)]
 pub struct FontView<'a> {
     media: MediaPayload<'a>,
@@ -27,11 +27,11 @@ pub struct FontView<'a> {
     checksum_bytes: u32,
 }
 
-/// Pre-validated, lifetime-free byte-range index of a [`FontView`].
+/// [`FontView`] 的预校验、无生命周期字节范围索引。
 ///
-/// Created once via [`FontView::index`] after full untrusted-input validation,
-/// then reopened in `O(1)` via [`Self::reopen`] with zero loops, zero re-scans,
-/// and zero `unsafe`.
+/// 在完整不可信输入校验后通过 [`FontView::index`] 创建一次，
+/// 之后用 [`Self::reopen`] 在 `O(1)` 内重新打开，零循环、零重扫、
+/// 零 `unsafe`。
 #[derive(Clone, Copy, Debug)]
 pub struct FontViewIndex {
     payload_len: usize,
@@ -55,6 +55,17 @@ pub struct FontViewIndex {
 }
 
 impl FontViewIndex {
+    /// 计算子切片相对于基础切片起点的字节范围；空子切片返回 `(0, 0)`。
+    ///
+    /// # 参数
+    /// - `base`: 包含子切片的基础切片
+    /// - `sub`: 从 `base` 中切出的子切片
+    ///
+    /// # 返回值
+    /// 子切片在 `base` 中的 `(start, end)` 范围。
+    ///
+    /// # Panic
+    /// 若 `sub` 不在 `base` 的地址范围内，指针地址相减可能下溢。
     fn range_in(base: &[u8], sub: &[u8]) -> (usize, usize) {
         if sub.is_empty() {
             return (0, 0);
@@ -63,11 +74,21 @@ impl FontViewIndex {
         (start, start + sub.len())
     }
 
+    /// 按字节范围从基础切片中取出子切片，范围越界时返回 `None`。
+    ///
+    /// # 参数
+    /// - `base`: 原始负载切片
+    /// - `range`: 半开区间 `(start, end)`
+    ///
+    /// # 返回值
+    /// 范围有效时返回对应切片，否则返回 `None`。
     fn slice(base: &[u8], range: (usize, usize)) -> Option<&[u8]> {
         base.get(range.0..range.1)
     }
 
-    /// Reconstructs the validated [`FontView`] over the exact same payload slice in `O(1)`.
+    /// 在完全相同的负载切片上以 `O(1)` 重建已验证的 [`FontView`]。
+    ///
+    /// 负载长度或媒体头部不匹配时返回 `None`。
     pub fn reopen<'a>(&self, payload: &'a [u8]) -> Option<FontView<'a>> {
         if payload.len() != self.payload_len
             || payload.get(..crate::media::MEDIA_HEADER_LEN) != Some(&self.header_bytes[..])
@@ -136,11 +157,12 @@ impl FontViewIndex {
 }
 
 impl<'a> FontView<'a> {
+    /// 返回底层媒体负载的完整字节切片。
     pub(crate) const fn payload_bytes(self) -> &'a [u8] {
         self.media.payload_bytes()
     }
-    /// Captures a pre-validated [`FontViewIndex`] so owned font providers can reopen
-    /// this view in `O(1)` without re-running full untrusted validation.
+    /// 捕获预校验的 [`FontViewIndex`]，使拥有型字体提供者能在 `O(1)` 内
+    /// 重新打开此视图，而无需重跑完整不可信输入校验。
     pub fn index(self) -> FontViewIndex {
         let base = self.media.payload_bytes();
         let mut header_bytes = [0u8; crate::media::MEDIA_HEADER_LEN];
@@ -185,11 +207,21 @@ impl<'a> FontView<'a> {
         }
     }
 
+    /// 打开并校验字体视图，检查元数据、字形映射、表面区段与所有存储引用。
+    ///
+    /// # 参数
+    /// - `bytes`: 完整的 MIRX 字体负载切片
+    /// - `limits`: 负载资源上限
+    ///
+    /// # 返回值
+    /// 校验通过的 `FontView`；媒体、元数据、映射或对齐校验失败时返回对应 `FontError`。
     pub fn open(bytes: &'a [u8], limits: &PayloadLimits) -> Result<Self, FontError> {
         Self::open_inner(bytes, None, limits)
     }
 
-    /// Checks declared file/Flash placement independently of the actual slice address.
+    /// 独立于实际切片地址，检查声明的文件/Flash 放置位置。
+    ///
+    /// `offset` 为负载在文件或 Flash 中的起始地址，位置不对齐或产生溢出时返回错误。
     pub fn open_at(
         bytes: &'a [u8],
         offset: u32,
@@ -198,6 +230,15 @@ impl<'a> FontView<'a> {
         Self::open_inner(bytes, Some(offset), limits)
     }
 
+    /// 内部打开流程：解析媒体负载与元数据，并在提供文件偏移时校验放置约束。
+    ///
+    /// # 参数
+    /// - `bytes`: 完整的 MIRX 字体负载切片
+    /// - `file_offset`: 负载在文件或 Flash 中的起始偏移
+    /// - `limits`: 负载资源上限
+    ///
+    /// # 返回值
+    /// 校验通过的 `FontView`；任一步失败时返回对应 `FontError`。
     fn open_inner(
         bytes: &'a [u8],
         file_offset: Option<u32>,
@@ -331,56 +372,68 @@ impl<'a> FontView<'a> {
         Ok(view)
     }
 
+    /// 返回底层媒体负载。
     pub(crate) const fn media(self) -> MediaPayload<'a> {
         self.media
     }
+    /// 返回字体元数据。
     pub const fn metadata(self) -> FontMetadata<'a> {
         self.metadata
     }
+    /// 返回字体面头部信息。
     pub const fn face(self) -> super::FontFace {
         self.metadata.face()
     }
+    /// 返回字符映射索引。
     pub const fn cmap(self) -> super::CmapIndex<'a> {
         self.metadata.cmap()
     }
+    /// 返回可选的整形数据。
     pub const fn shaping_data(self) -> Option<ShapingData<'a>> {
         self.metadata.shaping_data()
     }
+    /// 返回表示记录表。
     pub const fn representations(self) -> RepresentationTable<'a> {
         self.metadata.representations()
     }
+    /// 将字符标量映射为字形 ID；未收录时返回 `None`。
     pub fn map_char(self, scalar: char) -> Option<GlyphId> {
         self.metadata.map_char(scalar)
     }
+    /// 按序号返回字形 ID；序号越界时返回 `None`。
     pub fn glyph_id(self, ordinal: usize) -> Option<GlyphId> {
         self.metadata.glyph_id(ordinal)
     }
+    /// 将字形 ID 解析为光栅序号；该字形无光栅数据时返回 `None`。
     pub fn raster_ordinal(self, glyph_id: GlyphId) -> Option<usize> {
         self.metadata.raster_ordinal(glyph_id)
     }
+    /// 返回指定字形的前进量；无前进量记录时返回 `None`。
     pub fn advance(self, glyph_id: GlyphId) -> Option<crate::types::Fixed> {
         self.metadata.advance(glyph_id)
     }
+    /// 返回指定表示与字形对应的光栅度量；数据缺失或越界时返回 `None`。
     pub fn raster_metrics(self, representation: usize, glyph_id: GlyphId) -> Option<RasterMetrics> {
         self.metadata.raster_metrics(representation, glyph_id)
     }
+    /// 返回字体引用的表面记录数量。
     pub const fn surface_count(self) -> usize {
         self.surfaces.len() / GLYPH_SURFACE_RECORD_LEN
     }
 
-    /// Resolves sample storage after metadata admission, without DATA verification.
-    /// Encoded sample requests verify their declared integrity through decode plans.
+    /// 在元数据准入后解析样本存储，不验证 DATA。
+    /// 编码样本请求通过解码计划验证其声明的完整性。
     pub fn glyphs(self, representation: usize) -> Option<FontGlyphs<'a>> {
         self.representation(representation)
             .map(FontRepresentationView::glyphs)
     }
 
-    /// Verifies complete DATA coverage without decoding samples.
+    /// 在不解码样本的情况下验证完整 DATA 覆盖率。
     pub fn validate_data(self) -> Result<(), FontError> {
         self.media.validate_data().map_err(FontError::Media)
     }
 
-    /// Validates each unique surface under one raster budget, then checks DATA once.
+    /// 在单一光栅预算下校验每个唯一表面，然后检查一次 DATA。
     pub fn preflight(self, limits: &PayloadLimits) -> Result<(), FontError> {
         if self.metadata.glyph_count() > limits.max_font_glyphs() as usize {
             return Err(FontError::TooManyGlyphs {
@@ -407,6 +460,13 @@ impl<'a> FontView<'a> {
         self.preflight_in(&mut preflight)
     }
 
+    /// 在共享光栅预检上下文中消耗打开阶段工作量、校验编码表面并检查 DATA。
+    ///
+    /// # 参数
+    /// - `preflight`: 跨徽标共享的光栅预检状态
+    ///
+    /// # 返回值
+    /// 预检通过返回 `Ok(())`，否则返回对应 `FontError`。
     pub(super) fn preflight_in(self, preflight: &mut RasterPreflight<'_>) -> Result<(), FontError> {
         preflight
             .spend(self.metadata_work)
@@ -426,7 +486,7 @@ impl<'a> FontView<'a> {
             .map_err(FontError::Raster)
     }
 
-    /// Maximum declared plane/group alignment; not an actual backing-pointer guarantee.
+    /// 最大声明的平面/分组对齐；不保证实际后备指针地址。
     pub fn input_alignment(self) -> Result<ByteAlignment, FontError> {
         let mut alignment = ByteAlignment::ONE;
         for index in 0..self.surface_count() {
@@ -444,12 +504,19 @@ impl<'a> FontView<'a> {
         Ok(alignment)
     }
 
+    /// 解析指定序号的字形表面记录。
+    ///
+    /// # Panic
+    /// 序号越界或表面记录无效时会 panic；调用前要求已通过打开校验。
     pub(super) fn surface_record(self, index: usize) -> GlyphSurfaceRecord {
         GlyphSurfaceRecord::from_record(&self.surfaces[index * GLYPH_SURFACE_RECORD_LEN..])
             .expect("referenced valid surface")
     }
 
-    /// Solves the shared file-base residue, then checks every independent DATA constraint.
+    /// 求解共享文件基址余数，然后检查每条独立的 DATA 约束。
+    ///
+    /// `cursor` 为容器当前游标，`container_alignment` 为容器自身对齐要求；
+    /// 返回满足所有表面要求的文件偏移，无法满足时返回错误。
     pub(crate) fn aligned_file_offset(
         self,
         cursor: u32,
@@ -501,6 +568,13 @@ impl<'a> FontView<'a> {
         Ok(offset)
     }
 
+    /// 计算指定表面样本数据所需的字节对齐及相对文件偏移约束。
+    ///
+    /// # 参数
+    /// - `index`: 表面序号
+    ///
+    /// # 返回值
+    /// 需要对齐时返回 `Some((所需对齐, 相对偏移))`；空原始或编码数据返回 `Ok(None)`。
     fn alignment_constraint(self, index: usize) -> Result<Option<(ByteAlignment, u32)>, FontError> {
         let record = self.surface_record(index);
         let glyphs = self
@@ -530,11 +604,19 @@ impl<'a> FontView<'a> {
         }
     }
 
+    /// 返回指定序号的表示视图；序号越界时返回 `None`。
     pub fn representation(self, index: usize) -> Option<FontRepresentationView<'a>> {
         self.resolve_representation(index)
             .expect("admitted representation")
     }
 
+    /// 解析指定序号的表示视图，校验其表面、图集映射范围与映射内容。
+    ///
+    /// # 参数
+    /// - `index`: 表示记录序号
+    ///
+    /// # 返回值
+    /// 序号越界返回 `Ok(None)`；映射或表面不合法时返回对应 `FontError`。
     fn resolve_representation(
         self,
         index: usize,
@@ -623,6 +705,13 @@ impl<'a> FontView<'a> {
         }))
     }
 
+    /// 按请求选择字体表示，并保留是否使用回退的信息。
+    ///
+    /// # 参数
+    /// - `request`: 字体表示选择请求
+    ///
+    /// # 返回值
+    /// 选中的表示视图；无匹配或记录无效时返回 `FontError`。
     pub fn select(
         self,
         request: FontRepresentationRequest,
@@ -639,6 +728,7 @@ impl<'a> FontView<'a> {
         Ok(representation)
     }
 
+    /// 查找引用指定表面序号的第一条表示记录并返回其视图。
     pub(super) fn surface_representation(self, index: usize) -> Option<FontRepresentationView<'a>> {
         self.metadata
             .representations()
@@ -647,6 +737,15 @@ impl<'a> FontView<'a> {
             .and_then(|index| self.representation(index))
     }
 
+    /// 检查指定表面的数据在声明文件偏移下是否满足对齐要求。
+    ///
+    /// # 参数
+    /// - `index`: 表面序号
+    /// - `record`: 字形表面记录
+    /// - `storage`: 已绑定的字形存储
+    ///
+    /// # 返回值
+    /// 未声明文件偏移或对齐满足时返回 `Ok(())`，否则返回 `FontError::FileAddressUnaligned`。
     fn check_file(
         self,
         index: usize,
@@ -697,27 +796,36 @@ pub struct FontRepresentationView<'a> {
 }
 
 impl<'a> FontRepresentationView<'a> {
+    /// 返回该表示在表示表中的序号。
     pub const fn index(self) -> usize {
         self.index
     }
+    /// 返回选择该表示时是否启用了回退策略。
     pub const fn used_fallback(self) -> bool {
         self.used_fallback
     }
+    /// 返回该表示的记录。
     pub const fn record(self) -> RepresentationRecord {
         self.record
     }
+    /// 返回该表示引用的字形表面记录。
     pub const fn surface(self) -> GlyphSurfaceRecord {
         self.surface
     }
+    /// 返回该表示已准入的字形映射。
     pub const fn map(self) -> GlyphMap<'a> {
         self.map
     }
 
-    /// Binds sample storage using this representation's admitted map without reopening the atlas.
+    /// 使用该表示已准入的映射绑定样本存储，无需重新打开图集。
     pub fn glyphs(self) -> FontGlyphs<'a> {
         self.bind().expect("admitted immutable storage")
     }
 
+    /// 根据表面是否声明 `CODINGS` 区段，绑定编码或原始字形存储。
+    ///
+    /// # 返回值
+    /// 绑定成功的 `FontGlyphs`；绑定或完整性前置检查失败时返回对应 `FontError`。
     fn bind(self) -> Result<FontGlyphs<'a>, FontError> {
         let index = usize::from(self.record.surface_index());
         if self.surface.codings_section().is_some() {
@@ -736,15 +844,17 @@ impl<'a> FontRepresentationView<'a> {
                 .map_err(|error| FontError::Surface { index, error })
         }
     }
+    /// 返回指定字形在该表示下的前进量；无记录时返回 `None`。
     pub fn advance(self, glyph_id: GlyphId) -> Option<crate::types::Fixed> {
         self.metadata.advance(glyph_id)
     }
+    /// 返回指定字形在该表示下的光栅度量；无记录时返回 `None`。
     pub fn raster_metrics(self, glyph_id: GlyphId) -> Option<RasterMetrics> {
         self.metadata.raster_metrics(self.index, glyph_id)
     }
 }
 
-/// Borrowed glyph storage; RAW bytes and encoded streams retain distinct contracts.
+/// 借用的字形存储；RAW 字节与编码流保持各自独立的契约。
 #[derive(Clone, Copy, Debug)]
 pub enum FontGlyphs<'a> {
     Raw(RawGlyphs<'a, 'a>),
@@ -752,6 +862,7 @@ pub enum FontGlyphs<'a> {
 }
 
 impl<'a> FontGlyphs<'a> {
+    /// 返回当前字形存储使用的字形映射。
     pub const fn map(self) -> GlyphMap<'a> {
         match self {
             Self::Raw(glyphs) => glyphs.map(),
@@ -760,6 +871,7 @@ impl<'a> FontGlyphs<'a> {
     }
 }
 
+/// 判断区段类型是否属于字形样本存储区段（`DATA`、`PLANES`、`CODINGS`、`UNIT_GROUPS`、`UNIT_INDEX`）。
 fn is_storage(kind: MediaSectionKind) -> bool {
     matches!(
         kind,
@@ -771,7 +883,7 @@ fn is_storage(kind: MediaSectionKind) -> bool {
     )
 }
 
-/// Invalid face metadata, storage references, declared placement or raster preflight.
+/// 字体面元数据、存储引用、声明放置位置或光栅预检无效。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum FontError {

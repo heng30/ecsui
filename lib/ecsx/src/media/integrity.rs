@@ -10,6 +10,7 @@ pub use scan::{IntegrityScan, RangeCheck};
 mod coverage_scan;
 pub use coverage_scan::MediaIntegrityScan;
 
+/// 校验完整性范围与当前游标连续且不越界，返回新的游标。
 pub(super) fn advance_coverage(
     cursor: u32,
     end: u32,
@@ -23,6 +24,7 @@ pub(super) fn advance_coverage(
     Ok(range.range().end)
 }
 
+/// 根据索引式标志与去重状态校验 INTEGRITY 表的存在性与 `REQUIRED` 标志。
 pub(super) fn check_table(
     indexed: bool,
     table: Option<super::MediaSectionDescriptor>,
@@ -43,21 +45,23 @@ pub(super) fn check_table(
     }
 }
 
+/// 单条完整性记录的字节长度。
 pub const INTEGRITY_RECORD_LEN: usize = 12;
 
-/// DATA checksum placement for canonical authoring.
+/// 规范写入时的 DATA 校验和放置方式。
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum DataIntegrity<'a> {
-    /// One CRC32 trailer covering all DATA bytes.
+    /// 用一个 CRC32 尾字段覆盖全部 DATA 字节。
     #[default]
     Whole,
-    /// Cumulative DATA-relative partition ends, beginning implicitly at zero.
-    /// Ends strictly increase and exactly cover DATA, including alignment gaps.
-    /// Empty DATA requires an empty list. Checksums are computed by the writer.
+    /// 累积的 DATA 相对分区结束位置，隐含从零开始。
+    /// 结束位置严格递增并恰好覆盖 DATA（包含对齐间隙）。
+    /// 空 DATA 要求空列表。校验和由写入方计算。
     Indexed(&'a [u32]),
 }
 
 impl<'a> DataIntegrity<'a> {
+    /// 返回索引式分区的累积结束位置；整段形式返回 `None`。
     pub const fn partitions(self) -> Option<&'a [u32]> {
         match self {
             Self::Whole => None,
@@ -65,6 +69,7 @@ impl<'a> DataIntegrity<'a> {
         }
     }
 
+    /// 返回校验和尾字段的字节长度。
     pub(crate) const fn trailer_len(self) -> usize {
         match self {
             Self::Whole => super::MEDIA_CRC_LEN,
@@ -72,6 +77,7 @@ impl<'a> DataIntegrity<'a> {
         }
     }
 
+    /// 校验分区覆盖并返回 INTEGRITY 区段所需字节数。
     pub(crate) fn section_len(self, data_len: usize) -> Result<usize, IntegrityError> {
         let data_len = u32::try_from(data_len).map_err(|_| IntegrityError::SizeOverflow)?;
         let Self::Indexed(ends) = self else {
@@ -101,7 +107,7 @@ impl<'a> DataIntegrity<'a> {
     }
 }
 
-/// One positive, payload-relative DATA range and its CRC32/IEEE checksum.
+/// 单个正长度、负载相对的 DATA 范围及其 CRC32/IEEE 校验和。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct IntegrityRange {
     offset: u32,
@@ -110,6 +116,7 @@ pub struct IntegrityRange {
 }
 
 impl IntegrityRange {
+    /// 由非空范围与校验和构造记录；空或反向范围返回错误。
     pub fn new(range: Range<u32>, checksum: u32) -> Result<Self, IntegrityError> {
         if range.start >= range.end {
             return Err(IntegrityError::EmptyOrReversedRange);
@@ -121,21 +128,25 @@ impl IntegrityRange {
         })
     }
 
+    /// 返回范围起始偏移。
     pub const fn offset(self) -> u32 {
         self.offset
     }
+    /// 返回期望的 CRC32 校验和。
     pub const fn checksum(self) -> u32 {
         self.checksum
     }
+    /// 返回范围对应的负载相对区间。
     pub fn range(self) -> Range<u32> {
         self.offset..self.offset + self.size
     }
 
-    /// Prepare incremental checksum verification of this payload-relative partition. This does not establish that the partition belongs to a validated DATA coverage table.
+    /// 为本负载相对分区准备增量校验和验证；不保证该分区属于已校验的 DATA 覆盖表。
     pub fn check(self) -> RangeCheck {
         RangeCheck::new(self)
     }
 
+    /// 从 12 字节记录解析范围，长度不足或数值溢出返回错误。
     fn read(bytes: &[u8]) -> Result<Self, IntegrityError> {
         let offset = read_u32_le(bytes, 0).ok_or(IntegrityError::Truncated)?;
         let size = read_u32_le(bytes, 4).ok_or(IntegrityError::Truncated)?;
@@ -148,6 +159,7 @@ impl IntegrityRange {
         )
     }
 
+    /// 编码为 12 字节线格式记录。
     pub(crate) fn encode_record(self) -> [u8; INTEGRITY_RECORD_LEN] {
         let mut bytes = [0; INTEGRITY_RECORD_LEN];
         write_u32_le(&mut bytes, 0, self.offset);
@@ -157,16 +169,17 @@ impl IntegrityRange {
     }
 }
 
-/// Borrowed ordered checksum ranges without overlap or hidden allocation.
+/// 借用的有序校验和范围，无重叠且无隐藏分配。
 ///
-/// `open` validates records only. A media payload additionally requires these
-/// ranges to partition its DATA bodies exactly before exposing the table.
+/// `open` 仅校验记录。媒体负载还要求这些范围恰好划分其 DATA 体，
+/// 之后才暴露该表。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct IntegrityTable<'a> {
     bytes: &'a [u8],
 }
 
 impl<'a> IntegrityTable<'a> {
+    /// 解析并校验全部记录，失败时返回对应错误。
     pub fn open(bytes: &'a [u8]) -> Result<Self, IntegrityError> {
         let mut scan = IntegrityScan::new(bytes.len())?;
         for record in bytes.chunks_exact(INTEGRITY_RECORD_LEN) {
@@ -175,17 +188,21 @@ impl<'a> IntegrityTable<'a> {
         Ok(Self { bytes })
     }
 
+    /// 返回记录数量。
     pub const fn len(self) -> usize {
         self.bytes.len() / INTEGRITY_RECORD_LEN
     }
 
+    /// 返回底层原始字节切片。
     pub(crate) const fn as_bytes(self) -> &'a [u8] {
         self.bytes
     }
 
+    /// 用已校验字节直接构造表。
     pub(crate) const fn from_validated_bytes(bytes: &'a [u8]) -> Self {
         Self { bytes }
     }
+    /// 按序号解析一条记录；越界或解析失败返回 `None`。
     pub fn get(self, index: usize) -> Option<IntegrityRange> {
         if index >= self.len() {
             return None;
@@ -194,6 +211,7 @@ impl<'a> IntegrityTable<'a> {
             .ok()
     }
 
+    /// 返回按序校验和范围迭代器。
     pub fn iter(self) -> IntegrityRanges<'a> {
         IntegrityRanges {
             table: self,
@@ -202,6 +220,7 @@ impl<'a> IntegrityTable<'a> {
         }
     }
 
+    /// 通过二分查找返回与请求范围相交的记录子区间。
     pub(crate) fn intersecting(self, requested: Range<u32>) -> IntegrityRanges<'a> {
         let mut low = 0;
         let mut high = self.len();
@@ -230,6 +249,7 @@ impl<'a> IntegrityTable<'a> {
         }
     }
 
+    /// 校验记录顺序并计算编码所需字节数。
     #[cfg(test)]
     pub fn encoded_len(ranges: &[IntegrityRange]) -> Result<usize, IntegrityError> {
         let size = ranges
@@ -249,6 +269,7 @@ impl<'a> IntegrityTable<'a> {
         Ok(size)
     }
 
+    /// 将记录切片编码到输出缓冲区，返回写入字节数。
     #[cfg(test)]
     pub fn encode_into(ranges: &[IntegrityRange], out: &mut [u8]) -> Result<usize, IntegrityError> {
         let needed = Self::encoded_len(ranges)?;
@@ -262,6 +283,7 @@ impl<'a> IntegrityTable<'a> {
         Ok(needed)
     }
 
+    /// 校验完整性记录恰好覆盖全部 DATA 区段且无间隙或多余记录。
     pub(super) fn validate_coverage(self, media: MediaPayload<'_>) -> Result<(), IntegrityError> {
         let mut ranges = self.iter();
         for section in media.sections_of_kind(MediaSectionKind::DATA) {
@@ -283,7 +305,7 @@ impl<'a> IntegrityTable<'a> {
     }
 }
 
-/// Exact-size checksum iteration with constant-time ordinal skips.
+/// 精确长度校验和迭代，按序号跳过为常数时间。
 #[derive(Clone, Debug)]
 pub struct IntegrityRanges<'a> {
     table: IntegrityTable<'a>,
@@ -293,6 +315,7 @@ pub struct IntegrityRanges<'a> {
 
 impl Iterator for IntegrityRanges<'_> {
     type Item = IntegrityRange;
+    /// 返回下一个记录并按序推进。
     fn next(&mut self) -> Option<Self::Item> {
         if self.front == self.back {
             return None;
@@ -301,6 +324,7 @@ impl Iterator for IntegrityRanges<'_> {
         self.front += 1;
         self.table.get(index)
     }
+    /// 跳过 `n` 个记录后返回下一个；越界时耗尽迭代器。
     fn nth(&mut self, n: usize) -> Option<Self::Item> {
         if n >= self.len() {
             self.front = self.back;
@@ -309,17 +333,21 @@ impl Iterator for IntegrityRanges<'_> {
         self.front += n;
         self.next()
     }
+    /// 返回精确的剩余数量。
     fn size_hint(&self) -> (usize, Option<usize>) {
         (self.len(), Some(self.len()))
     }
+    /// 返回剩余记录数量。
     fn count(self) -> usize {
         self.len()
     }
+    /// 返回最后一个记录并耗尽迭代器。
     fn last(mut self) -> Option<Self::Item> {
         self.next_back()
     }
 }
 impl DoubleEndedIterator for IntegrityRanges<'_> {
+    /// 返回前一个记录并逆向推进。
     fn next_back(&mut self) -> Option<Self::Item> {
         if self.front == self.back {
             return None;
@@ -327,6 +355,7 @@ impl DoubleEndedIterator for IntegrityRanges<'_> {
         self.back -= 1;
         self.table.get(self.back)
     }
+    /// 从尾部跳过 `n` 个记录后返回下一个；越界时耗尽迭代器。
     fn nth_back(&mut self, n: usize) -> Option<Self::Item> {
         if n >= self.len() {
             self.front = self.back;
@@ -337,6 +366,7 @@ impl DoubleEndedIterator for IntegrityRanges<'_> {
     }
 }
 impl ExactSizeIterator for IntegrityRanges<'_> {
+    /// 返回剩余记录数量。
     fn len(&self) -> usize {
         self.back - self.front
     }
@@ -358,10 +388,12 @@ pub enum IntegrityError {
 mod tests {
     use super::*;
 
+    /// 完整性表测试字节序列。
     const BYTES: [u8; 24] = [
         40, 0, 0, 0, 4, 0, 0, 0, 1, 2, 3, 4, 48, 0, 0, 0, 2, 0, 0, 0, 5, 6, 7, 8,
     ];
 
+    /// 验证独立记录可往返编码并保留精确范围。
     #[test]
     fn independent_records_round_trip_and_retain_exact_ranges() {
         let table = IntegrityTable::open(&BYTES).unwrap();
@@ -382,6 +414,7 @@ mod tests {
         assert_eq!(table.iter().nth(usize::MAX), None);
     }
 
+    /// 验证非法范围被有界检查且失败时不写入。
     #[test]
     fn invalid_ranges_are_bounded_and_atomic() {
         for end in 1..BYTES.len() {

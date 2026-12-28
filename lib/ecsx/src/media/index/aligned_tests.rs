@@ -1,6 +1,7 @@
 use super::*;
 use alloc::{vec, vec::Vec};
 
+/// 验证对齐长度形式保持精确范围与有界的双向访问。
 #[test]
 fn aligned_length_forms_keep_exact_ranges_and_bounded_bidirectional_access() {
     for count in [0, 1, 63, 64, 65, 129, 4097] {
@@ -62,6 +63,7 @@ fn aligned_length_forms_keep_exact_ranges_and_bounded_bidirectional_access() {
     }
 }
 
+/// 验证固定间隙与末尾 `u32` 结束位置不需要尾部填充跨度。
 #[test]
 fn fixed_gaps_and_last_u32_end_do_not_require_a_trailing_padding_span() {
     let fixed = UnitIndex::fixed(3, 5, alignment(64)).unwrap();
@@ -91,6 +93,7 @@ fn fixed_gaps_and_last_u32_end_do_not_require_a_trailing_padding_span() {
     assert_eq!(last.iter().next_back(), Some(0..u32::MAX));
 }
 
+/// 验证对齐宽度、溢出与非规范检查点均以原子方式报错。
 #[test]
 fn alignment_width_overflow_and_noncanonical_checkpoints_are_atomic_errors() {
     let mut output = [0xad; 272];

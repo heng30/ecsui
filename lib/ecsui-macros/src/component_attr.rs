@@ -10,6 +10,7 @@ use syn::{
     spanned::Spanned,
 };
 
+/// 展开 `#[component]` 属性：校验并移除辅助属性，把 `model!(...)` 字段降级为绑定共享类型，并生成 `Component` 标记实现、属性访问器与可选的 `Clone` 实现。
 pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
     reject_attribute_arguments(attr)?;
     let mut item = syn::parse2::<Item>(item)?;
@@ -155,6 +156,7 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
     Ok(quote!(#component #property_impl))
 }
 
+/// 处理结构体字段上的条件 `#[property]` 属性，移除这些属性并生成对应的隐藏属性访问器方法；字段位置非法或声明重复时返回错误。
 fn lower_property(field: &mut Field, index: Option<usize>) -> syn::Result<Vec<TokenStream>> {
     let declarations =
         take_conditional_helpers(&mut field.attrs, &|meta| meta.path().is_ident("property"))?;
@@ -234,6 +236,7 @@ fn lower_property(field: &mut Field, index: Option<usize>) -> syn::Result<Vec<To
     Ok(methods)
 }
 
+/// 组合展开后的组件定义、`Component` 标记实现与可选的 `Clone` 实现。
 fn component_output(
     item: impl quote::ToTokens,
     name: &syn::Ident,
@@ -260,6 +263,7 @@ struct OutputDeclaration {
 }
 
 impl OutputDeclaration {
+    /// 把单个输出声明展开为带条件属性的 `OutputDependency` 表达式。
     fn tokens(&self, conditional: &[Attribute], target: &TokenStream) -> TokenStream {
         let ty = &self.ty;
         let conditions = &self.conditions;
@@ -273,6 +277,7 @@ impl OutputDeclaration {
     }
 }
 
+/// 收集组件类型及其字段、枚举变体上的 `depends_on` 与 `retain_previous` 声明，降级为依赖表达式列表。
 fn lower_output_dependencies(item: &mut Item) -> syn::Result<Vec<TokenStream>> {
     let (attrs, fields) = match item {
         Item::Struct(item) => (&mut item.attrs, Some(&mut item.fields)),
@@ -299,6 +304,7 @@ fn lower_output_dependencies(item: &mut Item) -> syn::Result<Vec<TokenStream>> {
     Ok(dependencies)
 }
 
+/// 遍历字段集合，为带输出声明的字段生成依赖表达式；元组字段在条件字段之后声明依赖时返回错误。
 fn lower_output_fields(
     fields: &mut Fields,
     variant: Option<&syn::Ident>,
@@ -355,6 +361,7 @@ fn lower_output_fields(
     Ok(())
 }
 
+/// 从属性列表中取出并移除 `depends_on` 与 `retain_previous` 声明，返回解析出的输出类型声明列表。
 fn take_output_declarations(
     attrs: &mut Vec<Attribute>,
     allow_previous: bool,
@@ -392,10 +399,12 @@ fn take_output_declarations(
     Ok(declarations)
 }
 
+/// 递归拆解 `cfg_attr`，提取命中谓词的辅助属性及其生效条件，其余属性原样保留。
 fn take_conditional_helpers(
     attrs: &mut Vec<Attribute>,
     is_helper: &impl Fn(&Meta) -> bool,
 ) -> syn::Result<Vec<(Meta, Vec<Meta>)>> {
+    /// 递归处理单个属性元数据：命中辅助谓词则记录声明并返回 `None`，遇到 `cfg_attr` 则继续展开，否则返回保留的元数据。
     fn lower_meta(
         meta: Meta,
         conditions: &mut Vec<Meta>,
@@ -445,6 +454,7 @@ fn take_conditional_helpers(
     Ok(declarations)
 }
 
+/// 当 `#[component]` 携带任何参数时返回错误。
 fn reject_attribute_arguments(attr: TokenStream) -> syn::Result<()> {
     if attr.is_empty() {
         return Ok(());
@@ -455,6 +465,7 @@ fn reject_attribute_arguments(attr: TokenStream) -> syn::Result<()> {
     ))
 }
 
+/// 尝试把字段上的 `model!(...)` 角色降级为模型绑定类型，成功时改写字段类型并补充 `BindType` 约束，返回该字段是否为模型字段。
 fn lower_model_field(field: &mut Field, generics: &mut syn::Generics) -> syn::Result<bool> {
     let Some((role, _)) = COMPONENT_FIELD_ROLES.classify(&field.ty, "#[component]")? else {
         return Ok(false);
@@ -472,10 +483,9 @@ fn lower_model_field(field: &mut Field, generics: &mut syn::Generics) -> syn::Re
     };
 
     if field.attrs.iter().any(|attr| may_remove_field(&attr.meta)) {
-        // Stable Rust cannot attach `cfg` to one where predicate. Existing
-        // generic parameters are always in scope, so constraining only those
-        // closes the enabled projection without leaking a cfg-only concrete
-        // type into the disabled configuration.
+        // 稳定版 Rust 无法给单个 where 谓词附加 `cfg`。已有泛型参数始终在作用域内，
+        // 因此只约束这些参数即可覆盖启用投影，同时不会把仅由 cfg 启用的具体类型
+        // 泄漏到禁用该字段的配置中。
         for parameter in referenced_type_parameters(&declared, generics) {
             push_where_predicate_once(
                 generics,
@@ -501,6 +511,7 @@ fn lower_model_field(field: &mut Field, generics: &mut syn::Generics) -> syn::Re
     Ok(true)
 }
 
+/// 当字段集合中出现模型绑定角色时返回带指定消息的错误。
 fn reject_model_roles(fields: &Fields, message: &str) -> syn::Result<()> {
     for field in fields {
         let Some((role, _)) = COMPONENT_FIELD_ROLES.classify(&field.ty, "#[component]")? else {
@@ -518,6 +529,7 @@ fn reject_model_roles(fields: &Fields, message: &str) -> syn::Result<()> {
     Ok(())
 }
 
+/// 收集类型中引用到的泛型类型参数标识符，保持声明顺序并去重。
 fn referenced_type_parameters(ty: &Type, generics: &Generics) -> Vec<syn::Ident> {
     struct TypeParameters<'a> {
         candidates: &'a [syn::Ident],
@@ -525,6 +537,7 @@ fn referenced_type_parameters(ty: &Type, generics: &Generics) -> Vec<syn::Ident>
     }
 
     impl<'ast> Visit<'ast> for TypeParameters<'_> {
+        /// 记录单段类型路径中与候选泛型参数同名的参数。
         fn visit_type_path(&mut self, path: &'ast syn::TypePath) {
             if path.qself.is_none()
                 && path.path.segments.len() == 1
@@ -553,6 +566,7 @@ fn referenced_type_parameters(ty: &Type, generics: &Generics) -> Vec<syn::Ident>
     visitor.found
 }
 
+/// 向 `where` 子句追加谓词，若等价文本已存在则跳过。
 fn push_where_predicate_once(generics: &mut Generics, predicate: syn::WherePredicate) {
     let rendered = predicate.to_token_stream().to_string();
     if generics.where_clause.as_ref().is_some_and(|clause| {
@@ -566,6 +580,7 @@ fn push_where_predicate_once(generics: &mut Generics, predicate: syn::WherePredi
     generics.make_where_clause().predicates.push(predicate);
 }
 
+/// 取出并移除 `#[greedy_viewport]` 属性，返回是否存在；重复出现或带参数时返回错误。
 fn take_greedy_viewport(item: &mut Item) -> syn::Result<bool> {
     let attrs = match item {
         Item::Struct(item) => &mut item.attrs,
@@ -597,6 +612,7 @@ fn take_greedy_viewport(item: &mut Item) -> syn::Result<bool> {
     Ok(found)
 }
 
+/// 生成 `Component` 标记实现，写入输出依赖列表，并在启用时设置默认贪心视口常量。
 fn marker_impl(
     name: &syn::Ident,
     generics: &syn::Generics,
@@ -625,6 +641,7 @@ fn marker_impl(
     }
 }
 
+/// 判断属性是否可能移除字段（`cfg` 或包含 `cfg` 的 `cfg_attr`）。
 fn may_remove_field(meta: &Meta) -> bool {
     if meta.path().is_ident("cfg") {
         return true;
@@ -640,6 +657,7 @@ fn may_remove_field(meta: &Meta) -> bool {
         .unwrap_or(true)
 }
 
+/// 从 `derive` 属性中移除 `Clone` 并返回是否请求了派生的 `Clone`；其余派生路径重新合并保留。
 fn take_clone_derive(attrs: &mut Vec<syn::Attribute>) -> syn::Result<bool> {
     let mut clone_requested = false;
     let mut remaining = Vec::with_capacity(attrs.len());
@@ -665,6 +683,7 @@ fn take_clone_derive(attrs: &mut Vec<syn::Attribute>) -> syn::Result<bool> {
     Ok(clone_requested)
 }
 
+/// 判断派生路径是否表示 `Clone`（含 `core::clone::Clone` 与 `std::clone::Clone`）。
 fn is_clone_derive(path: &Path) -> bool {
     if path.is_ident("Clone") {
         return true;
@@ -678,6 +697,7 @@ fn is_clone_derive(path: &Path) -> bool {
         if (root == "core" || root == "std") && module == "clone" && name == "Clone")
 }
 
+/// 解析 `derive` 属性参数中的派生路径列表；非 `derive` 属性返回空列表。
 fn derive_paths(attr: &syn::Attribute) -> syn::Result<Vec<Path>> {
     if !attr.path().is_ident("derive") {
         return Ok(Vec::new());
@@ -694,6 +714,7 @@ mod tests {
     use quote::quote;
     use syn::parse_quote;
 
+    /// 断言带参数的 `#[component]` 会以「不接受参数」报错。
     #[test]
     fn rejects_attribute_arguments() {
         let error = expand(
@@ -708,6 +729,7 @@ mod tests {
         assert!(error.to_string().contains("does not accept arguments"));
     }
 
+    /// 断言 union、元组结构体与枚举中的 `model!(...)` 字段分别按规则被拒绝或接受。
     #[test]
     fn rejects_unsupported_component_shapes() {
         assert!(expand(quote!(), quote!(union Bits { value: u8 })).is_err());
@@ -752,6 +774,7 @@ mod tests {
         assert!(enumeration.to_string().contains("component enums"));
     }
 
+    /// 断言必填与可选 `model!(...)` 字段被改写为共享类型，并生成相应的 `BindType` 约束。
     #[test]
     fn lowers_required_and_optional_model_fields() {
         let output = expand(
@@ -776,6 +799,7 @@ mod tests {
         assert!(output.contains("Selection : :: ecsui :: core :: model :: BindType"));
     }
 
+    /// 断言字段级模型投影与空 `model!()` 均会报错。
     #[test]
     fn rejects_projection_and_malformed_model_roles() {
         let projection = expand(
@@ -801,6 +825,7 @@ mod tests {
         assert!(empty.to_string().contains("expects a model type"));
     }
 
+    /// 断言带完整路径的 `Clone` 派生会被自定义实现取代，并保留条件字段属性与对应约束。
     #[test]
     fn custom_clone_accepts_qualified_derive_and_preserves_conditional_fields() {
         let output = expand(
@@ -822,6 +847,7 @@ mod tests {
         assert!(output.contains("impl :: core :: clone :: Clone for Board"));
     }
 
+    /// 断言嵌套 `cfg_attr` 能识别移除字段的条件，并据此决定克隆字段与模型约束。
     #[test]
     fn conditional_cfg_attr_controls_clone_fields_and_bounds() {
         let nested: syn::Attribute = parse_quote!(
@@ -863,6 +889,7 @@ mod tests {
         assert!(output.contains("StableModel as :: ecsui :: core :: model :: BindType"));
     }
 
+    /// 断言带条件的泛型字段只对在作用域内的泛型参数生成安全且无条件的约束。
     #[test]
     fn conditional_generic_fields_receive_safe_unconditional_bounds() {
         let output = expand(
@@ -888,6 +915,7 @@ mod tests {
         assert!(!output.contains("UnavailableType : :: core :: clone :: Clone"));
     }
 
+    /// 断言组件字段中除 `model!(...)` 外的绑定角色都会被拒绝。
     #[test]
     fn rejects_binding_roles_outside_the_component_model_field_grammar() {
         for role in [
@@ -916,6 +944,7 @@ mod tests {
         }
     }
 
+    /// 断言元组字段、枚举字段与枚举变体上的 `#[property]` 都会报错。
     #[test]
     fn rejects_properties_outside_named_struct_fields() {
         for item in [
@@ -946,6 +975,7 @@ mod tests {
         }
     }
 
+    /// 断言类型级与字段级的输出声明被展开为带类型的投影，并且不把声明类型参数泄漏到约束中。
     #[test]
     fn output_declarations_are_static_typed_projections() {
         let output = expand(
@@ -973,6 +1003,7 @@ mod tests {
         assert!(!output.contains("S : :: ecsui"));
     }
 
+    /// 断言输出声明在展开时保留原有的 `cfg` 存在条件与嵌套辅助属性条件。
     #[test]
     fn output_declarations_preserve_presence_and_nested_helper_conditions() {
         let output = expand(
@@ -1018,6 +1049,7 @@ mod tests {
         assert!(!output.contains("Unavailable :"));
     }
 
+    /// 断言元组结构体与枚举组件的字段输出声明同样展开为输出源投影。
     #[test]
     fn output_fields_cover_tuple_and_enum_components_without_type_spelling_checks() {
         for item in [
@@ -1038,6 +1070,7 @@ mod tests {
         }
     }
 
+    /// 断言空输出类型列表、字段上使用 `retain_previous` 或其 `cfg_attr` 形式都会报错。
     #[test]
     fn rejects_output_attributes_with_invalid_placement_or_empty_types() {
         for item in [
@@ -1066,6 +1099,7 @@ mod tests {
         }
     }
 
+    /// 断言仅当元组字段的输出投影索引受条件字段影响时才报错，否则正常展开。
     #[test]
     fn rejects_only_tuple_projections_whose_index_depends_on_conditional_fields() {
         let error = expand(

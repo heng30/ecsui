@@ -9,6 +9,7 @@ use crate::{
 };
 use alloc::vec::Vec;
 
+/// 验证仅持有分离的元数据窗口时，仍可只为选中的单元绑定输入并复用现有解码器。
 #[test]
 fn separate_metadata_windows_bind_only_selected_inputs_to_the_existing_decoder() {
     let surface = SurfaceDescriptor::new(4, 2, SampleLayout::A8, ColorDescription::NONE).unwrap();
@@ -50,7 +51,7 @@ fn separate_metadata_windows_bind_only_selected_inputs_to_the_existing_decoder()
     let records = section(MediaSectionKind::UNIT_GROUPS);
     let indexes = section(MediaSectionKind::UNIT_INDEX);
     let data = section(MediaSectionKind::DATA).unwrap();
-    // Only detached metadata and the test's simulated source remain alive.
+    // 此时只保留分离的元数据与测试模拟的数据源。
     drop(bytes);
     let layout = EncodedImageLayout::new(
         surface,
@@ -104,6 +105,7 @@ fn separate_metadata_windows_bind_only_selected_inputs_to_the_existing_decoder()
     assert!(layout.group(2).is_err());
 }
 
+/// 验证 `EncodedImageLayout` 与常驻视图在校验对齐、覆盖与工作上限时行为一致。
 #[test]
 fn layout_and_resident_validation_share_alignment_coverage_and_work_limits() {
     use super::super::{

@@ -6,6 +6,7 @@ use crate::{
     image::SampleLayout,
 };
 
+/// 构造包含一个 `A4` 字形优先表面和一个 `A8` 图集表面的测试字节数组。
 fn surfaces() -> [u8; 48] {
     let mut bytes = [0; 48];
     for (index, (layout, packing, width, height)) in [
@@ -23,6 +24,7 @@ fn surfaces() -> [u8; 48] {
     bytes
 }
 
+/// 构造四条测试用字体表示元数据，覆盖两种覆盖率与两种 SDF 配置。
 fn representations() -> [FontRepresentation; 4] {
     [
         FontRepresentation::coverage(4, 12, 64).unwrap(),
@@ -32,6 +34,7 @@ fn representations() -> [FontRepresentation; 4] {
     ]
 }
 
+/// 将测试表示元数据编码为四条线格式表示记录。
 fn records() -> [u8; REPRESENTATION_RECORD_LEN * 4] {
     let mut bytes = [0; REPRESENTATION_RECORD_LEN * 4];
     for (index, metadata) in representations().into_iter().enumerate() {
@@ -45,6 +48,9 @@ fn records() -> [u8; REPRESENTATION_RECORD_LEN * 4] {
     bytes
 }
 
+/// 验证原生表示集与线格式表示表具有相同的身份与选择语义。
+///
+/// 覆盖全部测试 ppem、偏好与回退组合，并确认重复的语义表示会被拒绝。
 #[test]
 fn native_and_wire_tables_share_identity_and_selection_semantics() {
     let surfaces = surfaces();
@@ -94,7 +100,7 @@ fn native_and_wire_tables_share_identity_and_selection_semantics() {
     let mut duplicate = records;
     duplicate[REPRESENTATION_RECORD_LEN..REPRESENTATION_RECORD_LEN * 2]
         .copy_from_slice(&records[..REPRESENTATION_RECORD_LEN]);
-    // Different storage references do not make the same semantic representation unique.
+    // 不同的存储引用不能让同一语义表示变得唯一。
     duplicate[REPRESENTATION_RECORD_LEN + 12] = 17;
     duplicate[REPRESENTATION_RECORD_LEN + 16] = 1;
     assert!(matches!(
@@ -108,6 +114,7 @@ fn native_and_wire_tables_share_identity_and_selection_semantics() {
     ));
 }
 
+/// 验证标量应用类别保留完整标识符，且只能通过显式偏好选中。
 #[test]
 fn scalar_application_classes_keep_full_identifiers_and_explicit_selection() {
     let surfaces = surfaces();
@@ -133,6 +140,7 @@ fn scalar_application_classes_keep_full_identifiers_and_explicit_selection() {
     }
 }
 
+/// 验证资源上限检查先于记录解释，且残缺记录表永远无法打开。
 #[test]
 fn limits_precede_record_interpretation_and_partial_tables_never_open() {
     let surfaces = surfaces();
@@ -195,6 +203,9 @@ fn limits_precede_record_interpretation_and_partial_tables_never_open() {
     ));
 }
 
+/// 验证表面序号、几何尺寸与派生开销只有一个权威来源。
+///
+/// 覆盖最大表面序号、表面越界、表面表容量上限、非法布局与单元映射失败。
 #[test]
 fn surface_ordinals_geometry_and_derived_costs_have_one_authority() {
     let bytes =
@@ -262,6 +273,7 @@ fn surface_ordinals_geometry_and_derived_costs_have_one_authority() {
     assert_eq!(table.get(0).unwrap().representation().decoded_bytes(), 0);
 }
 
+/// 验证非对齐数据上的迭代与选择结果不保留源数据生命周期。
 #[test]
 fn unaligned_iteration_and_selected_values_do_not_retain_source_lifetimes() {
     let (selected, record) = {

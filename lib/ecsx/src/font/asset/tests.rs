@@ -8,6 +8,12 @@ use crate::{
 };
 use alloc::vec;
 
+/// 构造一份包含三种表示的字体资产并交给回调检查。
+///
+/// # 参数
+/// - `aligned`: 是否使用 64 字节对齐与步长布局
+/// - `indexed`: 是否启用索引式完整性分区
+/// - `check`: 接收借用字体资产的断言回调
 fn with_face(aligned: bool, indexed: bool, check: impl FnOnce(FontAsset<'_>)) {
     let cmap = [
         CmapEntry::new('A', GlyphId::new(0)),
@@ -68,6 +74,7 @@ fn with_face(aligned: bool, indexed: bool, check: impl FnOnce(FontAsset<'_>)) {
     );
 }
 
+/// 断言规范原生字面可复用表面与读取器几何，且可被视图正确解析。
 #[test]
 fn canonical_native_face_reuses_surfaces_and_reader_geometry() {
     with_face(false, false, |asset| {
@@ -133,6 +140,7 @@ fn canonical_native_face_reuses_surfaces_and_reader_geometry() {
     });
 }
 
+/// 断言对齐的多 `DATA` 区段完整性校验仅排除区段间空隙。
 #[test]
 fn aligned_multi_data_integrity_excludes_only_inter_section_gaps() {
     for indexed in [false, true] {
@@ -172,6 +180,7 @@ fn aligned_multi_data_integrity_excludes_only_inter_section_gaps() {
     }
 }
 
+/// 断言图集映射共享与空字形具有显式所有权语义。
 #[test]
 fn atlas_map_sharing_and_empty_glyphs_have_explicit_ownership() {
     let cmap = [
@@ -276,6 +285,7 @@ fn atlas_map_sharing_and_empty_glyphs_have_explicit_ownership() {
     ));
 }
 
+/// 断言非法资产与容量不足在写入输出缓冲区之前就失败。
 #[test]
 fn invalid_assets_and_capacity_fail_before_output_writes() {
     with_face(false, false, |asset| {

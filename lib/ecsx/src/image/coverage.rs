@@ -1,30 +1,47 @@
 use super::units::GroupLayout;
 use super::{GroupPlanes, SurfaceDescriptor, TileGrid, UnitGroup};
 
-/// Remaining bounded operations for allocation-free surface coverage validation.
+/// 无分配表面覆盖校验剩余的有限操作数。
 ///
-/// One operation is a group/pair visit, selected-unit visit, or spatial query.
-/// Indexed queries have the bounded lookup costs of UnitSelection. No budget
-/// exhaustion is treated as valid coverage; callers can retry with more work.
-/// Constant-space encoded group validation also charges its documented
-/// conservative record/index re-resolution costs through this budget.
+/// 一次操作可以是一次组/对访问、选中单元访问或空间查询。索引查询具有 `UnitSelection`
+/// 的有界查找成本。预算耗尽不会被当作覆盖有效；调用方可以用更多工作量重试。
+/// 常量空间的编码组校验也会通过此预算计入其文档化的保守记录/索引重解析成本。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CoverageBudget {
     remaining: u64,
 }
 
 impl CoverageBudget {
+    /// 创建具有指定操作预算的覆盖预算。
+    ///
+    /// # 参数
+    /// - `operations`: 允许执行的最大操作数
+    ///
+    /// # 返回值
+    /// 剩余操作数为 `operations` 的预算。
     pub const fn new(operations: u64) -> Self {
         Self {
             remaining: operations,
         }
     }
+    /// 返回尚未消耗的操作数。
     pub const fn remaining(self) -> u64 {
         self.remaining
     }
+    /// 扣除一次操作。
+    ///
+    /// # 错误
+    /// 剩余预算不足时返回 `BudgetExceeded`。
     fn spend(&mut self) -> Result<(), CoverageError> {
         self.spend_many(1)
     }
+    /// 扣除指定数量的操作。
+    ///
+    /// # 参数
+    /// - `operations`: 本次要扣除的操作数
+    ///
+    /// # 错误
+    /// 剩余预算不足时返回 `BudgetExceeded`。
     pub(crate) fn spend_many(&mut self, operations: u64) -> Result<(), CoverageError> {
         self.remaining = self
             .remaining
@@ -35,8 +52,8 @@ impl CoverageBudget {
 }
 
 impl SurfaceDescriptor {
-    /// Checks exact plane coverage with O(1) memory and explicit work limits.
-    /// This does not validate checksums, coding support or reference availability.
+    /// 以 O(1) 内存和显式工作量上限检查精确平面覆盖。
+    /// 不校验校验和、编码支持或引用可用性。
     pub fn validate_coverage(
         self,
         groups: &[UnitGroup<'_>],
@@ -45,11 +62,10 @@ impl SurfaceDescriptor {
         self.validate_coverage_by(groups.len(), |index, _| Ok(groups[index].layout()), budget)
     }
 
-    /// Checks that every group targets this surface and no selected units overlap.
+    /// 检查组都针对该表面且选中单元互不重叠。
     ///
-    /// Unlike [`Self::validate_coverage`], holes are permitted. This is the
-    /// coverage rule for a frame that retains unchanged samples from a previous
-    /// canvas.
+    /// 与 [`Self::validate_coverage`] 不同，允许存在空洞。这是保留上一画布中
+    /// 未变化样本的帧所采用的覆盖规则。
     pub fn validate_disjoint_coverage(
         self,
         groups: &[UnitGroup<'_>],
@@ -62,6 +78,17 @@ impl SurfaceDescriptor {
         )
     }
 
+    /// 按需解析组并校验无间隙、无重叠的精确覆盖。
+    ///
+    /// # 参数
+    /// - `count`: 组数量
+    /// - `group_at`: 按序号与预算解析单个组的回调
+    /// - `budget`: 覆盖预算，会在校验过程中被扣除
+    ///
+    /// # 错误
+    /// 组表面不匹配返回 `SurfaceMismatch`；计算结果溢出返回 `AreaOverflow`；
+    /// 面积不等于表面总面积返回 `AreaMismatch`；单元重叠返回 `Overlap`；
+    /// 预算不足返回 `BudgetExceeded`。
     pub(crate) fn validate_coverage_by<'a>(
         self,
         count: usize,
@@ -105,6 +132,16 @@ impl SurfaceDescriptor {
         Ok(())
     }
 
+    /// 按需解析组并校验各选中单元互不重叠，允许空洞。
+    ///
+    /// # 参数
+    /// - `count`: 组数量
+    /// - `group_at`: 按序号与预算解析单个组的回调
+    /// - `budget`: 覆盖预算，会在校验过程中被扣除
+    ///
+    /// # 错误
+    /// 组表面不匹配返回 `SurfaceMismatch`；单元重叠返回 `Overlap`；预算不足返回
+    /// `BudgetExceeded`。
     pub(crate) fn validate_disjoint_coverage_by<'a>(
         self,
         count: usize,
@@ -133,7 +170,7 @@ impl SurfaceDescriptor {
 }
 
 impl UnitGroup<'_> {
-    /// Reports overlap in one plane, including groups using different tile sizes.
+    /// 报告单个平面中的重叠，包括使用不同瓦片尺寸的组。
     pub fn overlaps(
         self,
         other: Self,
@@ -145,7 +182,7 @@ impl UnitGroup<'_> {
 }
 
 impl GroupLayout<'_> {
-    /// Reports overlap in one plane, including groups using different tile sizes.
+    /// 报告单个平面中的重叠，包括使用不同瓦片尺寸的组。
     pub(crate) fn overlaps(
         self,
         other: Self,
@@ -212,6 +249,13 @@ impl GroupLayout<'_> {
         Ok(false)
     }
 
+    /// 返回该组在指定平面上的瓦片网格。
+    ///
+    /// # 参数
+    /// - `plane`: 平面序号
+    ///
+    /// # 返回值
+    /// 该组不覆盖此平面或网格构造失败时返回 `None`。
     fn plane_grid(self, plane: u8) -> Option<TileGrid> {
         if !self.planes.contains(plane) {
             return None;
@@ -231,6 +275,17 @@ impl GroupLayout<'_> {
         .ok()
     }
 
+    /// 计算该组在指定平面上选中单元覆盖的总面积。
+    ///
+    /// # 参数
+    /// - `plane`: 平面序号
+    /// - `budget`: 覆盖预算，遍历选中单元时扣除
+    ///
+    /// # 返回值
+    /// 选中单元覆盖的像素面积；不覆盖该平面时为 `0`。
+    ///
+    /// # 错误
+    /// 预算不足时返回 `BudgetExceeded`。
     fn covered_area(self, plane: u8, budget: &mut CoverageBudget) -> Result<u64, CoverageError> {
         let Some(grid) = self.plane_grid(plane) else {
             return Ok(0);
@@ -274,10 +329,12 @@ mod tests {
         media::{CodingRecord, UnitSelection, UnitSelectionEncoding},
     };
 
+    /// 构造测试使用的固定编码记录。
     fn coding() -> CodingRecord<'static> {
         CodingRecord::new(CodingId::new(19), 1, &[])
     }
 
+    /// 验证总面积相同不能掩盖重叠与空洞。
     #[test]
     fn matching_area_cannot_hide_an_overlap_and_hole() {
         let surface =
@@ -324,6 +381,7 @@ mod tests {
         );
     }
 
+    /// 验证不同网格与联合/分平面组能精确划分覆盖区域。
     #[test]
     fn different_grids_and_joint_planar_groups_partition_exactly() {
         let surface =
@@ -385,6 +443,7 @@ mod tests {
         );
     }
 
+    /// 验证超大稀疏网格只遍历选中单元，而不逐行遍历数十亿行。
     #[test]
     fn huge_sparse_grid_uses_selected_units_instead_of_billions_of_rows() {
         let surface =
@@ -415,6 +474,7 @@ mod tests {
         );
     }
 
+    /// 验证预算耗尽与表面不匹配永远不会通过校验。
     #[test]
     fn budget_exhaustion_and_surface_mismatch_never_pass_validation() {
         let surface =

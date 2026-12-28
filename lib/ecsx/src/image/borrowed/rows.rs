@@ -2,7 +2,7 @@ use core::iter::FusedIterator;
 
 use super::SurfacePlane;
 
-/// Failure while interpreting physical plane storage as logical samples.
+/// 将物理平面存储解释为逻辑采样时发生的失败。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum PlaneAccessError {
@@ -10,19 +10,18 @@ pub enum PlaneAccessError {
 }
 
 impl<'a> SurfacePlane<'a> {
-    /// Borrows one logical row, excluding byte-stride padding.
+    /// 借用一行逻辑行，不包含字节步长填充。
     ///
-    /// The index uses this plane's geometry, including chroma subsampling.
-    /// Unused low bits in the final byte are retained for sub-byte layouts.
-    /// Out-of-range indices return `None`; unknown storage flags are errors.
+    /// 索引使用该平面的几何尺寸（含色度下采样）。对亚字节布局，末字节中未使用的
+    /// 低位会被保留。越界索引返回 `None`；未知存储标志返回错误。
     pub fn row(self, index: u32) -> Result<Option<&'a [u8]>, PlaneAccessError> {
         Ok(self.rows()?.nth(index as usize))
     }
 
-    /// Iterates over logical rows without allocation or address-alignment claims.
+    /// 遍历逻辑行，不做分配，也不声称地址对齐。
     ///
-    /// Allocation-only rows and byte-stride padding are excluded. Zero-width
-    /// planes yield empty slices; zero-height planes yield no rows.
+    /// 不包含仅用于分配的行和字节步长填充。零宽平面产出空切片；零高平面不产生
+    /// 任何行。
     pub fn rows(self) -> Result<PlaneRows<'a>, PlaneAccessError> {
         let flags = self.memory().flags().bits();
         if flags != 0 {
@@ -41,9 +40,9 @@ impl<'a> SurfacePlane<'a> {
     }
 }
 
-/// Exact-size, double-ended iteration over a RAW plane's logical rows.
+/// 对 RAW 平面逻辑行的精确长度双端迭代。
 ///
-/// Indexed skips, counting, and selecting the last row take constant time.
+/// 按索引跳过、计数以及选取最后一行均为常数时间。
 #[derive(Clone, Debug)]
 pub struct PlaneRows<'a> {
     bytes: &'a [u8],
@@ -54,6 +53,13 @@ pub struct PlaneRows<'a> {
 }
 
 impl<'a> PlaneRows<'a> {
+    /// 返回指定逻辑行的字节切片。
+    ///
+    /// # 参数
+    /// - `index`: 行号，必须小于几何高度
+    ///
+    /// # 返回值
+    /// 长度为 `row_len`、已排除步长填充的行切片。
     fn row_at(&self, index: u32) -> &'a [u8] {
         let start = index as usize * self.stride;
         &self.bytes[start..start + self.row_len]
@@ -63,6 +69,7 @@ impl<'a> PlaneRows<'a> {
 impl<'a> Iterator for PlaneRows<'a> {
     type Item = &'a [u8];
 
+    /// 返回下一行并推进前游标。
     fn next(&mut self) -> Option<Self::Item> {
         if self.front == self.back {
             return None;
@@ -72,6 +79,7 @@ impl<'a> Iterator for PlaneRows<'a> {
         Some(self.row_at(index))
     }
 
+    /// 跳过 `n` 行并返回其后的下一行。
     fn nth(&mut self, n: usize) -> Option<Self::Item> {
         if n >= self.len() {
             self.front = self.back;
@@ -81,21 +89,25 @@ impl<'a> Iterator for PlaneRows<'a> {
         self.next()
     }
 
+    /// 报告精确的剩余行数。
     fn size_hint(&self) -> (usize, Option<usize>) {
         let len = self.len();
         (len, Some(len))
     }
 
+    /// 返回剩余行数，不消耗迭代器。
     fn count(self) -> usize {
         self.len()
     }
 
+    /// 消费迭代器并返回最后一行。
     fn last(mut self) -> Option<Self::Item> {
         self.next_back()
     }
 }
 
 impl DoubleEndedIterator for PlaneRows<'_> {
+    /// 从尾部返回上一行并收缩后游标。
     fn next_back(&mut self) -> Option<Self::Item> {
         if self.front == self.back {
             return None;
@@ -104,6 +116,7 @@ impl DoubleEndedIterator for PlaneRows<'_> {
         Some(self.row_at(self.back))
     }
 
+    /// 从尾部跳过 `n` 行并返回其前一行。
     fn nth_back(&mut self, n: usize) -> Option<Self::Item> {
         if n >= self.len() {
             self.front = self.back;
@@ -115,6 +128,7 @@ impl DoubleEndedIterator for PlaneRows<'_> {
 }
 
 impl ExactSizeIterator for PlaneRows<'_> {
+    /// 返回尚未访问的行数。
     fn len(&self) -> usize {
         (self.back - self.front) as usize
     }
@@ -132,6 +146,7 @@ mod tests {
     };
     use alloc::vec::Vec;
 
+    /// 验证每种采样布局借用的逻辑行均不含存储填充。
     #[test]
     fn every_sample_layout_borrows_logical_rows_without_storage_padding() {
         let formats = [
@@ -230,6 +245,7 @@ mod tests {
         }
     }
 
+    /// 验证空几何与极端几何下迭代仍保持有界。
     #[test]
     fn empty_and_extreme_geometry_keeps_iteration_bounded() {
         for (width, height) in [(0, 0), (0, u32::MAX), (u32::MAX, 0)] {
@@ -268,6 +284,7 @@ mod tests {
         }
     }
 
+    /// 验证未知存储标志不会被当作线性行解释。
     #[test]
     fn unknown_storage_flags_cannot_be_interpreted_as_linear_rows() {
         let surface =

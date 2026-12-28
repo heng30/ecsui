@@ -8,11 +8,9 @@ use crate::palette::ColorTableView;
 #[cfg(test)]
 mod tests;
 
-/// Borrowed IMAGE storage with explicit sample-access semantics.
+/// 具有显式样本访问语义的借用 IMAGE 存储。
 ///
-/// RAW contains verified decoded samples. Encoded contains metadata and requires
-/// separate group, integrity and codec checks before decoding. Common metadata
-/// does not imply direct sample access or an implicit allocation.
+/// RAW 包含已校验的解码样本。Encoded 包含元数据，解码前需要另行进行分组、完整性和编解码器校验。公共元数据不代表可以直接访问样本或存在隐式分配。
 ///
 /// ```
 /// use ecsx::image::{ColorDescription, ImageRef, RawImageAsset, SampleLayout, SurfaceDescriptor};
@@ -31,17 +29,17 @@ pub enum ImageRef<'a> {
 }
 
 impl<'a> ImageRef<'a> {
-    /// Opens an IMAGE payload without assuming its containing file position.
+    /// 打开一个 IMAGE 负载，不假定其在包含文件中的位置。
     pub fn open(payload: &'a [u8]) -> Result<Self, ImageReadError> {
         Self::from_payload(payload, None)
     }
 
-    /// Checks RAW file alignment immediately; encoded group preparation uses
-    /// the retained file offset for its corresponding alignment checks.
+    /// 立即检查 RAW 文件对齐；编码分组准备会使用保留的文件偏移执行对应的对齐检查。
     pub fn open_at(payload: &'a [u8], file_offset: u32) -> Result<Self, ImageReadError> {
         Self::from_payload(payload, Some(file_offset))
     }
 
+    /// 返回该图像的表面描述符，不论其采用 RAW 还是编码存储。
     pub const fn surface(self) -> SurfaceDescriptor {
         match self {
             Self::Raw(image) => image.surface(),
@@ -49,6 +47,7 @@ impl<'a> ImageRef<'a> {
         }
     }
 
+    /// 返回该图像借用的颜色表视图（若存在）。
     pub const fn color_table(self) -> Option<ColorTableView<'a>> {
         match self {
             Self::Raw(image) => image.color_table(),
@@ -56,7 +55,7 @@ impl<'a> ImageRef<'a> {
         }
     }
 
-    /// Directly borrowed samples, without decoding or converting encoded storage.
+    /// 直接借用样本，不进行解码或转换编码存储。
     pub const fn raw(self) -> Option<SurfaceView<'a>> {
         match self {
             Self::Raw(image) => Some(image),
@@ -64,6 +63,7 @@ impl<'a> ImageRef<'a> {
         }
     }
 
+    /// 返回编码图像视图；若该图像为 RAW 存储则返回 `None`。
     pub const fn encoded(self) -> Option<EncodedImageView<'a>> {
         match self {
             Self::Raw(_) => None,
@@ -71,6 +71,7 @@ impl<'a> ImageRef<'a> {
         }
     }
 
+    /// 根据是否存在 CODINGS 区段，将负载分派给编码或 RAW 解析器。
     fn from_payload(payload: &'a [u8], file_offset: Option<u32>) -> Result<Self, ImageReadError> {
         let media = MediaPayload::open(payload).map_err(ImageReadError::Media)?;
         if media.section(MediaSectionKind::CODINGS).is_some() {
@@ -86,18 +87,20 @@ impl<'a> ImageRef<'a> {
 }
 
 impl<'a> From<SurfaceView<'a>> for ImageRef<'a> {
+    /// 将借用表面视图包装为 RAW 图像引用。
     fn from(image: SurfaceView<'a>) -> Self {
         Self::Raw(image)
     }
 }
 
 impl<'a> From<EncodedImageView<'a>> for ImageRef<'a> {
+    /// 将编码图像视图包装为编码图像引用。
     fn from(image: EncodedImageView<'a>) -> Self {
         Self::Encoded(image)
     }
 }
 
-/// Failure in the common envelope or selected IMAGE storage contract.
+/// 公共封装或所选 IMAGE 存储契约中的失败。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum ImageReadError {

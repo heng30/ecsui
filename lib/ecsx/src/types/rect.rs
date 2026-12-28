@@ -9,6 +9,7 @@ pub struct Rect {
 }
 
 impl Rect {
+    /// 原点处宽高均为零的退化矩形常量。
     pub const ZERO: Self = Self {
         x: Fixed::ZERO,
         y: Fixed::ZERO,
@@ -16,6 +17,7 @@ impl Rect {
         h: Fixed::ZERO,
     };
 
+    /// 用给定的位置 `(x, y)` 与尺寸 `(w, h)` 构造矩形。
     pub const fn new(x: Fixed, y: Fixed, w: Fixed, h: Fixed) -> Self {
         Self { x, y, w, h }
     }

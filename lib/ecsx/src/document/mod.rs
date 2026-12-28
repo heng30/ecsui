@@ -54,6 +54,7 @@ use crate::{
     PrimaryHints, ReadOptions, Reader,
 };
 
+/// 测试用例预期的默认最大分块数，与 `OpenOptions::DEFAULT_MAX_CHUNKS` 保持一致。
 #[cfg(test)]
 const DEFAULT_MAX_CHUNKS: u16 = OpenOptions::DEFAULT_MAX_CHUNKS;
 
@@ -65,6 +66,7 @@ enum PlaneStorage<'a> {
 }
 
 impl<'a> PlaneStorage<'a> {
+    /// 将拥有或借用的平面数据转换为对应的存储形式。
     fn from_cow(plane: Cow<'a, [u8]>) -> Self {
         match plane {
             Cow::Borrowed(bytes) => Self::Borrowed(bytes),
@@ -72,6 +74,9 @@ impl<'a> PlaneStorage<'a> {
         }
     }
 
+    /// 从源中解析出该平面存储对应的字节切片。
+    ///
+    /// `SourceRange` 变体在源范围无效时返回 `None`，借用于拥有变体总能解析。
     fn resolve<'document>(
         &'document self,
         origin: &'document Origin<'_>,
@@ -98,6 +103,7 @@ enum FlatStorage<'a> {
 }
 
 impl FlatStorage<'_> {
+    /// 解析 FLAT 存储中的主平面与可选额外平面，任一部分无法解析时返回 `None`。
     fn resolve_planes<'document>(
         &'document self,
         origin: &'document Origin<'_>,
@@ -135,6 +141,7 @@ struct FlatRecord<'a> {
 }
 
 impl FlatRecord<'_> {
+    /// 用图像元数据与主/额外平面存储构造 FLAT 记录。
     fn from_planes<'a>(
         image: ImageMeta,
         main: PlaneStorage<'a>,
@@ -146,6 +153,9 @@ impl FlatRecord<'_> {
         }
     }
 
+    /// 用负载存储与主/额外平面在负载中的源范围构造 FLAT 记录。
+    ///
+    /// 调用前必须确保 `backing` 不是已提升的 FLAT 占位存储。
     fn from_payload<'a>(
         image: ImageMeta,
         backing: PayloadStorage<'a>,
@@ -163,6 +173,7 @@ impl FlatRecord<'_> {
         }
     }
 
+    /// 委托底层存储解析出该记录的主平面与可选额外平面。
     fn resolve_planes<'document>(
         &'document self,
         origin: &'document Origin<'_>,
@@ -170,6 +181,7 @@ impl FlatRecord<'_> {
         self.storage.resolve_planes(origin)
     }
 
+    /// 若记录使用平面存储则返回主/额外平面存储引用，否则返回 `None`。
     #[cfg(test)]
     fn plane_storage(&self) -> Option<(&PlaneStorage<'_>, Option<&PlaneStorage<'_>>)> {
         match &self.storage {
@@ -178,6 +190,7 @@ impl FlatRecord<'_> {
         }
     }
 
+    /// 返回主平面存储；记录不是平面存储形就会 panic。
     #[cfg(test)]
     fn main_storage(&self) -> &PlaneStorage<'_> {
         self.plane_storage()
@@ -185,6 +198,7 @@ impl FlatRecord<'_> {
             .0
     }
 
+    /// 返回可选的额外平面存储；记录不是平面存储形就会 panic。
     #[cfg(test)]
     fn extra_storage(&self) -> Option<&PlaneStorage<'_>> {
         self.plane_storage()
@@ -233,6 +247,7 @@ enum TrailingState {
 }
 
 impl DocumentState<'_> {
+    /// 返回该文档状态对应的容器布局（FLAT 或 CHUNK）。
     const fn layout(&self) -> Layout {
         match self {
             Self::Flat(_) => Layout::Flat,
@@ -258,6 +273,9 @@ enum PayloadStorage<'a> {
 }
 
 impl PayloadStorage<'_> {
+    /// 解析出连续负载字节；`PromotedFlat` 占位存储返回 `None`。
+    ///
+    /// `SourceRange` 变体在源范围无效时也返回 `None`。
     fn resolve_contiguous<'document>(
         &'document self,
         origin: &'document Origin<'_>,
@@ -271,21 +289,30 @@ impl PayloadStorage<'_> {
     }
 }
 
-/// Capabilities established for rewriting one raw payload.
+/// 重写单个原始负载时已确立的能力集合。
 ///
-/// Opaque opened source nodes default to preserve-only. Typed preflight and
-/// explicit policy grant only the individual properties they establish.
+/// 打开的不透明源节点默认为仅可保留。类型化预检与显式策略只会授予它们实际确认的属性。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(transparent)]
 struct RewriteCapability(u8);
 
 impl RewriteCapability {
+    /// 测试用的仅保留能力，不授予任何重写属性。
     #[cfg(test)]
     const PRESERVE_ONLY: Self = Self(0);
+    /// 表示分块可重定位的位掩码。
     const RELOCATABLE: u8 = 1 << 0;
+    /// 表示关键分块语义已理解的位掩码。
     const CRITICAL_UNDERSTOOD: u8 = 1 << 1;
+    /// 表示重写时需保留保留位字段的位掩码。
     const PRESERVE_RESERVED_BITS: u8 = 1 << 2;
 
+    /// 按三个布尔开关组装能力集合。
+    ///
+    /// # 参数
+    /// - `relocatable`: 是否可重定位
+    /// - `critical_understood`: 关键语义是否已被理解
+    /// - `preserve_reserved_bits`: 是否需保留保留位
     const fn new(
         relocatable: bool,
         critical_understood: bool,
@@ -304,23 +331,25 @@ impl RewriteCapability {
         Self(bits)
     }
 
+    /// 返回该能力集合是否允许重定位。
     const fn is_relocatable(self) -> bool {
         self.0 & Self::RELOCATABLE != 0
     }
 
+    /// 返回该能力集合是否已理解关键语义。
     const fn critical_understood(self) -> bool {
         self.0 & Self::CRITICAL_UNDERSTOOD != 0
     }
 
+    /// 返回该能力集合是否要求保留保留位。
     const fn preserves_reserved_bits(self) -> bool {
         self.0 & Self::PRESERVE_RESERVED_BITS != 0
     }
 }
 
-/// Source-backed editable MIRX document.
+/// 由源数据供给的可编辑 MIRX 文档。
 ///
-/// Opening from a slice borrows the exact input. Opening from a `Vec` moves the
-/// allocation into the document. Neither path copies source bytes.
+/// 从切片打开会借用原始输入，从 `Vec` 打开会把分配移交给文档。两条路径都不拷贝源字节。
 pub struct Document<'a> {
     origin: Origin<'a>,
     logical_len: usize,
@@ -332,30 +361,54 @@ pub struct Document<'a> {
 }
 
 impl<'a> Document<'a> {
-    /// Opens a document while borrowing its exact source bytes.
+    /// 在借用精确源字节的前提下打开文档。
+    ///
+    /// # 参数
+    /// - `source`: 待解析的 MIRX 字节切片
+    ///
+    /// # 错误
+    /// 魔数、版本、校验和、结构或负载校验失败时返回 `DocumentError`。
     pub fn open(source: &'a [u8]) -> Result<Self, DocumentError> {
         Self::open_with(source, &OpenOptions::new())
     }
 
-    /// Opens a borrowed document with explicit resource and rewrite policies.
+    /// 以显式的资源与重写策略打开一个借用源文档。
     ///
-    /// Payload limits are copied into the document for later typed access and
-    /// edits. Trailing bytes and raw capabilities follow the corresponding
-    /// open options.
+    /// 负载上限会被复制到文档中，供后续类型化访问与编辑使用。尾部字节与原始能力
+    /// 遵循对应的打开选项。
+    ///
+    /// # 参数
+    /// - `source`: 待解析的 MIRX 字节切片
+    /// - `options`: 打开选项，控制资源上限、尾部字节策略与原始分块策略
+    ///
+    /// # 错误
+    /// 结构、版本、校验和、负载或限额校验失败时返回 `DocumentError`。
     pub fn open_with(source: &'a [u8], options: &OpenOptions<'_>) -> Result<Self, DocumentError> {
         Self::from_origin(Origin::Borrowed(source), options)
     }
 
-    /// Opens a document by moving its exact source allocation without copying.
+    /// 通过移动精确的源分配（不拷贝）打开文档。
+    ///
+    /// # 参数
+    /// - `source`: 待解析的 MIRX 字节向量
+    ///
+    /// # 错误
+    /// 魔数、版本、校验和、结构或负载校验失败时返回 `DocumentError`。
     pub fn from_vec(source: Vec<u8>) -> Result<Self, DocumentError> {
         Self::from_vec_with(source, &OpenOptions::new())
     }
 
-    /// Opens an owned document with explicit resource and rewrite policies.
+    /// 以显式的资源与重写策略打开一个拥有源文档。
     ///
-    /// Payload limits are copied into the document for later typed access and
-    /// edits. Trailing bytes and raw capabilities follow the corresponding
-    /// open options.
+    /// 负载上限会被复制到文档中，供后续类型化访问与编辑使用。尾部字节与原始能力
+    /// 遵循对应的打开选项。
+    ///
+    /// # 参数
+    /// - `source`: 待解析的 MIRX 字节向量，其分配会被移入文档
+    /// - `options`: 打开选项，控制资源上限、尾部字节策略与原始分块策略
+    ///
+    /// # 错误
+    /// 结构、版本、校验和、负载或限额校验失败时返回 `DocumentError`。
     pub fn from_vec_with(
         source: Vec<u8>,
         options: &OpenOptions<'_>,
@@ -363,15 +416,27 @@ impl<'a> Document<'a> {
         Self::from_origin(Origin::Owned(source), options)
     }
 
-    /// Creates a MIRX 1.0 FLAT document from validated image metadata and planes.
+    /// 根据已校验的图像元数据与平面数据创建 MIRX 1.0 FLAT 文档。
     ///
-    /// Borrowed planes remain borrowed and owned planes move into the document
-    /// without changing their allocations.
+    /// 借用的平面保持借用，拥有所有权的平面移入文档且不改变其分配。
+    ///
+    /// # 参数
+    /// - `image`: 已拆分为元数据与平面的图像资源
+    ///
+    /// # 错误
+    /// 平面尺寸或布局校验失败时返回 `EditError::InvalidPayload`。
     pub fn new_flat(image: ImageAsset<'a>) -> Result<Self, EditError> {
         Self::new_flat_with_limits(image, PayloadLimits::EMBEDDED)
     }
 
-    /// Creates a MIRX 1.0 FLAT document with an explicit typed-operation budget.
+    /// 以显式类型化操作预算创建 MIRX 1.0 FLAT 文档。
+    ///
+    /// # 参数
+    /// - `image`: 已拆分为元数据与平面的图像资源
+    /// - `payload_limits`: 后续类型化操作需遵循的负载上限
+    ///
+    /// # 错误
+    /// 平面尺寸或布局校验失败时返回 `EditError::InvalidPayload`。
     pub fn new_flat_with_limits(
         image: ImageAsset<'a>,
         payload_limits: PayloadLimits,
@@ -388,12 +453,15 @@ impl<'a> Document<'a> {
         })
     }
 
-    /// Creates an empty MIRX 1.0 CHUNK document.
+    /// 创建空的 MIRX 1.0 CHUNK 文档。
     pub const fn new() -> Self {
         Self::new_with_limits(PayloadLimits::EMBEDDED)
     }
 
-    /// Creates an empty MIRX 1.0 CHUNK document with an explicit typed-operation budget.
+    /// 以显式类型化操作预算创建空的 MIRX 1.0 CHUNK 文档。
+    ///
+    /// # 参数
+    /// - `payload_limits`: 后续类型化操作需遵循的负载上限
     pub const fn new_with_limits(payload_limits: PayloadLimits) -> Self {
         Self {
             origin: Origin::New,
@@ -411,16 +479,31 @@ impl<'a> Document<'a> {
         }
     }
 
-    /// Converts a current FLAT document to an editable CHUNK document.
+    /// 将当前的 FLAT 文档转换为可编辑的 CHUNK 文档。
     ///
-    /// The image planes remain in their existing source-backed, borrowed, or
-    /// owned storage. A successful conversion returns the stable identity of
-    /// the promoted IMAGE node. A document that already uses CHUNK layout is
-    /// left unchanged and returns `None`.
+    /// 图像平面保持其原有的源支持、借用或拥有型存储。转换成功时返回被提升的 IMAGE
+    /// 节点的稳定标识。已经是 CHUNK 布局的文档保持不变并返回 `None`。
+    ///
+    /// # 返回值
+    /// `Ok(Some(id))` 表示已提升并返回新 IMAGE 节点的标识；`Ok(None)` 表示文档本来就是
+    /// CHUNK 布局，未做任何修改。
+    ///
+    /// # 错误
+    /// 文档只读、分块 ID 规划失败或分块向量扩容失败时返回 `EditError`。
     pub fn promote_to_chunk(&mut self) -> Result<Option<ChunkId>, EditError> {
         self.promote_to_chunk_with(reserve_promoted_nodes)
     }
 
+    /// 使用自定义容量预留回调将 FLAT 文档提升为 CHUNK 文档。
+    ///
+    /// # 参数
+    /// - `reserve`: 向分块向量预留至少一个空位的回调，失败时返回 `EditError`
+    ///
+    /// # 返回值
+    /// 已提升时返回新 IMAGE 节点的标识，原本就是 CHUNK 时返回 `None`。
+    ///
+    /// # 错误
+    /// 文档只读、ID 规划失败或预留失败时返回 `EditError`。
     fn promote_to_chunk_with<R>(&mut self, reserve: R) -> Result<Option<ChunkId>, EditError>
     where
         R: FnOnce(&mut Vec<ChunkNode<'a>>, usize) -> Result<(), EditError>,
@@ -455,6 +538,7 @@ impl<'a> Document<'a> {
         Ok(Some(id))
     }
 
+    /// 测试入口：转发到 `promote_to_chunk_with`，便于注入自定义预留行为。
     #[cfg(test)]
     fn promote_to_chunk_with_reserve<R>(&mut self, reserve: R) -> Result<Option<ChunkId>, EditError>
     where
@@ -463,23 +547,31 @@ impl<'a> Document<'a> {
         self.promote_to_chunk_with(reserve)
     }
 
+    /// 返回文档当前的容器布局（FLAT 或 CHUNK）。
     pub const fn layout(&self) -> Layout {
         self.state.layout()
     }
 
+    /// 返回文档自打开或上次编码后是否发生过修改。
     pub const fn is_dirty(&self) -> bool {
         self.dirty
     }
 
-    /// Returns the per-payload resource profile used by typed operations.
+    /// 返回类型化操作所使用的逐负载资源配置。
     pub const fn payload_limits(&self) -> PayloadLimits {
         self.payload_limits
     }
 
-    /// Replaces the sole image of a current FLAT document without changing layout.
+    /// 替换当前 FLAT 文档中唯一的图像，不改变布局。
     ///
-    /// An image with identical metadata and plane bytes is a no-op that retains
-    /// the original source and plane storage.
+    /// 元数据与平面字节完全一致的图像视为无操作，并保留原有的源与平面存储。
+    ///
+    /// # 参数
+    /// - `image`: 新的图像资源
+    ///
+    /// # 错误
+    /// 文档只读返回只读错误；不是 FLAT 布局返回 `EditError::FlatLayoutRequired`；
+    /// 新图像校验失败返回 `EditError::InvalidPayload`。
     pub fn replace_flat_image(&mut self, image: ImageAsset<'a>) -> Result<(), EditError> {
         self.ensure_mutable()?;
         if !matches!(&self.state, DocumentState::Flat(_)) {
@@ -502,10 +594,12 @@ impl<'a> Document<'a> {
         Ok(())
     }
 
-    /// Explicitly discards preserved bytes after the logical MIRX boundary.
+    /// 显式丢弃逻辑 MIRX 边界之后被保留的字节。
     ///
-    /// The source allocation is retained. This removes the trailing-byte edit
-    /// blocker and marks the document for a later rewrite.
+    /// 源分配仍然保留。此操作解除尾部字节对编辑的阻断，并把文档标记为待重写。
+    ///
+    /// # 返回值
+    /// 无论原来是否有保留的尾部字节都返回 `Ok(())`。
     pub fn discard_trailing_bytes(&mut self) -> Result<(), EditError> {
         if matches!(self.trailing, TrailingState::Preserved) {
             self.trailing = TrailingState::Discarded;
@@ -514,7 +608,9 @@ impl<'a> Document<'a> {
         Ok(())
     }
 
-    /// Returns the validated image planes of a FLAT document.
+    /// 返回 FLAT 文档中已校验的图像平面。
+    ///
+    /// 文档不是 FLAT 布局或源范围无法解析时返回 `None`。
     pub fn flat_image(&self) -> Option<ImageView<'_>> {
         let DocumentState::Flat(record) = &self.state else {
             return None;
@@ -523,6 +619,10 @@ impl<'a> Document<'a> {
         Some(ImageView::from_validated_planes(record.image, main, extra))
     }
 
+    /// 由源与打开选项构造文档，并校验逻辑源范围落在源数据之内。
+    ///
+    /// # 错误
+    /// 源长度溢出、结构校验失败或逻辑范围越界时返回 `DocumentError`。
     fn from_origin(origin: Origin<'a>, options: &OpenOptions<'_>) -> Result<Self, DocumentError> {
         let opened = {
             let source = origin
@@ -553,6 +653,7 @@ impl<'a> Document<'a> {
         Ok(document)
     }
 
+    /// 确认文档当前允许编辑：若仍保留着尾部字节则返回只读错误。
     pub(super) const fn ensure_mutable(&self) -> Result<(), EditError> {
         if matches!(self.trailing, TrailingState::Preserved) {
             return Err(EditError::PreservedTrailingBytesReadOnly);
@@ -560,6 +661,9 @@ impl<'a> Document<'a> {
         Ok(())
     }
 
+    /// 检查逻辑长度对应的字节范围是否存在于源中。
+    ///
+    /// 无源时仅在逻辑长度为 0 时返回 `true`。
     fn origin_contains_logical_source(&self) -> bool {
         let Some(source) = self.origin.source() else {
             return self.logical_len == 0;
@@ -572,11 +676,15 @@ impl<'a> Document<'a> {
 }
 
 impl Default for Document<'_> {
+    /// 返回与 `Document::new` 等价的空 CHUNK 文档。
     fn default() -> Self {
         Self::new()
     }
 }
 
+/// 为提升自 FLAT 的图像构造对应的 IMAGE 分块节点。
+///
+/// 节点使用 `PromotedFlat` 负载占位并声明已可重定位且关键语义已知。
 fn promoted_flat_node<'a>(id: ChunkId) -> ChunkNode<'a> {
     ChunkNode {
         id,
@@ -587,6 +695,9 @@ fn promoted_flat_node<'a>(id: ChunkId) -> ChunkNode<'a> {
     }
 }
 
+/// 由提升后的 FLAT 记录与节点列表组装 CHUNK 文档状态。
+///
+/// 新集合把 `primary` 设为主节点、提示状态设为派生，并保留原始 FLAT 记录作为提升记录。
 fn promoted_chunk_set<'a>(
     record: FlatRecord<'a>,
     chunks: Vec<ChunkNode<'a>>,
@@ -607,6 +718,11 @@ fn promoted_chunk_set<'a>(
     }
 }
 
+/// 为分块向量精确预留指定数量的空位，失败时映射为 `EditError::AllocationFailed`。
+///
+/// # 参数
+/// - `chunks`: 待预留的分块向量
+/// - `additional`: 要预留的空位数量
 fn reserve_promoted_nodes(
     chunks: &mut Vec<ChunkNode<'_>>,
     additional: usize,
@@ -616,6 +732,12 @@ fn reserve_promoted_nodes(
         .map_err(|_| EditError::AllocationFailed)
 }
 
+/// 校验图像平面并拆分为 FLAT 记录。
+///
+/// 额外平面长度为 0 时不保留额外存储。
+///
+/// # 错误
+/// 平面尺寸校验失败返回 `EditError::InvalidPayload`。
 fn prepare_flat_record<'a>(image: ImageAsset<'a>) -> Result<FlatRecord<'a>, EditError> {
     let sizes = validate_image_planes(image.meta(), image.main(), image.extra())
         .map_err(EditError::InvalidPayload)?;
@@ -634,6 +756,9 @@ fn prepare_flat_record<'a>(image: ImageAsset<'a>) -> Result<FlatRecord<'a>, Edit
     ))
 }
 
+/// 比较两个 FLAT 记录的元数据与解析后的主/额外平面字节是否完全相等。
+///
+/// 任一方无法解析平面时视为不相等。
 fn flat_records_equal(
     origin: &Origin<'_>,
     current: &FlatRecord<'_>,
@@ -658,6 +783,9 @@ fn flat_records_equal(
     }
 }
 
+/// 按打开选项检查源字节并生成待打开的文档状态。
+///
+/// 根据读到的布局分别处理 FLAT 或 CHUNK；同时记录尾部字节是否被保留。
 fn inspect_source<'document>(
     source: &[u8],
     options: &OpenOptions<'_>,
@@ -693,6 +821,21 @@ fn inspect_source<'document>(
     })
 }
 
+/// 逐一检查 CHUNK 文档中的分块，构建节点集合、下一个可用 ID 与脏标记。
+///
+/// 对每个分块执行类型化预检与策略评估；关键分块若语义未被理解则要求显式通过。
+///
+/// # 参数
+/// - `reader`: 已通过结构检查的文档读取器
+/// - `options`: 打开选项，提供负载上限与源策略
+/// - `allow_reserved_normalize`: 是否允许按策略归一化保留位
+/// - `preserve_current_opaque_hints`: 是否保留当前不透明主节点提示
+///
+/// # 返回值
+/// 返回分块集合、下一个可用 ID 以及是否因归一化需要重写。
+///
+/// # 错误
+/// 预检失败、ID 溢出、偏移越界或分块预留失败时返回 `DocumentError`。
 fn inspect_chunks<'document>(
     reader: &Reader<'_>,
     options: &OpenOptions<'_>,
@@ -766,6 +909,7 @@ fn inspect_chunks<'document>(
     ))
 }
 
+/// 在打开选项的源策略中查找匹配指定分块类型的策略，取最后一个匹配项。
 fn extension_policy(options: &OpenOptions<'_>, chunk_type: ChunkType) -> Option<RawChunkPolicy> {
     options
         .source_policies()
@@ -775,6 +919,7 @@ fn extension_policy(options: &OpenOptions<'_>, chunk_type: ChunkType) -> Option<
         .map(|entry| entry.policy)
 }
 
+/// 为分块向量精确预留指定空位，失败时映射为 `DocumentError::AllocationFailed`。
 fn reserve_chunk_nodes(
     chunks: &mut Vec<ChunkNode<'_>>,
     additional: usize,
@@ -784,6 +929,7 @@ fn reserve_chunk_nodes(
         .map_err(|_| DocumentError::AllocationFailed)
 }
 
+/// 取用当前 ID 并将计数器加一，计数器溢出时不做回绕而返回 `None`。
 fn take_next_chunk_id(next_id: &mut u32) -> Option<ChunkId> {
     let following = next_id.checked_add(1)?;
     let id = ChunkId::new(*next_id);
@@ -791,6 +937,12 @@ fn take_next_chunk_id(next_id: &mut u32) -> Option<ChunkId> {
     Some(id)
 }
 
+/// 从已校验的 FLAT 图像视图推导主/额外平面的源范围并构建 FLAT 记录。
+///
+/// 平面范围必须恰好覆盖物流长度，否则视为尺寸溢出。
+///
+/// # 错误
+/// 任一段范围越界或末尾与 `logical_len` 不一致时返回 `DocumentError`。
 fn inspect_flat_image<'document>(
     image: ImageView<'_>,
     logical_len: usize,
@@ -840,6 +992,7 @@ mod tests {
         header::{VERSION_MINOR, chunk_type},
     };
 
+    /// 生成一张 2x1 A8 图像的最小 FLAT 文件字节。
     fn flat_source() -> Vec<u8> {
         encode_flat(&FlatImageInput {
             width: 2,
@@ -851,6 +1004,13 @@ mod tests {
         })
     }
 
+    /// 按给定格式与尺寸生成 FLAT 文件字节，主平面填 `0x5a`，额外平面填 `0xa5`。
+    ///
+    /// # 参数
+    /// - `format`: 颜色格式
+    /// - `width`: 图像宽度（像素）
+    /// - `height`: 图像高度（像素）
+    /// - `stride`: 行步长（字节）
     fn sized_flat_source(format: ColorFormat, width: u32, height: u32, stride: u32) -> Vec<u8> {
         let main_len = usize::try_from(stride.checked_mul(height).unwrap()).unwrap();
         let extra_len = usize::try_from(format.extra_size(width, height, stride).unwrap()).unwrap();
@@ -866,6 +1026,7 @@ mod tests {
         })
     }
 
+    /// 断言文档打开失败并取出其错误；成功打开时直接 panic。
     fn take_error(result: Result<Document<'_>, DocumentError>) -> DocumentError {
         match result {
             Ok(_) => panic!("expected document open failure"),
@@ -873,6 +1034,7 @@ mod tests {
         }
     }
 
+    /// 取出 CHUNK 文档的内部集合；非 CHUNK 布局时 panic。
     fn chunk_set<'document, 'source>(
         document: &'document Document<'source>,
     ) -> &'document ChunkSet<'source> {
@@ -882,6 +1044,7 @@ mod tests {
         }
     }
 
+    /// 取出源支持节点的负载范围；非源支持负载时 panic。
     fn source_range(node: &ChunkNode<'_>) -> SourceRange {
         match &node.payload {
             PayloadStorage::SourceRange(range) => *range,
@@ -889,12 +1052,18 @@ mod tests {
         }
     }
 
+    /// 写入 CHUNK 文件头的主节点类型字段并刷新校验和。
+    ///
+    /// # 参数
+    /// - `source`: 可变的 CHUNK 文件字节
+    /// - `chunk_type`: 要写入的主节点类型原始值
     fn set_primary(source: &mut [u8], chunk_type: u16) {
         source[20..22].copy_from_slice(&chunk_type.to_le_bytes());
         let checksum = crc32(&source[..40]);
         source[40..44].copy_from_slice(&checksum.to_le_bytes());
     }
 
+    /// 根据分块表第 `index` 项的偏移与长度构造负载范围。
     fn table_payload_range(source: &[u8], index: usize) -> SourceRange {
         let entry = CHUNK_FILE_HEADER_LEN + index * CHUNK_TABLE_ENTRY_LEN;
         let start = table_payload_offset(source, index);
@@ -902,11 +1071,13 @@ mod tests {
         SourceRange::checked(start, len, source.len()).unwrap()
     }
 
+    /// 读取分块表第 `index` 项的负载偏移。
     fn table_payload_offset(source: &[u8], index: usize) -> usize {
         let entry = CHUNK_FILE_HEADER_LEN + index * CHUNK_TABLE_ENTRY_LEN;
         u32::from_le_bytes(source[entry + 4..entry + 8].try_into().unwrap()) as usize
     }
 
+    /// 验证带行填充的 RGB565 图像无论来自借用还是拥有源都零拷贝借用主平面。
     #[test]
     fn flat_image_borrows_padded_rgb565_from_borrowed_and_owned_sources() {
         let borrowed_source = sized_flat_source(ColorFormat::RGB565, 3, 2, 8);
@@ -939,8 +1110,10 @@ mod tests {
         assert!(!owned.is_dirty());
     }
 
+    /// 验证拥有型文档在移动后，其源范围仍指向同一内存地址。
     #[test]
     fn owned_source_ranges_survive_document_moves() {
+        /// 按值接收并返回文档，用于触发移动而非拷贝。
         fn move_document(document: Document<'_>) -> Document<'_> {
             document
         }
@@ -959,6 +1132,7 @@ mod tests {
         assert_eq!(image.extra().unwrap().as_ptr(), extra_pointer);
     }
 
+    /// 验证索引色 FLAT 图像能正确解析主平面与调色板的源范围。
     #[test]
     fn indexed_flat_image_resolves_main_and_palette_source_ranges() {
         let source = sized_flat_source(ColorFormat::I4, 3, 2, 2);
@@ -974,6 +1148,7 @@ mod tests {
         assert_eq!(image.extra().unwrap().as_ptr(), palette_pointer);
     }
 
+    /// 验证空平面在合法边界处可解析，包括零尺寸与只有调色板的情形。
     #[test]
     fn empty_flat_planes_resolve_at_valid_boundaries() {
         let empty_source = sized_flat_source(ColorFormat::A8, 0, 0, 0);
@@ -1001,6 +1176,7 @@ mod tests {
         );
     }
 
+    /// 验证借用与拥有两条打开路径对同一畸形输入返回相同的读取错误。
     #[test]
     fn borrowed_and_owned_fail_with_the_same_reader_error() {
         let malformed = vec![0; 8];
@@ -1011,6 +1187,7 @@ mod tests {
         assert_eq!(owned, borrowed);
     }
 
+    /// 验证不支持的次版本号与非法保留字节会被拒绝。
     #[test]
     fn rejects_noncurrent_container_semantics() {
         let mut higher_minor = flat_source();
@@ -1032,6 +1209,7 @@ mod tests {
         );
     }
 
+    /// 验证 `Document::new` 在没有源的情况下产生可编辑且带脏标记的空 CHUNK 文档。
     #[test]
     fn new_has_current_editable_dirty_state_without_a_source() {
         let document = Document::new();
@@ -1054,6 +1232,7 @@ mod tests {
         assert_eq!(document.flat_image(), None);
     }
 
+    /// 验证 `Document::default` 等价于使用 `EMBEDDED` 限额的空 CHUNK 文档。
     #[test]
     fn default_is_an_empty_chunk_document_with_embedded_limits() {
         let document = Document::default();
@@ -1064,6 +1243,7 @@ mod tests {
         assert_eq!(document.payload_limits(), PayloadLimits::EMBEDDED);
     }
 
+    /// 验证默认配置接受 256 个分块，而 257 个会以 `TooManyChunks` 拒绝。
     #[test]
     fn document_default_accepts_256_chunks_and_rejects_257() {
         let chunks = vec![(chunk_type::META, 0, &[][..]); 256];
@@ -1083,6 +1263,7 @@ mod tests {
         );
     }
 
+    /// 验证打开空 CHUNK 文件会得到一个节点集为空、未置脏的文档。
     #[test]
     fn opened_empty_chunk_materializes_an_empty_node_set() {
         let source = encode_chunks(&[]);
@@ -1097,6 +1278,7 @@ mod tests {
         assert_eq!(document.flat_image(), None);
     }
 
+    /// 验证借用与拥有两种源都保留分块表顺序、ID 分配与源范围，且能力默认仅保留。
     #[test]
     fn borrowed_and_owned_chunks_keep_table_order_ids_and_source_ranges() {
         let source = encode_chunks(&[
@@ -1146,8 +1328,10 @@ mod tests {
         );
     }
 
+    /// 验证拥有型 CHUNK 文档在移动后其分块负载范围仍可正确解析。
     #[test]
     fn owned_chunk_ranges_survive_document_moves() {
+        /// 按值接收并返回文档，用于触发移动而非拷贝。
         fn move_document(document: Document<'_>) -> Document<'_> {
             document
         }
@@ -1172,6 +1356,7 @@ mod tests {
         );
     }
 
+    /// 验证存在多个同类型分块时，主节点类型选择第一个匹配的 ID。
     #[test]
     fn duplicate_primary_type_selects_the_first_matching_chunk_id() {
         let mut source = encode_chunks(&[
@@ -1188,6 +1373,7 @@ mod tests {
         assert_eq!(chunks.chunks[2].chunk_type, ChunkType::FONT);
     }
 
+    /// 验证主节点类型为 0 或已过时时映射为 `None`，且不会丢弃任何分块。
     #[test]
     fn zero_and_stale_primary_types_map_to_none_without_dropping_chunks() {
         for primary_type in [0, chunk_type::VECTOR] {
@@ -1202,6 +1388,7 @@ mod tests {
         }
     }
 
+    /// 验证空负载与重叠负载的范围都能被精确保留，不会合并或重算。
     #[test]
     fn empty_and_overlapping_payload_ranges_are_retained_exactly() {
         let empty_source =
@@ -1252,6 +1439,7 @@ mod tests {
         );
     }
 
+    /// 验证分块节点预留失败会显式报错，且失败后向量保持为空。
     #[test]
     fn chunk_node_reservation_failure_is_explicit_and_failure_atomic() {
         let mut chunks = Vec::new();
@@ -1262,6 +1450,7 @@ mod tests {
         assert!(chunks.is_empty());
     }
 
+    /// 验证分块 ID 计数器在溢出时停止而不回绕。
     #[test]
     fn checked_chunk_id_counter_stops_without_wrapping() {
         let mut next_id = u32::MAX - 1;
@@ -1274,6 +1463,7 @@ mod tests {
         assert_eq!(next_id, u32::MAX);
     }
 
+    /// 验证分块节点大小在 32/64 位目标上都满足嵌入式预算。
     #[test]
     fn chunk_node_size_stays_within_the_embedded_budget() {
         let size = core::mem::size_of::<ChunkNode>();
@@ -1284,6 +1474,7 @@ mod tests {
         }
     }
 
+    /// 验证关键分块的负载会在节点可用之前就完成校验。
     #[test]
     fn critical_payloads_are_validated_before_chunk_nodes_are_available() {
         let malformed =
@@ -1311,6 +1502,7 @@ mod tests {
         assert!(chunks.chunks[0].flags.is_critical());
     }
 
+    /// 验证 `Document::open` 默认采用精确长度策略，拒绝任何尾部字节。
     #[test]
     fn document_open_uses_exact_length_policy() {
         for mut source in [flat_source(), encode_chunks(&[])] {

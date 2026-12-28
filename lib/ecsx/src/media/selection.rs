@@ -2,8 +2,9 @@ use core::{iter::FusedIterator, ops::Range};
 
 use crate::wire::{read_u32_le, write_u32_le};
 
-/// Grid cells between bitmap population checkpoints.
+/// 位图计数检查点之间的网格单元间隔。
 pub const SELECTION_CHECKPOINT_INTERVAL: usize = 256;
+/// 每个检查点区块对应的位图字节数。
 const CHECKPOINT_BYTES: usize = SELECTION_CHECKPOINT_INTERVAL / 8;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -17,10 +18,9 @@ enum Storage<'a> {
     },
 }
 
-/// Borrowed mapping from stored-unit ordinals to selected grid cells.
+/// 从存储单元序号到所选网格单元的借用映射。
 ///
-/// Selection does not establish complete image coverage, frame inheritance,
-/// or decoder independence. Those are group and profile constraints.
+/// 选择关系本身不保证完整图像覆盖、帧继承或解码器独立性；这些属于组和配置约束。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct UnitSelection<'a> {
     storage: Storage<'a>,
@@ -29,7 +29,7 @@ pub struct UnitSelection<'a> {
 }
 
 impl<'a> UnitSelection<'a> {
-    /// Selects every grid cell without storing a map.
+    /// 选择所有网格单元而不存储映射表。
     pub fn all(cell_count: u32) -> Result<Self, UnitSelectionError> {
         Ok(Self {
             storage: Storage::All,
@@ -38,7 +38,7 @@ impl<'a> UnitSelection<'a> {
         })
     }
 
-    /// Borrows strictly increasing grid-cell ordinals.
+    /// 借用严格递增的网格单元序号。
     pub fn cells(cell_count: u32, cells: &'a [u32]) -> Result<Self, UnitSelectionError> {
         u32::try_from(cells.len()).map_err(|_| UnitSelectionError::SizeOverflow)?;
         let mut previous = None;
@@ -53,7 +53,7 @@ impl<'a> UnitSelection<'a> {
         })
     }
 
-    /// Borrows strictly increasing little-endian u32 grid-cell ordinals.
+    /// 借用严格递增的小端 `u32` 网格单元序号。
     pub(crate) fn list(cell_count: u32, bytes: &'a [u8]) -> Result<Self, UnitSelectionError> {
         u32::try_from(bytes.len()).map_err(|_| UnitSelectionError::SizeOverflow)?;
         if !bytes.len().is_multiple_of(4) {
@@ -72,10 +72,10 @@ impl<'a> UnitSelection<'a> {
         })
     }
 
-    /// Borrows population checkpoints followed by low-bit-first presence bits.
+    /// 借用计数检查点后跟低位优先的存在位图。
     ///
-    /// There is one u32 checkpoint per 256 cells. Opening checks the entire
-    /// map; lookup examines at most 32 bitmap bytes after finding a checkpoint.
+    /// 每 256 个单元有一个 `u32` 检查点。打开时会检查整张映射；
+    /// 查找在找到检查点后最多检查 32 个位图字节。
     pub(crate) fn bitmap(cell_count: u32, bytes: &'a [u8]) -> Result<Self, UnitSelectionError> {
         let needed = UnitSelectionEncoding::Bitmap.table_len(cell_count, 0)?;
         if bytes.len() != needed {
@@ -112,17 +112,20 @@ impl<'a> UnitSelection<'a> {
         })
     }
 
+    /// 返回网格单元总数。
     pub const fn cell_count(self) -> u32 {
         self.cell_count
     }
+    /// 返回被选中的网格单元数量。
     pub const fn len(self) -> usize {
         self.count
     }
+    /// 返回是否没有任何被选中的网格单元。
     pub const fn is_empty(self) -> bool {
         self.count == 0
     }
 
-    /// Finds the grid cell for a selected ordinal without scanning earlier cells.
+    /// 查找给定选择序号对应的网格单元，无需扫描更早的单元。
     pub fn get(self, index: usize) -> Option<u32> {
         if index >= self.count {
             return None;
@@ -161,7 +164,7 @@ impl<'a> UnitSelection<'a> {
         }
     }
 
-    /// Finds the compact selected ordinal for a grid cell, or None if absent.
+    /// 查找网格单元在紧凑选择列表中的序号；不存在时返回 `None`。
     pub fn position(self, cell: u32) -> Option<usize> {
         if cell >= self.cell_count {
             return None;
@@ -173,8 +176,7 @@ impl<'a> UnitSelection<'a> {
         (self.get(ordinal) == Some(cell)).then_some(ordinal)
     }
 
-    /// Selects a half-open grid-cell interval without scanning earlier cells.
-    /// Returns None for reversed or out-of-bounds intervals.
+    /// 选择半开网格单元区间而不扫描更早的单元。区间反向或越界时返回 `None`。
     pub fn range(self, cells: Range<u32>) -> Option<SelectedUnits<'a>> {
         if cells.start > cells.end || cells.end > self.cell_count {
             return None;
@@ -186,6 +188,7 @@ impl<'a> UnitSelection<'a> {
         })
     }
 
+    /// 计算严格小于给定单元的已选单元数量；给定值等于单元总数时返回总数。
     fn rank(self, cell: u32) -> usize {
         if cell == self.cell_count {
             return self.count;
@@ -220,10 +223,12 @@ impl<'a> UnitSelection<'a> {
         }
     }
 
+    /// 返回给定网格单元是否被选中。
     pub fn contains(self, cell: u32) -> bool {
         self.position(cell).is_some()
     }
 
+    /// 返回按升序遍历所选网格单元的双端迭代器。
     pub fn iter(self) -> SelectedUnits<'a> {
         SelectedUnits {
             selection: self,
@@ -232,6 +237,15 @@ impl<'a> UnitSelection<'a> {
         }
     }
 
+    /// 校验单元序号不越界且严格大于前一个已校验单元。
+    ///
+    /// # 参数
+    /// - `cell_count`: 网格单元总数。
+    /// - `cell`: 待校验的单元序号。
+    /// - `previous`: 前一个已校验的单元序号，`None` 表示这是首个单元。
+    ///
+    /// # 错误
+    /// 单元越界时返回 `UnitSelectionError::CellOutOfBounds`；未严格递增时返回 `UnitSelectionError::CellsNotIncreasing`。
     fn validate_cell(
         cell_count: u32,
         cell: u32,
@@ -247,7 +261,7 @@ impl<'a> UnitSelection<'a> {
     }
 }
 
-/// Double-ended selection iteration with direct ordinal skips.
+/// 支持直接跳过序号的双端选择迭代器。
 #[derive(Clone, Debug)]
 pub struct SelectedUnits<'a> {
     selection: UnitSelection<'a>,
@@ -257,6 +271,7 @@ pub struct SelectedUnits<'a> {
 
 impl Iterator for SelectedUnits<'_> {
     type Item = u32;
+    /// 返回下一个所选网格单元；到达末尾时返回 `None`。
     fn next(&mut self) -> Option<Self::Item> {
         if self.front == self.back {
             return None;
@@ -265,6 +280,7 @@ impl Iterator for SelectedUnits<'_> {
         self.front += 1;
         self.selection.get(index)
     }
+    /// 跳到第 `n` 个位置并返回该所选单元；越界时耗尽迭代器并返回 `None`。
     fn nth(&mut self, n: usize) -> Option<Self::Item> {
         if n >= self.len() {
             self.front = self.back;
@@ -273,17 +289,21 @@ impl Iterator for SelectedUnits<'_> {
         self.front += n;
         self.next()
     }
+    /// 返回剩余元素数量的精确上下界。
     fn size_hint(&self) -> (usize, Option<usize>) {
         (self.len(), Some(self.len()))
     }
+    /// 消耗迭代器并返回剩余元素数量。
     fn count(self) -> usize {
         self.len()
     }
+    /// 消耗迭代器并返回最后一个所选元素。
     fn last(mut self) -> Option<Self::Item> {
         self.next_back()
     }
 }
 impl DoubleEndedIterator for SelectedUnits<'_> {
+    /// 从末尾返回下一个所选网格单元；到达起点时返回 `None`。
     fn next_back(&mut self) -> Option<Self::Item> {
         if self.front == self.back {
             return None;
@@ -291,6 +311,7 @@ impl DoubleEndedIterator for SelectedUnits<'_> {
         self.back -= 1;
         self.selection.get(self.back)
     }
+    /// 从末尾跳过 `n` 个元素并返回该所选单元；越界时耗尽迭代器并返回 `None`。
     fn nth_back(&mut self, n: usize) -> Option<Self::Item> {
         if n >= self.len() {
             self.front = self.back;
@@ -301,13 +322,14 @@ impl DoubleEndedIterator for SelectedUnits<'_> {
     }
 }
 impl ExactSizeIterator for SelectedUnits<'_> {
+    /// 返回剩余元素数量。
     fn len(&self) -> usize {
         self.back - self.front
     }
 }
 impl FusedIterator for SelectedUnits<'_> {}
 
-/// Explicit sparse-map encoding; full selections may omit the map entirely.
+/// 显式稀疏映射编码；全选时可以完全省略映射表。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum UnitSelectionEncoding {
     List,
@@ -315,6 +337,14 @@ pub(crate) enum UnitSelectionEncoding {
 }
 
 impl UnitSelectionEncoding {
+    /// 计算给定编码在单元总数和选中数量下所需的字节长度。
+    ///
+    /// # 参数
+    /// - `cell_count`: 网格单元总数。
+    /// - `count`: 被选中的单元数量。
+    ///
+    /// # 错误
+    /// 长度无法用 `u32` 表示时返回 `UnitSelectionError::SizeOverflow`。
     pub(crate) fn table_len(
         self,
         cell_count: u32,
@@ -331,6 +361,17 @@ impl UnitSelectionEncoding {
         Ok(needed)
     }
 
+    /// 校验单元序列并计算编码后的字节长度。
+    ///
+    /// # 参数
+    /// - `cell_count`: 网格单元总数。
+    /// - `cells`: 必须严格递增且不越界的网格单元序号。
+    ///
+    /// # 返回值
+    /// 编码该序列所需的字节长度。
+    ///
+    /// # 错误
+    /// 单元越界、未严格递增或长度溢出时返回 `UnitSelectionError`。
     pub(crate) fn encoded_len(
         self,
         cell_count: u32,
@@ -345,6 +386,21 @@ impl UnitSelectionEncoding {
         Ok(needed)
     }
 
+    /// 将递增的网格单元序列编码到输出切片并返回写入的字节数。
+    ///
+    /// # 参数
+    /// - `cell_count`: 网格单元总数。
+    /// - `cells`: 必须严格递增且不越界的网格单元序号。
+    /// - `out`: 输出缓冲区，长度必须不少于编码后的字节数。
+    ///
+    /// # 返回值
+    /// 实际写入的字节数。
+    ///
+    /// # 错误
+    /// 单元越界、未严格递增或长度溢出时返回 `UnitSelectionError`，且不保证输出不被修改时会提前返回。
+    ///
+    /// # Panic
+    /// `out` 短于预计算的编码长度时会 panic。
     pub(crate) fn encode_into(
         self,
         cell_count: u32,
@@ -414,6 +470,7 @@ mod tests {
     use super::*;
     use alloc::vec;
 
+    /// 验证各选择编码在排名、反查、迭代顺序和边界行为上保持一致。
     #[test]
     fn selection_forms_share_rank_select_and_iterator_semantics() {
         for cell_count in [0, 1, 7, 8, 9, 255, 256, 257, 511, 512, 513, 2049] {
@@ -469,6 +526,7 @@ mod tests {
         assert_eq!(all.iter().last(), Some(u32::MAX - 1));
     }
 
+    /// 验证位图编码使用低位优先单元位和前缀计数检查点，并与独立字节包一致。
     #[test]
     fn independent_bitmap_packet_uses_lsb_cells_and_prefix_populations() {
         let mut bytes = [0u8; 41];
@@ -492,6 +550,7 @@ mod tests {
         );
     }
 
+    /// 验证非法映射被拒绝，且编码出错时不会修改输出缓冲区。
     #[test]
     fn invalid_maps_and_encoder_errors_never_change_output() {
         assert!(matches!(
@@ -537,6 +596,7 @@ mod tests {
         }
     }
 
+    /// 验证不同编码下的所选单元范围都使用相同的排名边界语义。
     #[test]
     fn selected_cell_ranges_share_rank_boundaries_across_forms() {
         let cells = [0, 7, 8, 255, 256, 511, 512];

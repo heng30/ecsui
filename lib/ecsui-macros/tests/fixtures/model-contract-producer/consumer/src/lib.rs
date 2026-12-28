@@ -3,15 +3,33 @@
 use ecsui::core::model::{BindType, Model};
 use model_contract_producer::SmallMeter;
 
+/// 通过重导出的模型句柄读取 `SmallMeter` 的当前值。
+///
+/// # 参数
+/// - `handle`: `SmallMeter` 的模型句柄引用
+///
+/// # 返回值
+/// 句柄内部保存的 `u8` 读数
 pub fn read_reexported_model(handle: &<SmallMeter as Model>::Handle) -> u8 {
     handle.value()
 }
 
+/// 通过 `BindType` 关联的共享句柄把读数写为 7 并读取视觉修订号。
+///
+/// # 参数
+/// - `handle`: `SmallMeter` 的共享句柄，调用后被设为 7
 pub fn use_shared_alias(handle: <SmallMeter as BindType>::Shared) {
     handle.set_value(7);
     let _ = handle.visual_revision();
 }
 
+/// 在启用 `extra` feature 时读取 `SmallMeter` 的条件观察器。
+///
+/// # 参数
+/// - `handle`: `SmallMeter` 的模型句柄引用
+///
+/// # 返回值
+/// 条件观察器当前是否为真
 #[cfg(feature = "extra")]
 pub fn read_conditional_observer(handle: &<SmallMeter as Model>::Handle) -> bool {
     handle.has_feature()
@@ -24,6 +42,7 @@ pub struct LocalCounter {
 
 #[ecsui::model]
 impl LocalCounter {
+    /// 把本地计数器的值加一。
     pub fn increment(&mut self) {
         self.value += 1;
     }
@@ -39,6 +58,7 @@ mod tests {
     use model_contract_producer::facade::{MeterError, Pulse};
     use std::{cell::Cell, rc::Rc};
 
+    /// 验证跨 crate 重导出的模型契约：列表效果订阅、共享句柄、条件观察器、带错误检查的写入与本地模型均按预期工作。
     #[test]
     fn reexported_contracts_work_across_crate_boundaries() {
         use ecsui::core::model::{ModelItemEffect, ModelList};

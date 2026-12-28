@@ -6,6 +6,13 @@ use crate::{
     wire::{write_u16_le, write_u32_le},
 };
 
+/// 按给定区段列表手工拼装带 CRC 校验的 MIRX 媒体负载。
+///
+/// # 参数
+/// - `sections`: 区段类型与区段字节内容的列表，偏移按顺序连续排列
+///
+/// # 返回值
+/// 可直接交给 `MediaPayload::open` 的字节向量。
 fn payload(sections: &[(MediaSectionKind, &[u8])]) -> alloc::vec::Vec<u8> {
     let mut offset = MEDIA_HEADER_LEN + MEDIA_SECTION_LEN * sections.len();
     let total =
@@ -26,6 +33,9 @@ fn payload(sections: &[(MediaSectionKind, &[u8])]) -> alloc::vec::Vec<u8> {
     out
 }
 
+/// 验证重复的 `DATA` 区段按精确序号绑定，绑定过程不对样本做校验。
+///
+/// 同时确认修改样本字节后原始绑定仍成功，而 `validate_data` 会失败。
 #[test]
 fn repeated_data_sections_bind_exact_ordinals_without_checksumming_samples() {
     let mut bytes = payload(&[
@@ -57,6 +67,7 @@ fn repeated_data_sections_bind_exact_ordinals_without_checksumming_samples() {
     assert!(media.validate_data().is_err());
 }
 
+/// 验证单个物理记录能保留单元间隙、图集区域与文件地址对齐检查。
 #[test]
 fn one_physical_record_preserves_cell_gaps_atlas_regions_and_address_checks() {
     for layout in [
@@ -73,7 +84,7 @@ fn one_physical_record_preserves_cell_gaps_atlas_regions_and_address_checks() {
             .build()
             .unwrap();
         let plane_bytes = memory.encode_record();
-        // 64 prefix + 48 cell + 16 gap + 48 cell = 176 bytes.
+        // 64 前缀 + 48 单元 + 16 间隙 + 48 单元 = 176 字节。
         let data = [0x5a; 176];
         let bytes = payload(&[
             (MediaSectionKind::PLANES, &plane_bytes),
@@ -124,6 +135,7 @@ fn one_physical_record_preserves_cell_gaps_atlas_regions_and_address_checks() {
     }
 }
 
+/// 验证映射不匹配、平面记录长度非法与布局不受支持时无法完成绑定。
 #[test]
 fn mismatched_maps_plane_shapes_and_data_spans_cannot_bind() {
     let record =
@@ -182,6 +194,9 @@ fn mismatched_maps_plane_shapes_and_data_spans_cannot_bind() {
     ));
 }
 
+/// 验证空字形与未知物理标志仍遵守共享存储规则。
+///
+/// 确认零字形映射可绑定为空，而未知标志会让访问具体行时返回错误。
 #[test]
 fn empty_glyphs_and_unknown_physical_flags_retain_shared_storage_rules() {
     let empty = payload(&[(MediaSectionKind::DATA, &[])]);

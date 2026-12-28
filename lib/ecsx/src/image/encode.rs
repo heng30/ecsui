@@ -11,11 +11,10 @@ use crate::media::{
 };
 use crate::wire::write_u16_le;
 
-/// Borrowed RAW IMAGE authoring input.
+/// 借用的 RAW IMAGE 创作输入。
 ///
-/// The outer plane slice and every plane byte slice remain caller-owned. Tight
-/// canonical layouts need only those bytes; padded or aligned surfaces attach
-/// one checked [`PlaneMemoryLayout`] per derived plane.
+/// 外层平面切片与每个平面的字节切片都由调用方拥有。紧凑的规范布局只需要这些字节；
+/// 带内边距或对齐要求的表面则为每个派生平面附加一个经过检查的 [`PlaneMemoryLayout`]。
 #[derive(Clone, Copy, Debug)]
 pub struct RawImageAsset<'planes, 'data> {
     surface: SurfaceDescriptor,
@@ -25,6 +24,7 @@ pub struct RawImageAsset<'planes, 'data> {
 }
 
 impl<'planes, 'data> RawImageAsset<'planes, 'data> {
+    /// 用表面描述符与各平面字节切片构造输入，暂不附加内存布局与调色板。
     pub const fn new(surface: SurfaceDescriptor, planes: &'planes [&'data [u8]]) -> Self {
         Self {
             surface,
@@ -34,32 +34,37 @@ impl<'planes, 'data> RawImageAsset<'planes, 'data> {
         }
     }
 
+    /// 附加与每个平面一一对应的内存布局。
     pub const fn with_memory_layouts(mut self, memory: &'planes [PlaneMemoryLayout]) -> Self {
         self.memory = Some(memory);
         self
     }
 
-    /// Attaches straight-alpha RGBA entries for an indexed sample layout.
+    /// 为索引采样布局附加直通 alpha 的 RGBA 表项。
     pub const fn with_color_table(mut self, rgba: &'data [u8]) -> Self {
         self.color_table = Some(rgba);
         self
     }
 
+    /// 返回表面描述符。
     pub const fn surface(self) -> SurfaceDescriptor {
         self.surface
     }
+    /// 返回各平面的借用字节切片。
     pub const fn planes(self) -> &'planes [&'data [u8]] {
         self.planes
     }
+    /// 返回附加的内存布局列表；未附加时为 `None`。
     pub const fn memory_layouts(self) -> Option<&'planes [PlaneMemoryLayout]> {
         self.memory
     }
+    /// 返回附加的 RGBA 调色板字节；未附加时为 `None`。
     pub const fn color_table(self) -> Option<&'data [u8]> {
         self.color_table
     }
 
-    /// Validates and borrows the decoded surface without encoding it.
-    /// The result borrows plane bytes, not the temporary plane-reference array.
+    /// 校验并借用解码后的表面，不做编码。
+    /// 结果借用的是平面字节，而不是临时的平面引用数组。
     pub fn view(self) -> Result<SurfaceView<'data>, ImageEncodeError> {
         let expected = usize::from(self.surface.plane_count());
         if self.planes.len() != expected {
@@ -83,30 +88,30 @@ impl<'planes, 'data> RawImageAsset<'planes, 'data> {
         Ok(SurfaceView::from_asset(self))
     }
 
-    /// Returns the exact canonical payload length after complete validation.
+    /// 在完整校验后返回精确的规范载荷长度。
     pub fn encoded_len(self) -> Result<usize, ImageEncodeError> {
         self.view()?.encoded_len()
     }
 
-    /// Validates before writing and preserves any unused output suffix.
+    /// 写入前先校验，并保留输出中未使用的尾部。
     pub fn encode_into(self, out: &mut [u8]) -> Result<usize, ImageEncodeError> {
         self.view()?.encode_into(out)
     }
 
-    /// Allocates one exact-length canonical payload.
+    /// 分配一个长度精确的规范载荷。
     pub fn encode(self) -> Result<Vec<u8>, ImageEncodeError> {
         self.view()?.encode()
     }
 }
 
 impl SurfaceView<'_> {
-    /// Returns the exact canonical RAW IMAGE payload length.
+    /// 返回精确的规范 RAW IMAGE 载荷长度。
     pub fn encoded_len(self) -> Result<usize, ImageEncodeError> {
         Ok(RawImagePlan::new(self)?.payload_len)
     }
 
-    /// Encodes a canonical RAW IMAGE into caller-owned storage.
-    /// All validation completes before writing; the unused suffix is preserved.
+    /// 把规范的 RAW IMAGE 编码到调用方拥有的存储中。
+    /// 所有校验都在写入前完成；未使用的尾部会被保留。
     pub fn encode_into(self, out: &mut [u8]) -> Result<usize, ImageEncodeError> {
         let plan = RawImagePlan::new(self)?;
         if out.len() < plan.payload_len {
@@ -119,7 +124,7 @@ impl SurfaceView<'_> {
         Ok(plan.payload_len)
     }
 
-    /// Allocates one exact-length canonical RAW IMAGE payload.
+    /// 分配一个长度精确的规范 RAW IMAGE 载荷。
     pub fn encode(self) -> Result<Vec<u8>, ImageEncodeError> {
         let plan = RawImagePlan::new(self)?;
         let mut out = Vec::new();
@@ -130,10 +135,9 @@ impl SurfaceView<'_> {
         Ok(out)
     }
 
-    /// Compares exact canonical RAW IMAGE bytes without allocating or writing.
+    /// 比较精确的规范 RAW IMAGE 字节，不分配也不写入。
     ///
-    /// Semantically equivalent but noncanonical records or padding do not
-    /// match. CRC and every payload byte participate in the comparison.
+    /// 语义等价但非规范的记录或填充不匹配。CRC 与每个载荷字节都参与比较。
     pub fn matches_payload(self, payload: &[u8]) -> Result<bool, ImageEncodeError> {
         let plan = RawImagePlan::new(self)?;
         Ok(payload.len() == plan.payload_len && plan.emit(PayloadOutput::comparison(payload)))
@@ -152,6 +156,7 @@ struct RawImagePlan<'a> {
 }
 
 impl<'a> RawImagePlan<'a> {
+    /// 校验视图并计算规范载荷的区段偏移、数据长度与总长度。
     fn new(view: SurfaceView<'a>) -> Result<Self, ImageEncodeError> {
         let mut has_planes = false;
         let mut canonical_offset = 0;
@@ -199,6 +204,7 @@ impl<'a> RawImagePlan<'a> {
         })
     }
 
+    /// 按计划把头部、区段表、元数据与数据写入输出，返回比较模式下是否完全匹配。
     fn emit(self, mut out: PayloadOutput<'_>) -> bool {
         let mut header = [0; MEDIA_HEADER_LEN];
         header[0] = MEDIA_VERSION;
@@ -255,13 +261,13 @@ impl<'a> RawImagePlan<'a> {
     }
 }
 
-/// Failure while validating or encoding an IMAGE asset.
+/// 校验或编码 IMAGE 资产时的失败。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum ImageEncodeError {
     Preflight(super::EncodedImageError),
     UnexpectedCoding(crate::coding::CodingId),
-    /// Explicit groups cannot be combined with an asset-level alignment override.
+    /// 显式组不能与资产级对齐覆盖同时使用。
     ConflictingAlignment,
     Codings(crate::media::CodingTableError),
     Integrity(crate::media::IntegrityError),
@@ -302,6 +308,7 @@ pub enum ImageEncodeError {
 }
 
 impl From<ColorTableError> for ImageEncodeError {
+    /// 把调色板表错误映射为对应的图像编码错误。
     fn from(error: ColorTableError) -> Self {
         match error {
             ColorTableError::Missing => Self::MissingColorTable,
@@ -314,6 +321,7 @@ impl From<ColorTableError> for ImageEncodeError {
     }
 }
 
+/// 校验各平面的数量、长度与偏移是否重叠，返回累计数据长度与对齐指数。
 fn validate_planes(asset: RawImageAsset<'_, '_>) -> Result<(u32, u8), ImageEncodeError> {
     let mut previous_end = 0;
     let mut alignment_log2 = 0;
@@ -365,6 +373,7 @@ mod tests {
     use super::*;
     use crate::image::{ColorDescription, RawImageView, SampleLayout};
 
+    /// 验证显式给出默认平面布局时编码结果与紧凑布局相同，且规范载荷省略 PLANES 区段。
     #[test]
     fn canonical_encoding_omits_explicit_default_plane_records() {
         let surface =
@@ -387,6 +396,7 @@ mod tests {
         );
     }
 
+    /// 验证比较与编码共享每一个规范字节，任一字节或长度的改动都会导致不匹配。
     #[test]
     fn comparison_and_encoding_share_every_canonical_byte() {
         let surface =
@@ -417,6 +427,7 @@ mod tests {
         assert!(!view.matches_payload(&encoded).unwrap());
     }
 
+    /// 验证紧凑 NV12 编码往返后不包含 PLANES 区段且各平面字节一致。
     #[test]
     fn tight_nv12_round_trips_without_a_planes_section() {
         let surface = SurfaceDescriptor::new(
@@ -439,6 +450,7 @@ mod tests {
         assert_eq!(image.plane(1).unwrap().bytes(), uv);
     }
 
+    /// 验证索引资产往返后保留独立的调色板区段。
     #[test]
     fn indexed_asset_round_trips_its_separate_color_table() {
         let surface =
@@ -455,6 +467,7 @@ mod tests {
         assert_eq!(image.plane(0).unwrap().bytes(), indices);
     }
 
+    /// 验证显式填充被清零，且平面记录往返后保持一致。
     #[test]
     fn explicit_padding_is_zeroed_and_plane_records_round_trip() {
         let surface =
@@ -486,6 +499,7 @@ mod tests {
         assert_eq!(&data[..64], &[0; 64]);
     }
 
+    /// 验证校验先于容量检查执行，失败时不会改动输出缓冲区。
     #[test]
     fn validation_precedes_capacity_and_preserves_output() {
         let surface =
@@ -518,6 +532,7 @@ mod tests {
         assert_eq!(out, [0xa5; 16]);
     }
 
+    /// 验证平面数量与调色板长度的基数检查是严格的。
     #[test]
     fn plane_and_color_table_cardinality_are_exact() {
         let indexed =
@@ -550,6 +565,7 @@ mod tests {
         );
     }
 
+    /// 验证显式内存布局会再按表面重新校验，尺寸不足时返回错误。
     #[test]
     fn invalid_explicit_layout_is_rechecked_against_the_surface() {
         let small = SurfaceDescriptor::new(2, 2, SampleLayout::A8, ColorDescription::NONE).unwrap();
@@ -571,6 +587,7 @@ mod tests {
         );
     }
 
+    /// 验证写满精确长度后，输出缓冲区中多出的尾部保持不变。
     #[test]
     fn exact_buffer_encoding_preserves_suffix() {
         let surface =

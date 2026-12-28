@@ -19,6 +19,7 @@ pub(super) struct ImageSections<T> {
 }
 
 impl<T> Default for ImageSections<T> {
+    /// 创建一个所有槽位均为空的默认结构。
     fn default() -> Self {
         Self {
             surface: None,
@@ -32,6 +33,10 @@ impl<T> Default for ImageSections<T> {
 }
 
 impl<T> ImageSections<T> {
+    /// 接纳一个元数据区段描述符并存入对应槽位。
+    ///
+    /// # 错误
+    /// 重复区段返回 `DuplicateSection`；可选区段未标记必填返回 `SectionMustBeRequired`；`PLANES` 等意外区段返回 `UnexpectedSection`；未知必填区段返回 `UnknownRequiredSection`。
     pub fn accept(
         &mut self,
         value: T,
@@ -65,11 +70,19 @@ impl<T> ImageSections<T> {
     }
 }
 
+/// 解析 SURFACE 区段记录并校验其长度。
+///
+/// # 错误
+/// 区段长度与 `SURFACE_RECORD_LEN` 不符返回 `SectionSizeMismatch`；表面记录非法时返回 `Surface` 错误。
 pub(super) fn parse_surface(bytes: &[u8]) -> Result<SurfaceDescriptor, EncodedImageError> {
     check_size(MediaSectionKind::SURFACE, SURFACE_RECORD_LEN, bytes.len())?;
     SurfaceDescriptor::from_record(bytes).map_err(EncodedImageError::Surface)
 }
 
+/// 校验区段实际长度与期望长度一致。
+///
+/// # 错误
+/// 长度不匹配时返回 `EncodedImageError::SectionSizeMismatch`。
 fn check_size(
     kind: MediaSectionKind,
     expected: usize,
@@ -93,9 +106,9 @@ enum Phase {
     Done,
 }
 
-/// Fixed-storage encoded IMAGE directory scan, without retaining DATA or coding tables.
+/// 固定存储的编码 IMAGE 目录扫描器，不保留 DATA 或编码表。
 ///
-/// Feed nonempty prefixes of `read_range()` to `accept`. After the scan completes, `section` provides payload-relative metadata descriptors for caller-budgeted reads; `finish` binds those bodies without copying them. Metadata CRC, DATA integrity, group coverage and codec syntax remain separate checks.
+/// 将 `read_range()` 的非空前缀依次交给 `accept`。扫描完成后，`section` 提供负载相对位置的元数据描述符，供调用方按预算读取；`finish` 在不复制的情况下绑定这些正文。元数据 CRC、DATA 完整性、组覆盖与编解码器语法仍由独立检查负责。
 pub struct EncodedImageScan {
     directory: SectionScan,
     sections: ImageSections<MediaSectionDescriptor>,
@@ -107,6 +120,7 @@ pub struct EncodedImageScan {
 }
 
 impl EncodedImageScan {
+    /// 使用给定媒体布局与负载偏移创建初始处于目录阶段的扫描器。
     pub fn new(layout: MediaLayout, payload_offset: u32) -> Self {
         Self {
             directory: layout.sections(),
@@ -119,6 +133,7 @@ impl EncodedImageScan {
         }
     }
 
+    /// 返回当前阶段待读取的负载相对字节范围；扫描完成时返回 `None`。
     pub fn read_range(&self) -> Option<Range<usize>> {
         let mut range = match self.phase {
             Phase::Directory => self.directory.record_range()?,
@@ -132,6 +147,10 @@ impl EncodedImageScan {
         Some(range)
     }
 
+    /// 接纳当前 `read_range()` 的非空前缀字节并推进扫描状态。
+    ///
+    /// # 错误
+    /// 字节为空、超过请求范围或区段校验失败时返回对应错误。
     pub fn accept(&mut self, bytes: &[u8]) -> Result<(), EncodedImageError> {
         let requested = self.read_range().ok_or_else(incomplete)?;
         if bytes.is_empty() || bytes.len() > requested.len() {
@@ -188,7 +207,7 @@ impl EncodedImageScan {
         Ok(())
     }
 
-    /// Returns a selected descriptor only after the directory and SURFACE scan completes. INTEGRITY and optional unknown sections belong to their separate scans.
+    /// 仅在目录与 SURFACE 扫描完成后返回选中的描述符。INTEGRITY 与未知可选区段属于各自独立的扫描。
     pub fn section(&self, kind: MediaSectionKind) -> Option<MediaSectionDescriptor> {
         if self.phase != Phase::Done {
             return None;
@@ -204,6 +223,10 @@ impl EncodedImageScan {
         }
     }
 
+    /// 在扫描完成后解析并返回表面描述符。
+    ///
+    /// # 错误
+    /// 扫描未完成返回 `InvalidDataRange` 媒体错误；SURFACE 记录非法时返回其解析错误。
     pub fn surface(&self) -> Result<SurfaceDescriptor, EncodedImageError> {
         if self.phase != Phase::Done {
             return Err(incomplete());
@@ -211,7 +234,7 @@ impl EncodedImageScan {
         parse_surface(&self.surface)
     }
 
-    /// Checks the exact metadata body lengths and binds them to the existing unit-addressing interface. The result borrows caller buffers, not this scanner. Palette bytes are not bound or decoded.
+    /// 检查元数据正文长度精确匹配，并将其绑定到既有的单元寻址接口。结果借用调用方缓冲区，而非本扫描器。调色板字节不会被绑定或解码。
     pub fn finish<'a>(
         &self,
         codings: &'a [u8],
@@ -253,6 +276,7 @@ impl EncodedImageScan {
     }
 }
 
+/// 构造表示扫描未完成或读取范围非法的 `InvalidDataRange` 媒体错误。
 fn incomplete() -> EncodedImageError {
     EncodedImageError::Media(MediaPayloadError::InvalidDataRange)
 }

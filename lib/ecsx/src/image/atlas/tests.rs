@@ -1,5 +1,6 @@
 use super::*;
 
+/// 验证原生记录与非对齐线格式记录提供完全一致的访问行为。
 #[test]
 fn native_and_unaligned_wire_maps_have_identical_access() {
     let regions = [
@@ -36,6 +37,7 @@ fn native_and_unaligned_wire_maps_have_identical_access() {
     }
 }
 
+/// 验证不完整记录、不规范空区域及越界区域均被拒绝。
 #[test]
 fn malformed_records_and_regions_are_rejected() {
     for size in 1..ATLAS_REGION_LEN {
@@ -81,6 +83,7 @@ fn malformed_records_and_regions_are_rejected() {
     }
 }
 
+/// 验证空图集映射仍保留其声明尺寸。
 #[test]
 fn empty_map_retains_its_extent() {
     let map = AtlasMap::open(0, u32::MAX, &[]).unwrap();

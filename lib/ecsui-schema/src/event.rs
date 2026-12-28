@@ -1,11 +1,11 @@
-//! Built-in event identifiers and route kinds.
+//! 内置事件标识符与路由种类。
 
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EventRouteKind {
-    /// Standard notification or gesture callback returning `()`.
+    /// 标准通知或手势回调，返回 `()`。
     Notification = 0,
-    /// Widget construction callback returning `Entity` (e.g., `LazyList::CreateCell`).
+    /// 控件构造回调，返回 `Entity`（例如 `LazyList::CreateCell`）。
     WidgetConstruction = 1,
 }
 
@@ -71,6 +71,15 @@ event_table! {
     TextChanged => Notification,
 }
 
+/// 按事件名称查找内置事件描述符。
+///
+/// `"Quit"` 和 `"Changed"` 会分别归一化为 `"Quitting"` 和 `"TextChanged"`。
+///
+/// # 参数
+/// - `name`: 事件名称或兼容别名。
+///
+/// # 返回值
+/// 找到规范化后名称匹配的描述符时返回 `Some`，否则返回 `None`。
 pub fn event_by_name(name: &str) -> Option<&'static EventDescriptor> {
     let canonical = match name {
         "Quit" => "Quitting",
@@ -80,6 +89,13 @@ pub fn event_by_name(name: &str) -> Option<&'static EventDescriptor> {
     BUILTIN_EVENTS.iter().find(|desc| desc.name == canonical)
 }
 
+/// 按事件 ID 查找内置事件描述符。
+///
+/// # 参数
+/// - `id`: 事件枚举值。
+///
+/// # 返回值
+/// 找到 ID 匹配的描述符时返回 `Some`，否则返回 `None`。
 pub fn event_by_id(id: EventId) -> Option<&'static EventDescriptor> {
     BUILTIN_EVENTS.iter().find(|desc| desc.id == id)
 }

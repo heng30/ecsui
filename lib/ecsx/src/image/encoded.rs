@@ -32,7 +32,7 @@ mod sections_tests;
 #[cfg(test)]
 mod tests;
 
-/// Borrowed encoded IMAGE metadata; opening does not decode or scan DATA.
+/// 借用的已编码 IMAGE 元数据；打开时不解码也不扫描 DATA。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct EncodedImageView<'a> {
     media: MediaPayload<'a>,
@@ -46,7 +46,7 @@ pub struct EncodedImageView<'a> {
     checksum_bytes: u32,
 }
 
-/// Resolved directory entries, without resource-specific selection policy.
+/// 解析出的目录条目，不含与具体资源相关的选择策略。
 pub(crate) struct EncodedSections<'a> {
     pub(crate) codings: Option<MediaSection<'a>>,
     pub(crate) data: Option<MediaSection<'a>>,
@@ -56,60 +56,68 @@ pub(crate) struct EncodedSections<'a> {
 }
 
 impl<'a> EncodedImageView<'a> {
+    /// 返回底层载荷的原始字节切片。
     pub(crate) const fn payload_bytes(self) -> &'a [u8] {
         self.media.payload_bytes()
     }
 
+    /// 从完整载荷字节打开已编码图像视图。
     pub fn open(payload: &'a [u8]) -> Result<Self, EncodedImageError> {
         let media = MediaPayload::open(payload).map_err(EncodedImageError::Media)?;
         Self::from_media(media, None)
     }
-    /// Retains the outer position for file-relative checks during group preparation.
+    /// 保留外层位置，供组准备期间做相对于文件的检查。
     pub fn open_at(payload: &'a [u8], file_offset: u32) -> Result<Self, EncodedImageError> {
         let media = MediaPayload::open(payload).map_err(EncodedImageError::Media)?;
         Self::from_media(media, Some(file_offset))
     }
+    /// 返回底层媒体载荷视图。
     pub(crate) const fn media(self) -> MediaPayload<'a> {
         self.media
     }
+    /// 返回表面描述符。
     pub const fn surface(self) -> SurfaceDescriptor {
         self.surface
     }
+    /// 返回编码表。
     pub const fn codings(self) -> CodingTable<'a> {
         self.codings
     }
+    /// 返回调色板视图；没有调色板时为 `None`。
     pub const fn color_table(self) -> Option<ColorTableView<'a>> {
         self.color_table
     }
 
+    /// 设置外层文件偏移后返回自身，供组准备做相对文件的对齐检查。
     pub(crate) const fn with_file_offset(mut self, offset: u32) -> Self {
         self.file_offset = Some(offset);
         self
     }
-    /// Number of caller workspace slots, including an implicit whole-surface group.
+    /// 调用方工作区槽位数量，包含隐式的整表面组。
     pub fn group_count(self) -> usize {
         self.records
             .map_or(1, |records| records.bytes().len() / UNIT_GROUP_RECORD_LEN)
     }
+    /// 校验 DATA 区段的完整性与校验和，通过时返回 `Ok`。
     pub fn validate_data(self) -> Result<(), EncodedImageError> {
         self.media.validate_data().map_err(EncodedImageError::Media)
     }
 
-    /// Maximum declared group input alignment, or one for an implicit group.
+    /// 声明的组输入对齐最大值；隐式组为 1。
     ///
-    /// This scans only group records, without expanding units or checking
-    /// coverage, codec syntax or actual backing addresses.
+    /// 只扫描组记录，不展开单元，也不检查覆盖率、编解码器语法或实际的底层地址。
     pub fn input_alignment(self) -> Result<ByteAlignment, EncodedImageError> {
         self.layout().input_alignment()
     }
 
-    /// Borrows only the coding, group and index metadata; DATA is not retained by this view.
+    /// 只借用编码、组与索引元数据；此视图不保留 DATA。
     pub fn layout(self) -> EncodedImageLayout<'a> {
         EncodedImageLayout::from_metadata(
             self.group_source().metadata().expect("checked DATA length"),
         )
     }
 
+    /// 从媒体载荷扫描各区段并解析表面，构建已编码图像视图。
     pub(super) fn from_media(
         media: MediaPayload<'a>,
         file_offset: Option<u32>,
@@ -138,6 +146,7 @@ impl<'a> EncodedImageView<'a> {
         )
     }
 
+    /// 从已解析的区段集合构建视图，校验编码表、组表长度与调色板。
     pub(crate) fn from_sections(
         media: MediaPayload<'a>,
         surface: SurfaceDescriptor,
@@ -182,7 +191,7 @@ impl<'a> EncodedImageView<'a> {
             indexes,
             color_table,
             file_offset,
-            // Validated disjoint DATA spans fit inside the u32 payload boundary.
+            // 已校验互不相交的 DATA 跨度都位于 u32 载荷边界内。
             checksum_bytes: media
                 .sections_of_kind(MediaSectionKind::DATA)
                 .map(|section| section.descriptor().size())
@@ -190,6 +199,7 @@ impl<'a> EncodedImageView<'a> {
         })
     }
 
+    /// 从当前视图的元数据组装组解析来源。
     fn group_source(self) -> GroupSource<'a> {
         GroupSource {
             surface: self.surface,
@@ -204,11 +214,10 @@ impl<'a> EncodedImageView<'a> {
         }
     }
 
-    /// Prepares exact static coverage in caller-owned scratch, without allocation.
+    /// 在调用方拥有的暂存区中准备精确的静态覆盖率，不进行分配。
     ///
-    /// Capacity errors preserve scratch. Other failures may overwrite its used
-    /// prefix; only a returned handle guarantees prepared groups. The budget
-    /// bounds geometric coverage, not the linear parsing of stored metadata.
+    /// 容量错误会保留暂存区内容。其他失败可能覆写已使用前缀；只有返回句柄才保证组已准备好。
+    /// 预算限制的是几何覆盖率工作，而非对已存元数据的线性解析。
     pub fn groups_into<'g>(
         self,
         workspace: &'g mut [Option<UnitGroup<'a>>],
@@ -238,20 +247,18 @@ impl<'a> EncodedImageView<'a> {
         })
     }
 
-    /// Validates groups and exact static coverage without storing a group table.
+    /// 校验组与精确的静态覆盖率，但不存储组表。
     ///
-    /// Immutable records are re-resolved during coverage checks. Each resolution
-    /// charges one record visit, its DATA span and the complete UNIT_INDEX byte
-    /// count before parsing, in addition to geometric coverage work. This is a
-    /// conservative work bound, not bytes read or elapsed time. Prepared caller
-    /// workspace avoids those repeated scans. Codec syntax and DATA checksums
-    /// remain separate checks.
+    /// 不可变记录会在覆盖率检查期间重新解析。每次解析都会先计入一次记录访问、其 DATA 跨度
+    /// 与完整的 UNIT_INDEX 字节数，再加上几何覆盖率工作。这是保守的工作量上界，不是读取
+    /// 字节数或耗时。调用方预先准备的工作区可避免这些重复扫描。编解码器语法与 DATA 校验和
+    /// 仍属于独立检查。
     pub fn validate_groups(self, budget: &mut CoverageBudget) -> Result<(), EncodedImageError> {
         self.layout().validate_groups(budget)
     }
 }
 
-/// Prepared static IMAGE groups borrowing caller workspace and encoded bytes.
+/// 借用了调用方工作区与编码字节的已准备静态 IMAGE 组。
 #[derive(Clone, Copy, Debug)]
 pub struct ImageGroups<'a, 'g> {
     image: EncodedImageView<'a>,
@@ -259,29 +266,32 @@ pub struct ImageGroups<'a, 'g> {
 }
 
 impl<'a, 'g> ImageGroups<'a, 'g> {
+    /// 返回底层已编码图像视图。
     pub const fn image(self) -> EncodedImageView<'a> {
         self.image
     }
+    /// 返回组数量。
     pub const fn len(self) -> usize {
         self.groups.len()
     }
+    /// 组数量为零时返回 `true`。
     pub const fn is_empty(self) -> bool {
         self.groups.is_empty()
     }
+    /// 返回指定下标的组；越界或槽位为空时返回 `None`。
     pub fn get(self, index: usize) -> Option<UnitGroup<'a>> {
         self.groups.get(index).copied().flatten()
     }
+    /// 返回按声明顺序遍历各组的迭代器。
     pub fn iter(self) -> ImageGroupIter<'a, 'g> {
         ImageGroupIter {
             groups: self.groups.iter(),
         }
     }
 
-    /// Reports access implemented by the built-in scalar decoder.
+    /// 报告内置标量解码器实现的支持能力。
     ///
-    /// Every group is checked before the capability is returned. Unsupported
-    /// profile metadata is reported without reading encoded DATA or writing an
-    /// output buffer.
+    /// 返回前会检查每个组。不支持的配置元数据会被报告，而不会读取已编码 DATA 或写入输出缓冲区。
     pub fn access_capabilities(self) -> Result<AccessCapabilities, EncodedImageError> {
         for (group, value) in self.iter().enumerate() {
             value
@@ -290,7 +300,7 @@ impl<'a, 'g> ImageGroups<'a, 'g> {
         }
         Ok(AccessCapabilities::encoded_image())
     }
-    /// Verifies intersecting checksum coverage and returns actual bytes checked.
+    /// 验证相交的校验和覆盖范围，并返回实际校验的字节数。
     pub fn validate_unit(self, group: usize, ordinal: usize) -> Result<u32, EncodedImageError> {
         let unit = self
             .get(group)
@@ -331,32 +341,39 @@ pub struct ImageGroupIter<'a, 'g> {
 }
 impl<'a> Iterator for ImageGroupIter<'a, '_> {
     type Item = UnitGroup<'a>;
+    /// 返回下一个已准备的组，迭代结束时返回 `None`。
     fn next(&mut self) -> Option<Self::Item> {
         self.groups
             .next()
             .map(|group| group.expect("prepared group"))
     }
+    /// 跳过 `n` 个组并返回其后的组，越界时返回 `None`。
     fn nth(&mut self, n: usize) -> Option<Self::Item> {
         self.groups
             .nth(n)
             .map(|group| group.expect("prepared group"))
     }
+    /// 返回剩余组数量的下界与上界。
     fn size_hint(&self) -> (usize, Option<usize>) {
         self.groups.size_hint()
     }
+    /// 返回本迭代器剩余的组数量。
     fn count(self) -> usize {
         self.groups.len()
     }
+    /// 消耗迭代器并返回最后一个组。
     fn last(mut self) -> Option<Self::Item> {
         self.next_back()
     }
 }
 impl DoubleEndedIterator for ImageGroupIter<'_, '_> {
+    /// 从尾部返回下一个已准备的组，迭代结束时返回 `None`。
     fn next_back(&mut self) -> Option<Self::Item> {
         self.groups
             .next_back()
             .map(|group| group.expect("prepared group"))
     }
+    /// 从尾部跳过 `n` 个组并返回其后的组，越界时返回 `None`。
     fn nth_back(&mut self, n: usize) -> Option<Self::Item> {
         self.groups
             .nth_back(n)
@@ -364,6 +381,7 @@ impl DoubleEndedIterator for ImageGroupIter<'_, '_> {
     }
 }
 impl ExactSizeIterator for ImageGroupIter<'_, '_> {
+    /// 返回剩余组数量。
     fn len(&self) -> usize {
         self.groups.len()
     }
@@ -451,6 +469,7 @@ pub enum EncodedImageError {
 }
 
 impl From<super::color_table::ColorTableError> for EncodedImageError {
+    /// 把调色板表错误映射为对应的图像错误。
     fn from(error: super::color_table::ColorTableError) -> Self {
         use super::color_table::ColorTableError;
         match error {

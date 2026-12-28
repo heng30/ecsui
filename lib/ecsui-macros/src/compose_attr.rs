@@ -7,6 +7,7 @@ use quote::{format_ident, quote, quote_spanned};
 use syn::spanned::Spanned;
 use syn::visit_mut::VisitMut;
 
+/// 展开 `#[compose]`：校验属性参数与函数签名，把 `model!(...)` 与 `prop!(...)` 参数降级为绑定共享类型，将 `res!`、`animated!` 与 `ui!` 调用改写为以 `cx` 为作用域的表达式，并返回生成闭包工厂的函数。
 pub fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
     let is_export = if !attr.is_empty() {
         let is_export = syn::parse2::<syn::Ident>(attr.clone())
@@ -288,6 +289,7 @@ struct ArgumentImplTraits {
 }
 
 impl VisitMut for ArgumentImplTraits {
+    /// 把 `impl Trait` 参数类型替换为新的泛型参数，并把原约束与参数上的条件属性挂到该泛型参数上。
     fn visit_type_mut(&mut self, ty: &mut syn::Type) {
         if let syn::Type::ImplTrait(implementation) = ty {
             let name = format_ident!(
@@ -314,6 +316,7 @@ struct ResourceExpressions {
     models: Vec<syn::Ident>,
 }
 
+/// 改事件处理函数体内的组合调用：绑定模型与属性的 `ui!` 调用共享值，并把 `res!` 资源表达式降级为 `cx` 接收者；遇到错误时返回。
 pub(crate) fn prepare_event_composition(
     body: &mut syn::Block,
     captures: Vec<syn::Ident>,
@@ -336,6 +339,7 @@ pub(crate) fn prepare_event_composition(
 }
 
 impl VisitMut for ResourceExpressions {
+    /// 遍历语句块，在每处理完一条局部绑定后移除被遮蔽的模型名，块结束时恢复外层模型集合。
     fn visit_block_mut(&mut self, block: &mut syn::Block) {
         let saved = self.models.clone();
         for statement in &mut block.stmts {
@@ -348,6 +352,7 @@ impl VisitMut for ResourceExpressions {
         self.models = saved;
     }
 
+    /// 遍历闭包体前先移除被闭包参数遮蔽的模型名，退出闭包后恢复外层模型集合。
     fn visit_expr_closure_mut(&mut self, closure: &mut syn::ExprClosure) {
         let saved = self.models.clone();
         self.models.retain(|name| {
@@ -360,6 +365,7 @@ impl VisitMut for ResourceExpressions {
         self.models = saved;
     }
 
+    /// 遍历表达式：把 `animated!(transition, expr)` 改写为 `cx.animated_value(...)` 并按需共享模型，同时把资源宏接收者降级为 `cx` 调用；遇到解析错误时记录并终止遍历。
     fn visit_expr_mut(&mut self, expression: &mut syn::Expr) {
         if self.error.is_some() {
             return;
@@ -409,11 +415,14 @@ impl VisitMut for ResourceExpressions {
         syn::visit_mut::visit_expr_mut(self, expression);
     }
 
+    /// 跳过嵌套项，不进入其内部进行表达式改写。
     fn visit_item_mut(&mut self, _item: &mut syn::Item) {}
 
+    /// 跳过宏调用内部，保留其原始词法单元不做改写。
     fn visit_macro_mut(&mut self, _macro_call: &mut syn::Macro) {}
 }
 
+/// 递归剥离括号与分组，把方法调用接收者中的资源宏改写为 `cx` 的资源访问调用；解析失败时返回错误。
 fn lower_resource_receiver(receiver: &mut syn::Expr) -> syn::Result<()> {
     match receiver {
         syn::Expr::Paren(parenthesized) => lower_resource_receiver(&mut parenthesized.expr),
@@ -457,6 +466,7 @@ struct BoundUiCalls {
 }
 
 impl VisitMut for BoundUiCalls {
+    /// 遍历语句块，在处理完局部绑定后移除被遮蔽的捕获名与属性名，块结束时恢复外层集合。
     fn visit_block_mut(&mut self, block: &mut syn::Block) {
         let saved = (self.captures.clone(), self.props.clone());
         for statement in &mut block.stmts {
@@ -471,6 +481,7 @@ impl VisitMut for BoundUiCalls {
         (self.captures, self.props) = saved;
     }
 
+    /// 遍历闭包体前移除被闭包参数遮蔽的捕获名与属性名，退出闭包后恢复外层集合。
     fn visit_expr_closure_mut(&mut self, closure: &mut syn::ExprClosure) {
         let saved = (self.captures.clone(), self.props.clone());
         self.captures.retain(|name| {
@@ -489,6 +500,7 @@ impl VisitMut for BoundUiCalls {
         (self.captures, self.props) = saved;
     }
 
+    /// 对 `ui!` 宏调用改写其中的模型与属性捕获：函数式调用展开为共享值参数，其余形式在词法单元前注入 `__ecsui_bind(...)` 绑定语句；非 `ui` 宏保持原样。
     fn visit_macro_mut(&mut self, macro_call: &mut syn::Macro) {
         if !is_ui_macro(&macro_call.path) {
             return;
@@ -524,6 +536,7 @@ impl VisitMut for BoundUiCalls {
     }
 }
 
+/// 判断路径是否为受支持的 `ui` 宏路径：`ui`、`ecsui::ui`、`crate::ui` 或带前导冒号的 `::ecsui::ui`。
 fn is_ui_macro(path: &syn::Path) -> bool {
     let mut segments = path.segments.iter();
     match (segments.next(), segments.next(), segments.next()) {
@@ -535,6 +548,7 @@ fn is_ui_macro(path: &syn::Path) -> bool {
     }
 }
 
+/// 尝试把词法单元解析为函数调用表达式，仅当被调路径末段以 ASCII 小写字母或下划线开头时返回该调用。
 fn parse_compose_call(tokens: &TokenStream) -> Option<syn::ExprCall> {
     let syn::Expr::Call(call) = syn::parse2::<syn::Expr>(tokens.clone()).ok()? else {
         return None;
@@ -555,10 +569,12 @@ mod tests {
     use super::expand;
     use quote::quote;
 
+    /// 判断展开结果中是否包含 `compile_error` 调用。
     fn contains_compile_error(tokens: &proc_macro2::TokenStream) -> bool {
         tokens.to_string().contains("compile_error")
     }
 
+    /// 从展开后的工厂函数中取出内部执行闭包，结构不符合预期时 panic。
     fn execution_body(factory: &syn::ItemFn) -> &syn::ExprClosure {
         let syn::Stmt::Expr(syn::Expr::Closure(factory), _) = &factory.block.stmts[0] else {
             panic!("the factory must return a closure");
@@ -575,6 +591,7 @@ mod tests {
         body
     }
 
+    /// 从展开后的工厂函数中取出执行闭包的语句块，结构不符合预期时 panic。
     fn execution_block(factory: &syn::ItemFn) -> &syn::Block {
         let syn::Expr::Block(body) = &*execution_body(factory).body else {
             panic!("the execution body must be a block");
@@ -582,6 +599,7 @@ mod tests {
         &body.block
     }
 
+    /// 断言展开结果返回接收参数的工厂闭包，执行体保留原有参数模式与泛型参数。
     #[test]
     fn returns_a_stack_factory_with_execution_local_parameters() {
         let output = expand(
@@ -624,6 +642,7 @@ mod tests {
         }
     }
 
+    /// 断言简单函数展开后注入 `cx` 与 `UiScope` 参数且无编译错误。
     #[test]
     fn injects_cx_on_simple_function() {
         let output = expand(quote! {}, quote! { fn build() {} });
@@ -632,6 +651,7 @@ mod tests {
         assert!(!contains_compile_error(&output));
     }
 
+    /// 断言必填、可选、可变资源操作与网关资源操作都降级为 `cx` 接收者调用，且不新增参数或泛型。
     #[test]
     fn lowers_all_resource_operations_into_same_scope_receivers() {
         let output = expand(
@@ -664,6 +684,7 @@ mod tests {
         assert_eq!(execution_body(&function).inputs.len(), 2);
     }
 
+    /// 断言块、循环、分支与同步闭包中的资源宏都会降级为 `cx` 接收者调用。
     #[test]
     fn resource_operations_lower_through_blocks_and_synchronous_closures() {
         let output = expand(
@@ -693,6 +714,7 @@ mod tests {
         assert!(!contains_compile_error(&output));
     }
 
+    /// 断言资源降级不进入嵌套项、嵌套属性宏与外来宏词法单元，同时仍绑定 `ui!` 调用中的模型捕获。
     #[test]
     fn resource_lowering_leaves_nested_items_and_macro_tokens_to_their_contexts() {
         let output = expand(
@@ -734,6 +756,7 @@ mod tests {
         assert_eq!(rendered.matches("SharedValue :: share").count(), 1);
     }
 
+    /// 断言非法的资源表达式写法与参数位置都会产生编译错误，且不扩展参数或泛型列表。
     #[test]
     fn compose_resource_expressions_reject_unsupported_access_without_extending_parameters() {
         for role in [
@@ -755,6 +778,7 @@ mod tests {
         assert!(parameter.to_string().contains("not available"));
     }
 
+    /// 断言必填与可选模型角色被改写为共享类型，普通参数保持不变。
     #[test]
     fn lowers_required_and_optional_model_roles_only() {
         let output = expand(
@@ -778,6 +802,7 @@ mod tests {
         assert!(!contains_compile_error(&output));
     }
 
+    /// 断言每个模型参数都会在用户函数体之前生成 `assert_binding` 校验语句。
     #[test]
     fn validates_every_model_role_before_the_authored_body() {
         let output = expand(
@@ -803,6 +828,7 @@ mod tests {
         );
     }
 
+    /// 断言块式 `ui!` 调用注入绑定语句，而直接 `ui!(child(...))` 调用把模型参数展开为共享值。
     #[test]
     fn marks_ui_trees_and_shares_direct_calls() {
         let output = expand(
@@ -829,6 +855,7 @@ mod tests {
         );
     }
 
+    /// 断言直接调用中只有裸模型标识符参数被共享，其他表达式原样保留。
     #[test]
     fn only_bare_model_arguments_are_shared_in_direct_calls() {
         let output = expand(
@@ -844,6 +871,7 @@ mod tests {
         assert!(rendered.contains("plain , game . clone () , & game"));
     }
 
+    /// 断言仅受支持的 `ui` 宏路径会被改写，其他模块下的 `ui!` 保持不变。
     #[test]
     fn recognizes_only_supported_qualified_ui_paths() {
         let output = expand(
@@ -872,6 +900,7 @@ mod tests {
         assert!(rendered.contains("other :: ui ! { Button () on Tap"));
     }
 
+    /// 断言未知属性参数报错、`export` 合法并抑制死代码警告，无参数时不加抑制。
     #[test]
     fn rejects_unknown_attribute_arguments_and_accepts_export() {
         let output = expand(quote! { unexpected }, quote! { fn build() {} });
@@ -887,6 +916,7 @@ mod tests {
         assert!(!plain.to_string().contains("allow (dead_code)"));
     }
 
+    /// 断言 `#[compose]` 不支持的绑定角色会报错。
     #[test]
     fn rejects_roles_not_available_to_compose() {
         let output = expand(quote! {}, quote! { fn build(time: res!(Time)) {} });
@@ -894,6 +924,7 @@ mod tests {
         assert!(output.to_string().contains("not available"));
     }
 
+    /// 断言 `#[compose]` 的模型参数不支持字段投影形式。
     #[test]
     fn rejects_model_field_projections() {
         let output = expand(
@@ -904,6 +935,7 @@ mod tests {
         assert!(output.to_string().contains("registered instances"));
     }
 
+    /// 断言非简单标识符的模型参数模式会报错。
     #[test]
     fn rejects_non_plain_model_parameter_patterns() {
         let output = expand(quote! {}, quote! { fn build((game,): model!(Game)) {} });
@@ -911,6 +943,7 @@ mod tests {
         assert!(output.to_string().contains("plain identifier"));
     }
 
+    /// 断言 `#[compose]` 不支持 async 函数。
     #[test]
     fn rejects_async_functions() {
         let output = expand(quote! {}, quote! { async fn build() {} });
@@ -918,6 +951,7 @@ mod tests {
         assert!(output.to_string().contains("async"));
     }
 
+    /// 断言带泛型参数的函数展开后签名保持不变。
     #[test]
     fn preserves_generic_functions() {
         let output = expand(
@@ -930,6 +964,7 @@ mod tests {
         assert!(!contains_compile_error(&output));
     }
 
+    /// 断言 `#[compose]` 应用于非函数项时报错。
     #[test]
     fn rejects_non_functions() {
         let output = expand(quote! {}, quote! { struct Card; });
@@ -937,6 +972,7 @@ mod tests {
         assert!(output.to_string().contains("functions only"));
     }
 
+    /// 断言参数已命名为 `cx` 时返回错误，避免与注入的 `cx` 冲突。
     #[test]
     fn rejects_existing_cx_parameter() {
         let output = expand(quote! {}, quote! { fn build(cx: i32) {} });

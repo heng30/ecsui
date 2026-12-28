@@ -1,10 +1,10 @@
-//! Shared normalization of property transition declarations.
+//! 属性过渡声明的共享归一化逻辑。
 
 use crate::attr::DsAttr;
 use ecsui_schema::anim::{ANIM_SLOTS, AnimSlot};
 use syn::{Expr, Ident, spanned::Spanned};
 
-/// Read the two static presence declarations shared by both UI backends.
+/// 读取两个 UI 后端共享的 `enter`/`exit` 两个静态 presence 声明。
 pub fn parse_presence(attrs: &[DsAttr]) -> syn::Result<(Option<Expr>, Option<Expr>)> {
     let mut enter = None;
     let mut exit = None;
@@ -43,6 +43,17 @@ pub struct TransitionIr {
     pub value: Expr,
 }
 
+/// 解析 `animate: (key = transition, ...)` 声明，并把每个键归一化为对应的动画槽位列表。
+///
+/// # 参数
+/// - `value`: 括号或元组形式的 `key = transition` 表达式
+/// - `custom`: 为 `true` 时允许未在 `ANIM_SLOTS` 中登记的键
+///
+/// # 返回值
+/// 按声明顺序返回每个键的归一化结果
+///
+/// # 错误
+/// 表达式不是括号/元组、条目不是 `key = transition`、键不是简单标识符、键未知（`custom` 为 `false` 时）或键/槽位重复时返回错误
 pub fn parse_transitions(value: &Expr, custom: bool) -> syn::Result<Vec<TransitionIr>> {
     let entries: Vec<&Expr> = match value {
         Expr::Paren(paren) => vec![&paren.expr],
@@ -94,6 +105,13 @@ pub fn parse_transitions(value: &Expr, custom: bool) -> syn::Result<Vec<Transiti
     Ok(transitions)
 }
 
+/// 校验 `transform` 不能与拆分后的变换属性同时出现。
+///
+/// # 参数
+/// - `attrs`: 解析后的 `style!` 属性列表
+///
+/// # 错误
+/// 同时存在 `transform` 与 `translate`/`translate_x`/`translate_y`/`scale`/`scale_x`/`scale_y`/`rotate`/`rotate_deg` 时返回错误
 pub fn validate_transform_attributes(attrs: &[DsAttr]) -> syn::Result<()> {
     if attrs
         .iter()
@@ -123,7 +141,7 @@ pub fn validate_transform_attributes(attrs: &[DsAttr]) -> syn::Result<()> {
     Ok(())
 }
 
-/// Canonical fields written by a transform attribute, in axis order.
+/// 变换属性按轴顺序归一化后写入的字段名。
 pub fn transform_fields(name: &str) -> &'static [&'static str] {
     match name {
         "translate" => &["translate_x", "translate_y"],
@@ -144,6 +162,7 @@ mod tests {
     use super::*;
     use quote::quote;
 
+    /// 验证简写动画键归一化为不同的内置槽位，未知键在默认模式下被拒绝而自定义模式放行。
     #[test]
     fn shorthands_normalize_into_distinct_builtin_slots() {
         let expression = syn::parse2(quote!((

@@ -5,7 +5,7 @@ use crate::image::{
     BufferRequirements, PlaneGeometry, PlaneMemoryLayout, SurfacePlanError, SurfaceRequirements,
 };
 
-/// Local decoded storage and the source-plane region represented by one unit.
+/// 单个单元对应的本地解码存储与源平面区域。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct UnitPlane {
     index: u8,
@@ -15,24 +15,39 @@ pub struct UnitPlane {
 }
 
 impl UnitPlane {
+    /// 返回该平面在原始表面中的平面索引。
+    ///
+    /// # 返回值
+    /// 返回原始表面平面索引，而不是重编号后的输出槽位。
     pub const fn index(self) -> u8 {
         self.index
     }
+    /// 返回该单元在源表面平面上覆盖的矩形区域。
+    ///
+    /// # 返回值
+    /// 返回以表面或平面元素坐标表示的源区域。
     pub const fn source_region(self) -> Region {
         self.source_region
     }
+    /// 返回按源区域尺寸裁剪后的平面几何描述。
+    ///
+    /// # 返回值
+    /// 返回该单元本地输出平面的几何信息。
     pub const fn geometry(self) -> PlaneGeometry {
         self.geometry
     }
+    /// 返回该单元在输出缓冲区中的内存布局。
+    ///
+    /// # 返回值
+    /// 返回包含偏移、步长与对齐的平面内存布局。
     pub const fn memory(self) -> PlaneMemoryLayout {
         self.memory
     }
 }
 
-/// Caller-owned decoded-unit allocation, independent of encoded input storage.
+/// 调用方拥有的解码单元分配方案，独立于编码输入存储。
 ///
-/// Only selected planes are allocated. Source origins are retained for later
-/// placement; this is not an in-place writeback plan for a full-surface buffer.
+/// 仅分配被选中的平面。源原点会保留以供后续放置；这并非针对整个表面缓冲区的原地写回方案。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct UnitMemoryPlan {
     surface: SurfaceDescriptor,
@@ -43,6 +58,16 @@ pub struct UnitMemoryPlan {
 }
 
 impl DecodeUnitRef<'_> {
+    /// 计算将该单元解码到调用方缓冲区所需的内存分配方案。
+    ///
+    /// # 参数
+    /// - `requirements`: 目标表面的基础对齐、平面步长与宽高倍数等要求。
+    ///
+    /// # 返回值
+    /// 返回按顺序排列各选中平面布局的 `UnitMemoryPlan`。
+    ///
+    /// # 错误
+    /// 要求校验失败、步长倍数非法或大小溢出时返回 `SurfacePlanError`。
     pub fn memory_plan(
         self,
         requirements: SurfaceRequirements,
@@ -70,11 +95,18 @@ impl DecodeUnitRef<'_> {
 }
 
 impl UnitMemoryPlan {
-    /// Original logical surface; output planes have their own local extents.
+    /// 原始逻辑表面；输出平面各自拥有本地范围。
     pub const fn source_surface(self) -> SurfaceDescriptor {
         self.surface
     }
 
+    /// 计算所有选中平面逻辑采样行占用的总字节数。
+    ///
+    /// # 返回值
+    /// 返回各选中平面最小步长乘高度的字节总和。
+    ///
+    /// # Panic
+    /// 平面几何缺少最小步长或字节数运算溢出时 panic。
     pub(crate) fn sample_byte_len(self) -> usize {
         self.planes().fold(0usize, |total, plane| {
             let geometry = plane.geometry();
@@ -85,25 +117,45 @@ impl UnitMemoryPlan {
         })
     }
 
+    /// 返回构建方案时使用的表面要求。
+    ///
+    /// # 返回值
+    /// 返回调用方传入的 `SurfaceRequirements`。
     pub const fn requirements(self) -> SurfaceRequirements {
         self.requirements
     }
+    /// 返回输出缓冲区所需的字节长度与基础对齐。
+    ///
+    /// # 返回值
+    /// 返回可用于校验目标缓冲区的 `BufferRequirements`。
     pub const fn buffer_requirements(self) -> BufferRequirements {
         self.buffer
     }
+    /// 返回输出缓冲区所需的字节总长度。
+    ///
+    /// # 返回值
+    /// 返回以字节为单位的缓冲区长度。
     pub const fn byte_len(self) -> u32 {
         self.buffer.byte_len() as u32
     }
+    /// 返回输出缓冲区所需的基础对齐。
+    ///
+    /// # 返回值
+    /// 返回以字节为单位的对齐值。
     pub const fn base_alignment(self) -> crate::ByteAlignment {
         self.buffer.base_alignment()
     }
+    /// 返回该方案中分配的平面数量。
+    ///
+    /// # 返回值
+    /// 返回被选中且存在的平面个数。
     pub fn plane_count(self) -> u8 {
         match self.planes {
             GroupPlanes::Joint(mask) => mask.count_ones() as u8,
             GroupPlanes::Plane(_) => 1,
         }
     }
-    /// Looks up the original surface plane index, not a renumbered output slot.
+    /// 按原始表面平面索引查找平面，而不是重编号后的输出槽位。
     pub fn plane(self, index: u8) -> Option<UnitPlane> {
         if index >= self.surface.plane_count() || !self.planes.contains(index) {
             return None;
@@ -123,6 +175,10 @@ impl UnitMemoryPlan {
         None
     }
 
+    /// 返回遍历所有选中平面的迭代器。
+    ///
+    /// # 返回值
+    /// 返回按原始表面索引顺序迭代的 `UnitPlanes`。
     pub fn planes(self) -> UnitPlanes {
         UnitPlanes {
             plan: self,
@@ -132,6 +188,20 @@ impl UnitMemoryPlan {
         }
     }
 
+    /// 计算指定平面在给定前置结束偏移处的几何与内存布局。
+    ///
+    /// # 参数
+    /// - `index`: 原始表面平面索引。
+    /// - `previous_end`: 前一个已规划平面占用的结束字节偏移。
+    ///
+    /// # 返回值
+    /// 平面未选中时返回 `Ok(None)`，否则返回对应 `UnitPlane`。
+    ///
+    /// # 错误
+    /// 平面布局无法满足表面要求时返回 `SurfacePlanError`。
+    ///
+    /// # Panic
+    /// 当 `index` 超出表面平面数量时 panic。
     fn planned_plane(
         self,
         index: u8,
@@ -157,7 +227,7 @@ impl UnitMemoryPlan {
     }
 }
 
-/// Iterates selected output planes, retaining their original surface indices.
+/// 迭代选中的输出平面，并保留它们的原始表面索引。
 #[derive(Clone, Debug)]
 pub struct UnitPlanes {
     plan: UnitMemoryPlan,
@@ -167,6 +237,10 @@ pub struct UnitPlanes {
 }
 impl Iterator for UnitPlanes {
     type Item = UnitPlane;
+    /// 返回下一个选中平面，跳过未选中的平面。
+    ///
+    /// # 返回值
+    /// 还有选中平面时返回 `Some`，否则返回 `None`。
     fn next(&mut self) -> Option<Self::Item> {
         while self.front < self.back {
             let index = self.front;
@@ -178,12 +252,20 @@ impl Iterator for UnitPlanes {
         }
         None
     }
+    /// 返回剩余平面数量的上下界提示。
+    ///
+    /// # 返回值
+    /// 返回上下界相等的 `(len, Some(len))`。
     fn size_hint(&self) -> (usize, Option<usize>) {
         let len = self.remaining as usize;
         (len, Some(len))
     }
 }
 impl DoubleEndedIterator for UnitPlanes {
+    /// 从末尾返回下一个选中平面，跳过未选中的平面。
+    ///
+    /// # 返回值
+    /// 还有选中平面时返回 `Some`，否则返回 `None`。
     fn next_back(&mut self) -> Option<Self::Item> {
         while self.front < self.back {
             self.back -= 1;
@@ -196,6 +278,10 @@ impl DoubleEndedIterator for UnitPlanes {
     }
 }
 impl ExactSizeIterator for UnitPlanes {
+    /// 返回尚未迭代的选中平面数量。
+    ///
+    /// # 返回值
+    /// 返回剩余平面个数。
     fn len(&self) -> usize {
         self.remaining as usize
     }
@@ -211,10 +297,15 @@ mod tests {
         media::CodingRecord,
     };
 
+    /// 构造一个用于测试的固定编码记录。
+    ///
+    /// # 返回值
+    /// 返回编码 ID 为 19、参数为空且引用编号为 1 的 `CodingRecord`。
     fn coding() -> CodingRecord<'static> {
         CodingRecord::new(CodingId::new(19), 1, &[])
     }
 
+    /// 验证奇数尺寸的联合单元保留源区域，并按各自独立性对齐输出缓冲区。
     #[test]
     fn odd_joint_edges_keep_source_regions_and_independent_output_alignment() {
         let surface = SurfaceDescriptor::new(
@@ -263,6 +354,7 @@ mod tests {
         );
     }
 
+    /// 验证平面单元保留原始平面索引，且不为缺失的平面分配空间。
     #[test]
     fn planar_units_keep_original_indices_without_allocating_absent_planes() {
         let surface = SurfaceDescriptor::new(
@@ -299,6 +391,7 @@ mod tests {
         }
     }
 
+    /// 验证输入对齐与亚字节源原点不影响输出布局规则，并检查非法要求与溢出错误。
     #[test]
     fn input_alignment_and_sub_byte_origins_do_not_change_output_rules() {
         let rgba =
@@ -354,6 +447,7 @@ mod tests {
         );
     }
 
+    /// 验证整单元与整表面的内存规划在所有采样布局下遵循相同的布局规则。
     #[test]
     fn whole_unit_and_surface_plans_share_all_layout_rules() {
         let layouts = (0..=255)

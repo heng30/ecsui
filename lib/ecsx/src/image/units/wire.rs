@@ -13,22 +13,23 @@ use crate::media::{
 };
 use crate::wire::{read_u32_le, write_u32_le};
 
+/// 线格式中单元组记录的固定字节长度。
 pub(crate) const UNIT_GROUP_RECORD_LEN: usize = 36;
 
-/// Selected-cell representation in a group's combined UNIT_INDEX body.
+/// 组组合 `UNIT_INDEX` 主体中选中单元的表示形式。
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) enum GroupSelection {
     #[default]
     All,
-    /// Number of strictly ordered u32 grid-cell ordinals.
+    /// 严格有序的 `u32` 网格单元序号的数量。
     List(u32),
     Bitmap,
 }
 
-/// One fixed-width shared group record, independent of the number of tiles.
+/// 固定宽度的共享单元组记录，与瓦片数量无关。
 ///
-/// DATA and UNIT_INDEX offsets are relative to their respective section bodies.
-/// Selection bytes precede byte-range index bytes; their lengths are derived.
+/// `DATA` 与 `UNIT_INDEX` 偏移均相对于各自区段主体。
+/// 选择字节位于字节范围索引字节之前；它们的长度可推导得到。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct UnitGroupRecord {
     coding_index: u32,
@@ -44,7 +45,7 @@ pub(crate) struct UnitGroupRecord {
 }
 
 impl UnitGroupRecord {
-    /// Describes a whole-surface, fixed-size, independent group by default.
+    /// 默认描述一个整表面、固定大小且独立的单元组。
     pub fn new(coding_index: u32, data: Range<u32>) -> Result<Self, UnitGroupRecordError> {
         let data_size = data
             .end
@@ -64,63 +65,137 @@ impl UnitGroupRecord {
         })
     }
 
+    /// 返回组数据在 `DATA` 区段主体中的字节范围。
+    ///
+    /// # 返回值
+    /// 返回相对 `DATA` 区段主体的偏移范围。
     pub fn data_range(self) -> Range<u32> {
         self.data_offset..self.data_offset + self.data_size
     }
+    /// 返回 `UNIT_INDEX` 主体内的索引偏移。
+    ///
+    /// # 返回值
+    /// 返回以字节为单位的索引起始偏移。
     #[cfg(test)]
     pub(crate) const fn index_offset(self) -> u32 {
         self.index_offset
     }
+    /// 返回可选的单元索引编码形式。
+    ///
+    /// # 返回值
+    /// 未启用范围索引时返回 `None`，否则返回对应的 `UnitIndexEncoding`。
     #[cfg(test)]
     pub(crate) const fn index_encoding(self) -> Option<UnitIndexEncoding> {
         self.index_encoding
     }
+    /// 返回选中的单元表示形式。
+    ///
+    /// # 返回值
+    /// 返回 `GroupSelection` 中的一种选择形式。
     #[cfg(test)]
     pub(crate) const fn selection(self) -> GroupSelection {
         self.selection
     }
+    /// 返回该组相对于前一组的数据引用模式。
+    ///
+    /// # 返回值
+    /// 返回独立或引用前组的模式。
     pub const fn reference(self) -> ReferenceMode {
         self.reference
     }
+    /// 返回数据首地址必须满足的对齐要求。
+    ///
+    /// # 返回值
+    /// 返回以字节为单位的输入对齐。
     pub const fn input_alignment(self) -> ByteAlignment {
         self.input_alignment
     }
 
-    /// Conservative resolution cost for a validated media payload's index span.
+    /// 对已校验媒体负载的索引跨度给出保守的解析工作代价估计。
     pub(crate) fn resolution_work(self, index_bytes: usize) -> u64 {
         1 + u64::from(self.data_size) + index_bytes as u64
     }
 
+    /// 设置网格瓦片尺寸，覆盖默认的整表面单瓦片。
+    ///
+    /// # 参数
+    /// - `width`: 横向瓦片数量。
+    /// - `height`: 纵向瓦片数量。
+    ///
+    /// # 返回值
+    /// 返回更新后的记录。
     pub const fn with_tiles(mut self, width: u32, height: u32) -> Self {
         self.tiles = Some((width, height));
         self
     }
+    /// 设置参与编码的平面集合。
+    ///
+    /// # 参数
+    /// - `planes`: 联合平面掩码或单个平面选择。
+    ///
+    /// # 返回值
+    /// 返回更新后的记录。
     pub const fn with_planes(mut self, planes: GroupPlanes) -> Self {
         self.planes = Some(planes);
         self
     }
+    /// 设置 `UNIT_INDEX` 主体内的索引偏移。
+    ///
+    /// # 参数
+    /// - `offset`: 相对主体起始的字节偏移。
+    ///
+    /// # 返回值
+    /// 返回更新后的记录。
     pub const fn with_index_offset(mut self, offset: u32) -> Self {
         self.index_offset = offset;
         self
     }
+    /// 设置单元索引编码。
+    ///
+    /// # 参数
+    /// - `encoding`: 索引范围编码形式。
+    ///
+    /// # 返回值
+    /// 返回更新后的记录。
     pub const fn with_index_encoding(mut self, encoding: UnitIndexEncoding) -> Self {
         self.index_encoding = Some(encoding);
         self
     }
+    /// 设置选中的单元表示形式。
+    ///
+    /// # 参数
+    /// - `selection`: 选择形式（全选、列表或位图）。
+    ///
+    /// # 返回值
+    /// 返回更新后的记录。
     pub const fn with_selection(mut self, selection: GroupSelection) -> Self {
         self.selection = selection;
         self
     }
+    /// 设置数据引用模式。
+    ///
+    /// # 参数
+    /// - `reference`: 独立或引用前组的模式。
+    ///
+    /// # 返回值
+    /// 返回更新后的记录。
     pub const fn with_reference(mut self, reference: ReferenceMode) -> Self {
         self.reference = reference;
         self
     }
+    /// 设置输入数据首地址的对齐要求。
+    ///
+    /// # 参数
+    /// - `alignment`: 以字节为单位的对齐值。
+    ///
+    /// # 返回值
+    /// 返回更新后的记录。
     pub const fn with_input_alignment(mut self, alignment: ByteAlignment) -> Self {
         self.input_alignment = alignment;
         self
     }
 
-    /// Reads the first complete record without aligned casts or DATA access.
+    /// 读取首个完整记录，不进行对齐转换，也不访问 `DATA`。
     pub fn open(bytes: &[u8]) -> Result<Self, UnitGroupRecordError> {
         let bytes = bytes
             .get(..UNIT_GROUP_RECORD_LEN)
@@ -184,6 +259,13 @@ impl UnitGroupRecord {
         Ok(record)
     }
 
+    /// 校验记录并序列化为固定长度的线格式字节。
+    ///
+    /// # 返回值
+    /// 返回 `UNIT_GROUP_RECORD_LEN` 字节的编码记录。
+    ///
+    /// # 错误
+    /// 记录字段不合法或无法规范编码时返回 `UnitGroupRecordError`。
     pub fn encode_record(self) -> Result<[u8; UNIT_GROUP_RECORD_LEN], UnitGroupRecordError> {
         self.validate()?;
         let mut bytes = [0; UNIT_GROUP_RECORD_LEN];
@@ -227,6 +309,19 @@ impl UnitGroupRecord {
         Ok(bytes)
     }
 
+    /// 使用给定编码表在测试中解析该组。
+    ///
+    /// # 参数
+    /// - `surface`: 目标表面描述符。
+    /// - `codings`: 编码记录表。
+    /// - `data`: `DATA` 区段字节。
+    /// - `indexes`: `UNIT_INDEX` 区段字节。
+    ///
+    /// # 返回值
+    /// 解析成功时返回绑定数据的 `UnitGroup`。
+    ///
+    /// # 错误
+    /// 记录、区段或索引校验失败时返回 `UnitGroupRecordError`。
     #[cfg(test)]
     pub(crate) fn resolve<'a>(
         self,
@@ -239,6 +334,19 @@ impl UnitGroupRecord {
             .map(|(group, _)| group)
     }
 
+    /// 解析该组并同时返回所使用的 `UNIT_INDEX` 字节范围。
+    ///
+    /// # 参数
+    /// - `surface`: 目标表面描述符。
+    /// - `codings`: 编码记录表。
+    /// - `data`: `DATA` 区段字节。
+    /// - `indexes`: `UNIT_INDEX` 区段字节。
+    ///
+    /// # 返回值
+    /// 返回解析后的组及其占用的索引字节范围。
+    ///
+    /// # 错误
+    /// 记录、区段或索引校验失败时返回 `UnitGroupRecordError`。
     #[cfg(test)]
     pub(crate) fn resolve_with_index_range<'a>(
         self,
@@ -250,6 +358,19 @@ impl UnitGroupRecord {
         self.resolve_with(surface, data, indexes, |index| codings.get(index as usize))
     }
 
+    /// 使用任意编码查找函数解析该组，并返回组与索引范围。
+    ///
+    /// # 参数
+    /// - `surface`: 目标表面描述符。
+    /// - `data`: `DATA` 区段字节。
+    /// - `indexes`: `UNIT_INDEX` 区段字节。
+    /// - `coding_at`: 根据编码索引查找编码记录的回调。
+    ///
+    /// # 返回值
+    /// 返回绑定数据的组及其占用的索引字节范围。
+    ///
+    /// # 错误
+    /// 记录、区段或索引校验失败时返回 `UnitGroupRecordError`。
     pub(crate) fn resolve_with<'a>(
         self,
         surface: SurfaceDescriptor,
@@ -272,6 +393,19 @@ impl UnitGroupRecord {
         ))
     }
 
+    /// 校验记录并把选择、索引与规则解析为尚未绑定数据的组布局。
+    ///
+    /// # 参数
+    /// - `surface`: 目标表面描述符。
+    /// - `data_len`: `DATA` 区段长度。
+    /// - `indexes`: `UNIT_INDEX` 区段字节。
+    /// - `coding_at`: 根据编码索引查找编码记录的回调。
+    ///
+    /// # 返回值
+    /// 返回组布局及其占用的索引字节范围。
+    ///
+    /// # 错误
+    /// 记录、区段、选择或索引校验失败时返回 `UnitGroupRecordError`。
     pub(crate) fn layout_with<'a>(
         self,
         surface: SurfaceDescriptor,
@@ -357,6 +491,13 @@ impl UnitGroupRecord {
         ))
     }
 
+    /// 校验记录各字段的规范性与对齐约束。
+    ///
+    /// # 返回值
+    /// 记录合法时返回 `Ok(())`。
+    ///
+    /// # 错误
+    /// 瓦片尺寸为零、平面掩码为空、数据未对齐或索引偏移不规范时返回 `UnitGroupRecordError`。
     pub(crate) fn validate(self) -> Result<(), UnitGroupRecordError> {
         if self
             .tiles
@@ -386,7 +527,7 @@ impl UnitGroupRecord {
     }
 }
 
-/// Failure while validating stored encoded-group metadata.
+/// 校验存储的编码组元数据时产生的失败。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum EncodedGroupError {
@@ -420,15 +561,22 @@ mod tests {
     use crate::image::{ColorDescription, Region, SampleLayout};
     use alloc::vec;
 
+    /// 测试用 `CODINGS` 区段字节，含一个编码 ID 为 `0x1234`、参数为 `[8, 9]` 的编码记录。
     const CODINGS: [u8; 14] = [1, 0, 0, 0, 0x34, 0x12, 7, 0, 2, 0, 0, 0, 8, 9];
+    /// 测试用规范 `UNIT_GROUP_RECORD` 字节序列。
     const RECORD: [u8; 36] = [
         0, 0, 0, 0, 4, 0, 0, 0, 8, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 1, 0,
         1, 1, 1, 0, 0, 0,
     ];
+    /// 测试用 `UNIT_INDEX` 主体字节，含选择数据与偏移范围。
     const INDEXES: [u8; 30] = [
         0xa5, 0xa5, 0, 0, 0, 0, 2, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 5, 0, 0, 0, 8, 0,
         0, 0,
     ];
+    /// 构造测试用的 `5x3` `NV12` 表面描述符。
+    ///
+    /// # 返回值
+    /// 返回使用 `BT709_YUV_LIMITED` 颜色描述的表面描述符。
     fn surface() -> SurfaceDescriptor {
         SurfaceDescriptor::new(
             5,
@@ -439,6 +587,7 @@ mod tests {
         .unwrap()
     }
 
+    /// 验证组范围校验不分配或借用数据，并检查数据越界。
     #[test]
     fn group_ranges_validate_without_allocating_or_borrowing_data() {
         let surface =
@@ -470,6 +619,7 @@ mod tests {
         );
     }
 
+    /// 验证对齐的组记录在进行精确 LZ4 流解码时排除填充字节。
     #[test]
     fn aligned_group_records_exclude_padding_from_exact_lz4_streams() {
         use crate::{coding::Lz4, image::SurfaceRequirements};
@@ -536,6 +686,7 @@ mod tests {
         }
     }
 
+    /// 验证独立组数据包解析相对基址并共享统一的组规则。
     #[test]
     fn independent_group_packet_resolves_relative_bases_and_shared_rules() {
         let record = UnitGroupRecord::open(&RECORD).unwrap();
@@ -570,6 +721,7 @@ mod tests {
         assert_eq!(authored, record);
     }
 
+    /// 验证所有选择形式与范围编码形式共享同一解析契约。
     #[test]
     fn selection_and_range_forms_share_one_resolution_contract() {
         let codings = CodingTable::open(&CODINGS).unwrap();
@@ -674,6 +826,7 @@ mod tests {
         );
     }
 
+    /// 验证畸形记录与越界解析范围在写入前被拒绝。
     #[test]
     fn malformed_records_and_resolved_bounds_are_rejected_before_writes() {
         for offset in [28, 30, 31, 32, 33, 34, 35] {
