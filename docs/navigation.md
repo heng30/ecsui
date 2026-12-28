@@ -1,25 +1,12 @@
-# Navigation paths {#navigation-paths}
+# 导航路径 {#navigation-paths}
 
-<ArchFlow kind="navigation-motion" />
+## 跟随控件边界 {#following-widget-bounds}
 
-## Following widget bounds {#following-widget-bounds}
-
-Attach `FollowBounds` to a widget to position it around another widget. It uses prepared `LayoutGeometry` outputs, including scrolling and transforms, and maps the target into the follower parent's coordinates. The follower does not occupy flex space; its children retain ordinary layout and padding.
-
-<EcsuiSnippet recipe="spring" label="FollowBounds" file="recipes.rs" height="240px">
-
-<<< @/examples/first-app/src/recipes.rs#recipe-spring{rust}
-
-<template #exercise>
-
-Tap across `MCU`, `Desktop`, and `Web` to retarget `FollowBounds` mid-flight with the `INTERACTIVE` spring.
-
-</template>
-
-</EcsuiSnippet>
+给控件挂载 `FollowBounds` 可将其定位在另一个控件周围。它使用准备好的 `LayoutGeometry` 输出（含滚动与变换），并把目标映射到跟随者父节点的坐标系中。跟随者不占用 flex 空间；其子节点保留常规布局与内边距。
 
 ```rust
 use ecsui::prelude::*;
+use ecsui::ui::element::view;
 use ecsui::ui::widgets::FollowBounds;
 
 #[compose]
@@ -37,7 +24,9 @@ fn selection() {
                 view()
                     .border_width(2)
                     .border_color(Color::rgb(80, 160, 240))
-                    .attach(FollowBounds::new(id("selected")).with_outset(3)),
+                    .attach_lazy(|cx| {
+                        FollowBounds::new(cx.find("selected").expect("selected")).with_outset(3)
+                    }),
             ),
     );
 }
@@ -49,46 +38,15 @@ app.compose(root, selection());
 app.render().unwrap();
 ```
 
-`with_content(true)` selects the target's content box after resolved padding. `with_outset(value)` expands the mapped rectangle; negative values inset it. `with_offset(x, y)` translates it. Both use the follower parent's logical coordinates. Rotation maps to an axis-aligned bounding rectangle rather than matching an arbitrary outline.
+`with_content(true)` 在解析内边距后选择目标的内容盒。`with_outset(value)` 扩展映射后的矩形；负值则内缩。`with_offset(x, y)` 平移它。两者都使用跟随者父节点的逻辑坐标。旋转会映射为轴对齐的包围矩形，而不是匹配任意轮廓。
 
-The follower respects its own ancestor clips and the target's ancestor clip. Hidden, deleted, detached, cyclic, or unmappable targets make the follower unavailable for drawing, input, and output reads until the relation becomes valid. Self-targets and targets inside the follower subtree are cyclic. Removing `FollowBounds` restores the authored `Style`; the component never overwrites that style. Use `follow_bounds::view()` for selective widget registration, or `with_default_widgets()` to include it automatically.
+跟随者遵守自身祖先的裁剪与目标祖先的裁剪。隐藏、已删除、已脱离、成环或无法映射的目标会使跟随者在绘制、输入与输出读取中都不可用，直到关系重新有效。自身作为目标，或目标位于跟随者子树内，均视为成环。移除 `FollowBounds` 会恢复编写的 `Style`；该组件从不覆盖该样式。使用 `follow_bounds::view()` 选择性注册控件，或用 `with_default_widgets()` 自动包含它。
 
-Bounds update immediately by default. Add `.with_transition(ecsui::anim::SNAPPY)` or pass a `TweenConfig` to animate position and size changes. The first valid placement and recovery from an unavailable target are immediate. Retargeting preserves each axis's displayed position; springs also retain velocity. Rendering and hit testing use the displayed bounds, clipped to the current source viewport. `transition: None` or zero duration switches immediately. Only animated followers allocate motion component storage, prepared when animation is enabled; advancing and retargeting reuse it.
+边界默认立即更新。添加 `.with_transition(ecsui::anim::SNAPPY)` 或传入 `TweenConfig` 可为位置与尺寸变化加动画。首次有效放置以及从不可用目标中恢复都是立即完成的。重新指定目标会保留各轴已显示的位置；弹簧还会保留速度。渲染与命中测试使用已显示的边界，并裁剪到当前来源视口。`transition` 为 `None` 或零时长时立即切换。只有带动画的跟随者才分配运动组件存储，在启用动画时准备；推进与重新指定目标时复用该存储。
 
-### Simulating proximity in tests {#simulating-proximity-in-tests}
+## 导航状态 {#navigation-state}
 
-Gallery's **Nearby** (`nearby_demo`) showcases `FollowBounds`, directional `PageView` deck slides, and retained modal overlays in a local handheld game launcher, paired with a deterministic proximity/network simulation inspector (`F2` or **Simulate** above the Web canvas):
-
-| Simulation Control / Flow | Shortcut / Trigger | Behavior & State Contract |
-| --- | --- | --- |
-| **Toggle Simulation Inspector** | `F2` / Web `Simulate` | Expands a scrollable 300 px inspector to the left of the 640×480 launcher without altering application state |
-| **Connection Flows & 9 Case Presets** | `J` or hold `X` / Inspector | Starts game creation/joining, local matching, LAN, or direct entry across 9 presets (success, connection/restore failure, existing/no rooms, reconnecting, remote closure, no match, unsupported) |
-| **Step & Local Confirmation** | `Deliver reply` / `Local A` / `Local B` | `Deliver reply` advances one remote operation with an expected-result hint; `Local A` / `Local B` drive host approval and start confirmation through the active route |
-| **State-Gated Fault Injection** | Fault buttons / `Repeat case` / `Stop case` | Injects failure, timeout, host rejection, remote departure, connection loss, or restore results; `Repeat case` restarts the scenario and `Stop case` restores the retained launcher |
-| **Navigation & Deck Shortcuts** | `Tab` / `K` / `Y` / `X` | `Tab` switches favorites & retained catalog; `K` opens settings/search keyboard; `Y` sorts/searches/switches themes; `X` launches on release or opens multiplayer on hold (cancelled if navigation intervenes) |
-
-Nearby starts with the forest palette (switching between forest, sunset, and night in settings) and plays ten bundled sound cues across navigation and connection transitions. Connection panels animate over the retained browser below, caching modal backgrounds within the shared offscreen budget, and returning from tools or completed simulations restores the exact catalog position and selection.
-
-## Interactive example {#interactive-example}
-
-Page Studio is available in the Gallery's Showcase section as `page_studio`. Its collection, place details and note editor demonstrate stack navigation and retained controls; the scene panel demonstrates `PageView`. The toolbar separates None/Slide/Fade effects from Tween/Spring motion. Tween offers Linear, Ease out and Ease in-out at 300 ms; Spring offers Smooth, Snappy, Bouncy and Interactive. The Follow Bounds panel moves an independent outline between three differently sized buttons using `FollowBounds`; each selection uses the toolbar's current motion and preset.
-
-```sh
-cargo run -p gallery --example page_studio_demo
-cargo run -p gallery --example page_studio_demo --no-default-features --features wgpu
-```
-
-Run Nearby with SDL, SDL-GPU, or WGPU:
-
-```sh
-cargo run -p gallery --example nearby_demo
-cargo run -p gallery --example nearby_demo --no-default-features --features sdl-gpu
-cargo run -p gallery --example nearby_demo --no-default-features --features wgpu
-```
-
-## Navigation state {#navigation-state}
-
-`NavigationPath<R>` is an observable Model containing pushed destinations. The root page is not part of the path. Register an instance with `App::add_model` or store it in an owned Model field.
+`NavigationPath<R>` 是一个可观察的 Model，包含已推入的目标。根页面不属于该路径。使用 `App::add_model` 注册一个实例，或将其存放在某个拥有的 Model 字段中。
 
 ```rust
 use ecsui::app::App;
@@ -114,29 +72,19 @@ path.clear().unwrap();
 assert!(path.is_empty());
 ```
 
-`len()`, `is_empty()` and `revision()` are observable. Successful structural changes publish Model observations, including derived values on an owning parent Model. Removing from an empty path does not publish a change.
+`len()`、`is_empty()` 与 `revision()` 是可观察的。成功的结构性变更会发布 Model 观察，包括拥有该 Model 的父 Model 上的派生值。从空路径移除不会发布变更。
 
-`with_capacity(n)` prepares storage for at most `n` destinations. `push` moves the destination into prepared storage; it does not grow storage or clone the route. Equal destinations are separate entries. `pop` and `clear` retain capacity. A rejected mutation leaves the path unchanged.
+`with_capacity(n)` 为至多 `n` 个目标准备存储。`push` 把目标移动进已准备的存储；它不会扩展存储，也不会克隆路由。相等的目标仍是独立条目。`pop` 与 `clear` 保留容量。被拒绝的变更会让路径保持不变。
 
-## Retained navigation stacks {#retained-navigation-stacks}
+## 保留式导航栈 {#retained-navigation-stacks}
 
-`NavigationStack` binds a path to a page factory. Its ordinary children are the root page; the factory handles every pushed destination. Register `navigation::view::<Route>()` once per route type, not once per page. Multiple independent navigation areas use separate path instances.
-
-<EcsuiSnippet recipe="nav-stack" label="NavigationStack" file="recipes.rs" height="220px">
-
-<template #exercise>
-
-Click `Push Devices →`, then `Inspect #7 →` to push two routes onto `NavigationPath`, and use `← Pop one` or `Clear root` to slide back while retaining the root page's state.
-
-</template>
-
-</EcsuiSnippet>
+`NavigationStack` 把路径绑定到页面工厂。它的普通子节点是根页面；工厂处理每一个已推入的目标。每种路由类型只注册一次 `navigation::view::<Route>()`，而不是每页注册一次。多个相互独立的导航区域使用各自的路径实例。
 
 ```rust
 use ecsui::prelude::*;
-use ecsui::ui::widgets::{Button, Text};
-use ecsui::ui::widgets::navigation::{self, CreatePage, NavigationPath, NavigationStack, PageTransition};
 use ecsui::anim::SMOOTH;
+use ecsui::ui::element::{button, column, compose, text, El};
+use ecsui::ui::widgets::navigation::{self, CreatePage, NavigationPath, NavigationStack, PageTransition};
 
 #[derive(Clone, Copy)]
 enum Route { Devices, Device(u32), Settings }
@@ -182,9 +130,9 @@ fn shell(path: model!(NavigationPath<Route>)) -> Entity {
 #[event]
 fn create_page(event: event!(CreatePage<Route>), path: model!(NavigationPath<Route>)) -> Entity {
     match *event.route() {
-        Route::Devices => devices(path)(cx),
-        Route::Device(id) => detail(path, id)(cx),
-        Route::Settings => settings(path)(cx),
+        Route::Devices => devices(path.clone())(cx),
+        Route::Device(id) => detail(path.clone(), id)(cx),
+        Route::Settings => settings(path.clone())(cx),
     }
 }
 
@@ -255,27 +203,17 @@ fn main() {
 }
 ```
 
-Returning to a visited entry restores its existing widgets and scroll position. Hidden pages do not receive input; their reactive effects resume when shown. App-level systems remain installed. Removed entries release their page subtrees. An initial deep path constructs only its visible destination; an unvisited ancestor is constructed when first shown. A path can drive only one live stack; a second binding warns and remains on its root page.
+返回已访问的条目会恢复其既有控件与滚动位置。隐藏页面不接收输入；其响应式副作用在重新显示时恢复。应用级系统保持安装。被移除的条目会释放其页面子树。初始的深层路径只构造其可见目标；未访问的祖先在首次显示时构造。一条路径只能驱动一个活跃栈；第二次绑定会警告并停留在其根页面。
 
-Page creation may allocate, including cloning an owned route payload. Path mutation and unchanged-page coordination reuse prepared framework storage. A failed factory preserves the displayed page without retrying every frame; the next path revision or factory replacement permits another attempt. The application root and shared Models are not replaced by navigation.
+页面创建可能会分配内存，包括克隆拥有的路由负载的情况。路径变更与未变页面的协调会复用准备好的框架存储。失败的工厂会保留当前显示的页面，且不会每帧重试；下一次路径修订或工厂替换才允许再次尝试。应用根与共享 Model 不会被导航替换。
 
-## Pages selected by application state {#pages-selected-by-application-state}
+## 由应用状态选择页面 {#pages-selected-by-application-state}
 
-`PageView` follows an application value without keeping a history. Register its View once for each route type, then provide a `CreatePage` callback. The callback returns one newly constructed page root. Equal page values retain the existing subtree; a different value constructs its replacement before retiring the old subtree. Failed construction leaves the displayed page intact and is not retried until the selection or factory changes.
-
-<EcsuiSnippet recipe="nav-pageview" label="PageView" file="recipes.rs" height="210px">
-
-<template #exercise>
-
-Click `Overview`, `Metrics`, or `Logs` to switch `session.page()` and drive `PageView` with a `SNAPPY` slide transition.
-
-</template>
-
-</EcsuiSnippet>
+`PageView` 跟随一个应用值，不保留历史。为每种路由类型注册其 View 一次，然后提供 `CreatePage` 回调。该回调返回一个新构造的页面根。相等的页面值保留既有子树；不同的值会先构造其替换页面，再退役旧子树。构造失败会使当前显示的页面保持不变，且在选择或工厂变化之前不会重试。
 
 ```rust
 use ecsui::prelude::*;
-use ecsui::ui::widgets::Text;
+use ecsui::ui::element::text;
 use ecsui::ui::widgets::page_view::{self, CreatePage, PageView};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -306,8 +244,13 @@ fn panel(session: model!(Session)) -> Entity {
     cx.mount(
         ecsui::ui::element::page_view(Page::Home)
             .grow(1.0)
-            .bind_property::<ecsui::ui::property::prop::Page>(move || page.page())
-            .on_callback(CreatePage::<Page>::EVENT, create_page::callback()),
+            .bind_field::<PageView<Page>, Option<Page>>(
+                0,
+                |view| &view.page,
+                |view| &mut view.page,
+                move || Some(page.page()),
+            )
+            .on_callback(PageView::<Page>::CreatePage, create_page::callback()),
     )
 }
 
@@ -324,9 +267,9 @@ fn main() {
 }
 ```
 
-`PageView::new(page)` supports non-macro composition. Its `page` field stores `Option<R>`; `None` selects no page, and ordinary DSL field conversion accepts an `R` directly. Routes need `Clone + PartialEq`, not `Default`. Page construction can allocate; an unchanged selection does not clone its route or rebuild its widgets. The factory also accepts the ordinary inline closure and `on CreatePage { ... }` forms.
+元素层用 `page_view(page)` 构造 `PageView`；`PageView::new(page)` 等价于把 `page` 字段设为 `Some(page)`，也可直接设置 `PageView { page: None, .. }` 使 `None` 表示不选择页面。路由需要 `Clone + PartialEq`，而非 `Default`。页面构造可能会分配内存；未变化的选择不会克隆其路由，也不会重建其控件。创建回调既可以用 `#[event]` 函数加 `.on_callback(PageView::<R>::CreatePage, ...)`，也可以用 `.on_scoped(PageView::<R>::CreatePage, "on CreatePage", |event, subtree| ...)` 的行内闭包形式；`NavigationStack` 使用对应的 `NavigationStack::<R>::CreatePage` 或 `CreatePage::<R>::EVENT`。
 
-## Page transitions {#page-transitions}
+## 页面过渡 {#page-transitions}
 
 ```rust
 use ecsui::anim::{BOUNCY, Easing, INTERACTIVE, SNAPPY, Transition, TweenConfig, ease};
@@ -350,20 +293,20 @@ motion.tick(16);
 config.retarget(&mut motion, Fixed::from_int(2));
 ```
 
-`transition: ${ expression }` binds the transition configuration reactively on either container. Changes apply to subsequent transitions; active motion keeps its current configuration and velocity.
+在元素 API 中通过 `PageView` / `NavigationStack` 的 `transition` 字段设置过渡配置（可在 `.recipe(...)` 里构造，或用 `.bind_field::<PageView<R>, PageTransition>(0, |view| &view.transition, |view| &mut view.transition, ...)` 响应式绑定）。变更作用于后续过渡；进行中的运动保持其当前配置与速度。
 
-`FollowBounds::with_transition` and `PageTransition::slide` / `fade` accept the shared `anim::Transition` configuration. `Transition::Tween(TweenConfig)` and `Transition::Spring(SpringConfig)` select the motion algorithm; either configuration converts directly. `TweenConfig::new(300, &ease::OUT_CUBIC)` selects a 300 ms tween; `SMOOTH`, `SNAPPY`, `BOUNCY`, and `INTERACTIVE` are spring presets. The configuration creates and redirects existing `Motion` state; page effects determine how its value is applied to the page subtrees.
+`FollowBounds::with_transition` 与 `PageTransition::slide` / `fade` 接受共享的 `anim::Transition` 配置。`Transition::Tween(TweenConfig)` 与 `Transition::Spring(SpringConfig)` 选择运动算法；任一配置都可直接转换。`TweenConfig::new(300, &ease::OUT_CUBIC)` 选择 300 ms 的补间；`SMOOTH`、`SNAPPY`、`BOUNCY` 与 `INTERACTIVE` 是弹簧预设。配置负责创建并重定向既有的 `Motion` 状态；页面效果决定其值如何应用到页面子树。
 
-Followed bounds reconcile through the registered View during layout preparation, before drawing and input. Position and clipping changes reuse the prepared layout; size changes settle through the existing bounded layout loop. Inactive relation plans release their storage, and hidden relations retain an empty plan without repeated allocation.
+被跟随的边界在布局准备期间、绘制与输入之前，通过已注册的 View 协调。位置与裁剪变化复用已准备的布局；尺寸变化通过既有的有界布局循环收敛。未激活的关系计划会释放其存储，隐藏的关系保留空计划而不反复分配。
 
-Both `PageView` and `NavigationStack` accept `PageTransition::slide(config)`, `PageTransition::fade(config)`, and `PageTransition::custom(enter, exit)`. Slide and fade use one shared tween or spring for the page pair. A custom transition uses independent `Presence` poses and curves: the incoming page moves from its enter pose to rest, while the outgoing page moves from rest to its exit pose. The default is `PageTransition::None`. First mount, an immediate configuration, and `MotionPolicy::Reduced` switch pages immediately. Switching to reduced motion during a transition completes the active page switch.
+`PageView` 与 `NavigationStack` 都接受 `PageTransition::slide(config)`、`PageTransition::fade(config)` 与 `PageTransition::custom(enter, exit)`。Slide 与 fade 为页面配对使用一个共享的补间或弹簧。自定义过渡使用独立的 `Presence` 姿态与曲线：进入的页面从其进入姿态移动到静止位置，离开的页面从静止位置移动到其退出姿态。默认是 `PageTransition::None`。首次挂载、立即配置，以及 `MotionPolicy::Reduced` 都会立即切换页面。在过渡进行中切换到减少动效会完成当前页面切换。
 
-Use `PageTransition::slide(config).with_direction(PageDirection::Backward)` to enter from the left and move the current page to the right; `Forward` does the opposite. The explicit direction overrides the container's automatic direction. Bind the complete configuration through the existing `transition: ${state.transition()}` property and update it with the page in one Model operation. Direction changes alone do not replace a page or alter an active pair. Returning to either member of that pair redirects the existing motion; a pending third page uses the latest configuration when its transition starts. The direction setting applies to slide. Stack pushes and returns slide in opposite directions by default. `PageView` defaults to forward movement.
+使用 `PageTransition::slide(config).with_direction(PageDirection::Backward)` 从左进入并将当前页面向右移动；`Forward` 则相反。显式方向会覆盖容器的自动方向。通过 `.bind_field` 或 `.recipe` 设置完整的 `transition` 字段，可在一次 Model 更新中与页面一起变化。仅改变方向不会替换页面或改变进行中的配对。返回到该配对中的任一成员会重定向既有运动；待处理的第三个页面在其过渡开始时使用最新配置。方向设置适用于 slide。栈推入与返回默认以相反方向滑动。`PageView` 默认向前移动。
 
-Repeated targets with unchanged configuration do not restart motion. Tween redirection starts at the displayed value over the full configured duration, without inheriting velocity. Spring redirection preserves position and velocity. Changing algorithms starts the selected motion at the displayed value. Page containers retain the active transition's configuration through reversal; property changes apply to the next transition. `FollowBounds` applies configuration changes to its current motion. Loop and ping-pong modes remain available for ordinary animations, not finite transitions.
+目标重复且配置未变时不会重启运动。补间重定向从显示值开始，在完整的配置时长内运行，不继承速度。弹簧重定向保留位置与速度。切换算法会从显示值开始所选运动。页面容器在反向过程中保留活跃过渡的配置；属性变更作用于下一次过渡。`FollowBounds` 把配置变更应用到其当前运动。Loop 与 ping-pong 模式仍可用于普通动画，而不用于有限过渡。
 
-Slide and fade finish when the shared motion completes. A custom transition finishes when both motions complete. A redirect back to the outgoing page reverses the active pair from its displayed poses and keeps both page trees mounted. Other changes retain only the latest destination until the pair finishes. Both transitioning pages reject input; the selected page resumes input when the transition completes. Page-local transforms remain intact, and slide offsets follow the current container size. Slide retains overshoot within the clipped viewport; fade clamps only the composited opacity.
+Slide 与 fade 在共享运动完成时结束。自定义过渡在两个运动都完成时结束。重定向回离开页面会从当前显示姿态反转活跃配对，并保持两棵页面树挂载。其他变化只保留最新目标直到配对完成。两个过渡中的页面都拒绝输入；选中的页面在过渡完成后恢复输入。页面局部变换保持完整，滑动偏移跟随当前容器尺寸。Slide 在裁剪视口内保留过冲；fade 仅钳制合成后的不透明度。
 
-Slide and transform-only custom poses require no pixel buffers. Fade automatically composites both page subtrees. Custom transitions automatically composite each page whose pose declares opacity. The offscreen pool uses the budget set by `app.with_offscreen_pool_budget(bytes)`. At scale 1, two `W × H` RGBA captures use `8 × W × H` pixel bytes, plus metadata and other retained outputs. If the budget is insufficient or the backend lacks composition support, the switch completes immediately and logs a warning.
+仅含滑动与变换的自定义姿态不需要像素缓冲。Fade 会自动合成两棵页面子树。自定义过渡会自动合成每个姿态声明了不透明度的页面。离屏池使用 `app.with_offscreen_pool_budget(bytes)` 设置的预算。在缩放为 1 时，两个 `W × H` 的 RGBA 捕获使用 `8 × W × H` 像素字节，外加元数据与其他保留的输出。如果预算不足或后端不支持合成，切换会立即完成并记录警告。
 
-Sliding a page retains unchanged local offscreen content. Moving a cached child inside another capture invalidates the containing capture, while edits to the child's content invalidate both. Dirty-region queries retain pending damage without rebuilding unchanged textures.
+滑动页面会保留未变化的本地离屏内容。把缓存子节点移动到另一个捕获内会使包含它的捕获失效，而编辑子节点的内容会使两者都失效。脏区域查询保留待处理损坏，而不重建未变化的纹理。

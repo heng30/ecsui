@@ -2320,9 +2320,9 @@ dependencies = [
 
 [[package]]
 name = "textflow-rs"
-version = "0.3.4"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4429387c08d30b12d7cab34b28aef1ef8def8b4a267091291e5fae3959b18ae3"
+checksum = "dc9b03725bdc7e846b22e654a29a0033893b0ccb73bd09e54ae7049efbeef000"
 
 [[package]]
 name = "thiserror"

@@ -1,6 +1,6 @@
 # ecsui
 
-一套 `no_std`、ECS 驱动的嵌入式 UI 框架。布局、命中测试和绘制几何都用 24.8 定点数，最终把像素提交给由调用方实现的 `Surface`（内置 `FramebufSurface` 面向裸机 framebuffer）。
+一套 `no_std`、ECS 驱动的嵌入式 UI 框架。通过fork [mirui](https://github.com/W-Mai/mirui) 并移除非嵌入式后端和DSL相关布局代码，改用GPUI相关API布局界面。布局、命中测试和绘制几何都用 24.8 定点数，最终把像素提交给由调用方实现的 `Surface`（内置 `FramebufSurface` 面向裸机 framebuffer）。
 
 - `no_std` + `alloc`，无 `std` 依赖，目标平台为裸机 MCU（RISC-V / Cortex-M）与嵌入式 Linux 之外的固件场景。
 - 布局：flexbox + 绝对定位，定点数运算。
