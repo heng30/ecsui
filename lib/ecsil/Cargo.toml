@@ -1,11 +1,14 @@
 [package]
-name = "ecsil"
+name = "ecsui-il"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 readme = "README.md"
 description = "Shared syn frontend and normalized intermediate language for ecsui-macros and mircc (no proc_macro dependency)"
+
+[lib]
+name = "ecsil"
 
 [dependencies]
 ecsui-schema.workspace = true

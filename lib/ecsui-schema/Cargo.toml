@@ -4,6 +4,6 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Shared no_std widget, style, property, event, and extension schema for ecsui, ecsui-macros, ecsil, mircc, and mirvm"
+description = "Shared no_std widget, style, property, event, and extension schema for ecsui, ecsui-macros, ecsui-il, mircc, and mirvm"
 
 [dependencies]

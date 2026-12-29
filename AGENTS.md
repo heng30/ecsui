@@ -12,8 +12,8 @@ Cargo workspace，5 个 crate：
 | crate | 位置 | 作用 |
 |---|---|---|
 | `ecsui` | 根 | 框架本体：ecs / ui / render / input / text / app |
-| `ecsx` | `lib/ecsx` | MIRX 二进制资产容器（图片、字体、矢量、帧序列）。`no_std`，零分配 `Reader` + COW `Document` |
-| `ecsil` | `lib/ecsil` | `syn` 前端与归一化 IR，供 `ecsui-macros` 与外部 `mircc` 共用；**不依赖 `proc_macro`** |
+| `ecsui-mirx` (`ecsx` 别名) | `lib/ecsx` | MIRX 二进制资产容器（图片、字体、矢量、帧序列）。`no_std`，零分配 `Reader` + COW `Document` |
+| `ecsui-il` (`ecsil` 别名) | `lib/ecsil` | `syn` 前端与归一化 IR，供 `ecsui-macros` 与外部 `mircc` 共用；**不依赖 `proc_macro`** |
 | `ecsui-macros` | `lib/ecsui-macros` | 过程宏 |
 | `ecsui-schema` | `lib/ecsui-schema` | `no_std` 数字 ID / 位掩码 / ABI 指纹表，**零依赖** |
 
@@ -44,8 +44,8 @@ Cargo workspace，5 个 crate：
 
 ```text
 app → ui / input / render / surface / core / ecs / text → types
-ecsui → ecsui-macros → ecil → ecsui-schema
-ecsx 独立（只依赖 ttf-parser）
+ecsui → ecsui-macros → ecsui-il → ecsui-schema
+ecsui-mirx 独立（只依赖 ttf-parser）
 ```
 
 同 crate 内跨层互调照样编译，没有机器检查，只有人眼会翻车。`types/` 是叶子，别的模块都能
