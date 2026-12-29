@@ -62,7 +62,7 @@ ecsui::core::time::set_clock(|| monotonic_ns());
 | `persistence` | 模型序列化（serde + postcard） |
 | `test-hooks` | 仅宿主测试使用，固件构建不要开启 |
 | `sim` | 宿主模拟器示例（eframe + png），固件构建不要开启 |
-| `tool` | 字体生成工具 `ecsui-tool`（clap + syn + ttf-parser），固件构建不要开启 |
+| `tool` | MIRX 资产转换工具 `ecsui-tool`（clap + syn + ttf-parser + png），固件构建不要开启 |
 
 ## 宿主模拟器
 
@@ -80,22 +80,34 @@ cargo run --example sim --features sim -- --snapshot out.png --steps 40   # 无�
 
 `sim` 特性只给这个示例用，固件构建不要开启。
 
-## 字体生成工具
+## MIRX 资产转换工具
 
-`ecsui-tool font` 从 TTF/OTF 裁出只含用到的字符的 `.mirx` 字体，产物可直接给
-`Font::from_ecsx` 注册：
+`ecsui-tool` 给每种 MIRX 负载类型提供一个子命令：
 
 ```bash
-cargo run --features tool --bin ecsui-tool -- font NotoSansSC.ttf src \
-    --out assets/ui.mirx --ppem 16
+# 字体：TTF/OTF → FONT（可扫源码收集字符）
+cargo run --features tool --bin ecsui-tool -- font NotoSansSC.ttf src --out assets/ui.mirx --ppem 16
+# 图像：PNG → IMAGE；默认 CHUNK，可加 --flat 写 FLAT，--format 支持 rgba8888/rgb888/rgb565/a8/l8
+cargo run --features tool --bin ecsui-tool -- image logo.png --out assets/logo.mirx
+# 矢量：SVG 子集 → VECTOR
+cargo run --features tool --bin ecsui-tool -- vector icon.svg --out assets/icon.mirx
+# 元数据：key = value 清单 → META（hex: / ext:kind:flags: 前缀表示字节与扩展值）
+cargo run --features tool --bin ecsui-tool -- meta info.txt --out assets/info.mirx
+# 调色板：十六进制颜色列表或 GIMP .gpl → PALETTE
+cargo run --features tool --bin ecsui-tool -- palette colors.txt --out assets/colors.mirx
+# 帧序列：等尺寸 PNG 序列 → FRAMES
+cargo run --features tool --bin ecsui-tool -- frames frame0.png frame1.png --out assets/anim.mirx --duration-ms 40
+# 模块：MRVM 字节码负载 → MODULE
+cargo run --features tool --bin ecsui-tool -- module app.mrvm --out assets/app.mirx
 ```
 
-字符集 = 可打印 ASCII + 扫到的 `.rs` 字符串/字符字面量（注释不算）+ `--chars` /
+`font` 字符集 = 可打印 ASCII + 扫到的 `.rs` 字符串/字符字面量（注释不算）+ `--chars` /
 `--text` 补充；源字体缺的字会列出来但不入表。字形是 A8 覆盖率点阵（Coverage 表示），
 按 GlyphMajor 布局打包，`--ppem` 决定栅格档位。
 
-已知限制：CFF2 可变字体（例如 Noto Sans CJK VF 的 `.otf.ttc`）取不到轮廓，工具会直接
-报错，需要先实例化成静态字体。
+已知限制：CFF2 可变字体（例如 Noto Sans CJK VF 的 `.otf.ttc`）取不到轮廓，字体子命令
+会直接报错，需要先实例化成静态字体；`vector` 只支持 SVG 的常见形状与样式子集（不支持
+渐变、滤镜、裁剪与文本）。
 
 ## 目标平台验证
 

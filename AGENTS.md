@@ -36,7 +36,7 @@ Cargo workspace，5 个 crate：
 | `tests/<name>/` | trybuild fixture 目录，配 `tests/<name>.rs` harness |
 | `docs/*.md` | `navigation.md` / `text-editing.md`，被 `#![doc = include_str!]` 引成模块文档 → **会成为 doctest** |
 | `assets/*.mirx` | 字体资源，`include_bytes!` 进二进制 |
-| `bin/ecsui-tool.rs` | 字体生成工具（`tool` feature），从 TTF/OTF 裁 `.mirx` |
+| `bin/ecsui-tool.rs` | MIRX 资产转换工具（`tool` feature）：font/image/vector/meta/palette/frames/module |
 | `examples/sim/` | eframe 宿主模拟器（`sim` feature） |
 | `lib/ecsx/README.md` | 52 KB，MIRX 格式规范正文；`lib/ecsx/docs/*.md` 是分章节补充 |
 
@@ -116,6 +116,7 @@ cargo clippy --workspace --all-targets --features tool,sim   # 当前零告警
 cargo fmt --check                                           # 当前干净
 cargo build --target riscv32imc-unknown-none-elf --no-default-features  # 裸机目标
 cargo run --features tool --bin ecsui-tool -- font <字体.ttf> src --out assets/x.mirx --ppem 16
+cargo run --features tool --bin ecsui-tool -- image <图片.png> --out assets/x.mirx
 cargo run --example sim --features sim -- --snapshot out.png --steps 40
 ```
 

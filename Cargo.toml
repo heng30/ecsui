@@ -71,7 +71,7 @@ quad-aa = []
 test-hooks = ["dep:libc"]
 sim = ["quad-aa", "dep:eframe", "dep:png"]
 persistence = ["dep:serde", "dep:postcard"]
-tool = ["dep:clap", "dep:syn", "dep:ttf-parser"]
+tool = ["dep:clap", "dep:syn", "dep:ttf-parser", "dep:png"]
 
 [dependencies]
 ecsx.workspace = true

@@ -1,19 +1,32 @@
-//! ecsui 资源工具：把 TTF/OTF 子集化成 `.mirx` 字体。
+//! ecsui 资源工具：把各类源资产转换为 `.mirx`。
+//!
+//! 每个 MIRX 负载类型对应一个子命令：
 //!
 //! ```text
-//! # 扫 src/ 里的字符串字面量，加上手动补的字，生成 16ppem 的 A8 字体
-//! ecsui-tool font assets/NotoSansSC.ttf src --out assets/ui.mirx --ppem 16
-//! # 只收指定字符（ASCII 之外的字靠 --chars / --text 喂）
-//! ecsui-tool font font.ttf --chars "中文测试" --text chars.txt --out out.mirx
+//! ecsui-tool font    <字体.ttf> [扫描路径...] --out <out.mirx> --ppem 16
+//! ecsui-tool image   <图片.png> --out <out.mirx> [--format rgba8888] [--flat]
+//! ecsui-tool vector  <场景.svg> --out <out.mirx>
+//! ecsui-tool meta    <清单.txt> --out <out.mirx>
+//! ecsui-tool palette <颜色.txt> --out <out.mirx>
+//! ecsui-tool frames  <帧1.png> [帧2.png ...] --out <out.mirx> --duration-ms 40
+//! ecsui-tool module  <模块.mrvm> --out <out.mirx>
 //! ```
 //!
-//! 字符集默认包含可打印 ASCII（0x20..=0x7E），其余字符从目录里的 `.rs` 文件
+//! `font` 的字符集默认包含可打印 ASCII（0x20..=0x7E），其余字符从目录里的 `.rs` 文件
 //! （字符串与字符字面量，注释不算）、`--text` 文本文件和 `--chars` 命令行补齐。
 //! 源字体缺字会列出来但不入表。
 
 mod encode;
+mod frames;
+mod image;
+mod meta;
+mod module;
+mod output;
+mod palette;
+mod parse;
 mod raster;
 mod scan;
+mod vector;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -25,7 +38,7 @@ use clap::{Parser, Subcommand};
 const LOST_PREVIEW: usize = 40;
 
 #[derive(Parser)]
-#[command(about = "ecsui resources: subset a TTF/OTF into a .mirx font")]
+#[command(about = "ecsui resources: convert source assets into .mirx files")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -33,33 +46,94 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// 从 TTF/OTF 生成 `.mirx` 字体
+    /// Convert a TTF/OTF font into a `.mirx` FONT asset
     Font {
-        /// 源字体：.ttf / .otf / .ttc
+        /// Source font: .ttf / .otf / .ttc
         font: PathBuf,
-        /// 扫描字符的目录或 .rs 文件（可省略）
+        /// Directories or .rs files to scan for characters (optional)
         paths: Vec<PathBuf>,
-        /// 输出文件
+        /// Output file
         #[arg(short, long)]
         out: PathBuf,
-        /// 设计字号（ppem）
+        /// Design size in pixels per em (ppem)
         #[arg(long, default_value_t = 16)]
         ppem: u16,
-        /// 集合字体的 face 序号（.ttc）
+        /// Face index for .ttc collections
         #[arg(long, default_value_t = 0)]
         face_index: u32,
-        /// 显式补充的字符
+        /// Additional characters to include
         #[arg(long)]
         chars: Vec<String>,
-        /// 按纯文本取出全部字符的文件
+        /// Plain-text files whose characters are all included
         #[arg(long)]
         text: Vec<PathBuf>,
+    },
+    /// Convert a PNG image into a `.mirx` IMAGE asset
+    Image {
+        /// Source PNG file
+        input: PathBuf,
+        /// Output file
+        #[arg(short, long)]
+        out: PathBuf,
+        /// Output pixel format
+        #[arg(long, value_enum, default_value = "rgba8888")]
+        format: image::ImageFormat,
+        /// Write a FLAT single-image layout instead of CHUNK
+        #[arg(long)]
+        flat: bool,
+    },
+    /// Convert an SVG scene into a `.mirx` VECTOR asset
+    Vector {
+        /// Source SVG file
+        input: PathBuf,
+        /// Output file
+        #[arg(short, long)]
+        out: PathBuf,
+    },
+    /// Convert a `key = value` manifest into a `.mirx` META asset
+    Meta {
+        /// Source manifest file
+        input: PathBuf,
+        /// Output file
+        #[arg(short, long)]
+        out: PathBuf,
+    },
+    /// Convert a hex color list or GIMP palette into a `.mirx` PALETTE asset
+    Palette {
+        /// Source color list file
+        input: PathBuf,
+        /// Output file
+        #[arg(short, long)]
+        out: PathBuf,
+    },
+    /// Convert a PNG sequence into a `.mirx` FRAMES asset
+    Frames {
+        /// PNG frames in playback order
+        #[arg(required = true)]
+        inputs: Vec<PathBuf>,
+        /// Output file
+        #[arg(short, long)]
+        out: PathBuf,
+        /// Default duration per frame in milliseconds
+        #[arg(long, default_value_t = 40)]
+        duration_ms: u32,
+        /// Maximum consecutive delta frames
+        #[arg(long, default_value_t = 0)]
+        max_delta_frames: u16,
+    },
+    /// Wrap an MRVM bytecode module into a `.mirx` MODULE asset
+    Module {
+        /// Source MRVM module payload
+        input: PathBuf,
+        /// Output file
+        #[arg(short, long)]
+        out: PathBuf,
     },
 }
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    match &cli.command {
+    let result = match &cli.command {
         Command::Font {
             font,
             paths,
@@ -68,13 +142,30 @@ fn main() -> ExitCode {
             face_index,
             chars,
             text,
-        } => match run_font(font, paths, out, *ppem, *face_index, chars, text) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(message) => {
-                eprintln!("error: {message}");
-                ExitCode::FAILURE
-            }
-        },
+        } => run_font(font, paths, out, *ppem, *face_index, chars, text),
+        Command::Image {
+            input,
+            out,
+            format,
+            flat,
+        } => image::run(input, out, *format, *flat),
+        Command::Vector { input, out } => vector::run(input, out),
+        Command::Meta { input, out } => meta::run(input, out),
+        Command::Palette { input, out } => palette::run(input, out),
+        Command::Frames {
+            inputs,
+            out,
+            duration_ms,
+            max_delta_frames,
+        } => frames::run(inputs, out, *duration_ms, *max_delta_frames),
+        Command::Module { input, out } => module::run(input, out),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("error: {message}");
+            ExitCode::FAILURE
+        }
     }
 }
 

@@ -1,7 +1,6 @@
 //! 把栅格化结果组装成 `.mirx` 字体文件。
 
 use ecsx::ChunkFlags;
-use ecsx::document::{Document, EncodeOptions};
 use ecsx::font::{
     CmapEntry, Font, FontAdvanceSource, FontAsset, FontFace, FontRepresentation, GlyphId, GlyphMap,
     GlyphSurfaceAsset, RasterMetrics, RawGlyphs, RepresentationAsset,
@@ -157,20 +156,14 @@ pub fn write_font(
     let font = Font::from_asset(asset, &PayloadLimits::HOST)
         .map_err(|error| format!("assemble font: {error:?}"))?;
 
-    let mut document = Document::new();
-    document
+    let mut document = crate::output::new_document();
+    let id = document
         .push_font_with_flags(&font, ChunkFlags::CRITICAL)
         .map_err(|error| format!("push chunk: {error:?}"))?;
-    let bytes = document
-        .encode(&EncodeOptions::new())
-        .map_err(|error| format!("encode document: {error:?}"))?;
-
-    if let Some(parent) = out.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|error| format!("{}: {error}", parent.display()))?;
-    }
-    std::fs::write(out, &bytes).map_err(|error| format!("{}: {error}", out.display()))?;
-    Ok(bytes.len())
+    document
+        .set_primary(id)
+        .map_err(|error| format!("set primary: {error:?}"))?;
+    crate::output::write_document(&document, out)
 }
 
 #[cfg(test)]
