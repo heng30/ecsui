@@ -2,6 +2,8 @@
 name = "ecsui-macros"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Attribute and declarative macros for ecsui"
 
 [lib]

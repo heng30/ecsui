@@ -2,6 +2,9 @@
 name = "ecsil"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
 description = "Shared syn frontend and normalized intermediate language for ecsui-macros and mircc (no proc_macro dependency)"
 
 [dependencies]
